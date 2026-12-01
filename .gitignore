@@ -14,6 +14,10 @@ test-results/
 # Secrets and local config
 .env*
 *.local.*
+!apps/web/.mise.local.toml.template
+
+# OS files
+.DS_Store
 
 # Firebase local state
 .firebase/
