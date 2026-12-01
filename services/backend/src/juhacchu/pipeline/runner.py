@@ -55,7 +55,14 @@ class Busy:
     pass
 
 
-RunOutcome = Literal["committed", "discarded", "already_done", "busy", "retry", "failed"]
+@dataclass(frozen=True)
+class NotFound:
+    """注文が見えない（ID の誤り、またはタスクの会社IDが注文と違い RLS で隠れている）。"""
+
+
+RunOutcome = Literal[
+    "committed", "discarded", "already_done", "busy", "retry", "failed", "not_found"
+]
 Event = Literal["started", "completed", "needs_review", "failed"]
 
 
@@ -94,15 +101,17 @@ def _add_transition(session: Session, ctx: StageContext, event: Event) -> None:
 
 def claim(
     engine: Engine, tenant_id: UUID, order_id: UUID, stage: Stage, now: datetime
-) -> Claimed | AlreadyDone | Busy:
+) -> Claimed | AlreadyDone | Busy | NotFound:
     """受け取り。`queued`、または期限切れの `processing` なら新しい試行として受け取る。
 
-    期限内の `processing` は `Busy`。それ以外（段階が違う・`needs_review`・`failed` 等、
-    注文が見つからない場合も）はこのタスクでやることがないので `AlreadyDone`。
+    期限内の `processing` は `Busy`。注文が見えなければ `NotFound`。それ以外（段階が違う・
+    `needs_review`・`failed` 等）はこのタスクでやることがないので `AlreadyDone`。
     """
     with tenant_session(engine, tenant_id) as session:
         order = _lock_order(session, order_id)
-        if order is None or order.stage != stage:
+        if order is None:
+            return NotFound()
+        if order.stage != stage:
             return AlreadyDone()
         if order.status == "processing":
             if order.lease_until is not None and order.lease_until >= now:
@@ -246,6 +255,8 @@ def run_stage(
         return "already_done"
     if isinstance(claimed, Busy):
         return "busy"
+    if isinstance(claimed, NotFound):
+        return "not_found"
     crash("after_claim")
 
     ctx = StageContext(tenant_id, order_id, stage, claimed.attempt)

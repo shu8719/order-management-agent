@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Annotated
@@ -36,6 +37,8 @@ class StageTask(BaseModel):
     stage: Stage
 
 
+logger = logging.getLogger(__name__)
+
 # busy・retry は 503 を返し、Cloud Tasks に後から再配信させる。ほかは 200 で終える。
 _RETRY_LATER = {"busy", "retry"}
 
@@ -64,6 +67,15 @@ def create_worker(deps: WorkerDeps) -> FastAPI:
             retry_count=retry_count,
             max_attempts=deps.settings.max_task_attempts,
         )
+        if outcome == "not_found":
+            # 再試行しても見えるようにはならないので 200 で捨てる。ただしタスクを作る側の誤り
+            # （会社IDの取り違え等）で注文が queued のまま残るので、必ず記録する。
+            logger.error(
+                "task dropped: order not visible (tenant_id=%s order_id=%s stage=%s)",
+                task.tenant_id,
+                task.order_id,
+                stage,
+            )
         status = 503 if outcome in _RETRY_LATER else 200
         return JSONResponse({"outcome": outcome}, status_code=status)
 

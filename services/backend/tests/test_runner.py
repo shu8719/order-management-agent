@@ -1,3 +1,4 @@
+import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -20,8 +21,10 @@ from juhacchu.pipeline.handlers import (
     StageResult,
 )
 from juhacchu.pipeline.runner import (
+    AlreadyDone,
     Busy,
     Claimed,
+    NotFound,
     claim,
     commit_result,
     run_stage,
@@ -371,9 +374,7 @@ def test_concurrent_claims_only_one_wins(
     assert [r.attempt for r in db.runs(uploaded_order)] == [1]
 
 
-def test_needs_review_stops_pipeline(
-    deps: WorkerDeps, uploaded_order: Ord, db: Db, run_all: RunAll
-) -> None:
+def test_needs_review_stops_pipeline(deps: WorkerDeps, uploaded_order: Ord, db: Db) -> None:
     def flag(ctx: StageContext) -> StageResult:
         return StageResult(output={"x": 1}, review_reasons=["unmatched_sku"], progress_text=None)
 
@@ -527,3 +528,32 @@ def test_worker_endpoint_maps_outcomes_to_http(
         clock.advance(1)
         r = post(c, "extraction", retry=max_attempts - 1)
         assert (r.status_code, r.json()) == (200, {"outcome": "failed"})
+
+
+def test_task_for_invisible_order_is_dropped_with_error_log(
+    deps: WorkerDeps,
+    uploaded_order: Ord,
+    db: Db,
+    make_tenant: MakeTenant,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """会社IDが注文と合わないタスク（RLS で注文が見えない）は 200 で捨てるが、ERROR で記録する。"""
+    other = make_tenant("other")
+    before = db.order(uploaded_order)
+    e = deps.engine
+    assert e is not None
+    oid = uploaded_order.order_id
+    assert claim(e, other, oid, Stage.intake, deps.clock.now()) == NotFound()
+    # 見える注文の「段階が違う」は今までどおり AlreadyDone
+    assert claim(e, uploaded_order.tenant_id, oid, Stage.reply, deps.clock.now()) == AlreadyDone()
+
+    body = {"tenant_id": str(other), "order_id": str(oid), "stage": "intake"}
+    with caplog.at_level(logging.ERROR), client_for(deps) as c:
+        r = c.post("/internal/tasks/intake", json=body)
+    assert (r.status_code, r.json()) == (200, {"outcome": "not_found"})
+    assert db.order(uploaded_order) == before
+    assert db.runs(uploaded_order) == []
+    errors = [rec for rec in caplog.records if rec.levelno == logging.ERROR]
+    assert len(errors) == 1
+    msg = errors[0].getMessage()
+    assert str(other) in msg and str(oid) in msg and "intake" in msg
