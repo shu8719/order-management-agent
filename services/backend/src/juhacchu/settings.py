@@ -10,9 +10,25 @@ class Settings(BaseSettings):
     environment: str = "local"
     database_url: str = ""
     project_id: str = ""
+    # Cloud Tasks のキューのリージョン（例: asia-northeast1）
+    region: str = ""
     bucket: str = ""
     task_queue: str = ""
     worker_url: str = ""
+    # タスクに付ける OIDC トークンのサービスアカウント（worker の run.invoker を持つ）
+    tasks_invoker_email: str = ""
     max_task_attempts: int = 5
     # Firebase の Web API キー（パスワード設定メールの送信に使う）。環境変数 FIREBASE_WEB_API_KEY
     firebase_web_api_key: str = Field(default="", validation_alias="FIREBASE_WEB_API_KEY")
+
+    def require(self, *names: str) -> None:
+        """空の設定があれば、名前をまとめて `MissingSettings` で知らせる（起動時に早く落とす）。"""
+        missing = [n for n in names if not getattr(self, n)]
+        if missing:
+            raise MissingSettings(missing)
+
+
+class MissingSettings(RuntimeError):
+    def __init__(self, names: list[str]) -> None:
+        super().__init__("missing settings: " + ", ".join(names))
+        self.names = names
