@@ -14,6 +14,8 @@ from sqlalchemy import Engine, Row, text
 
 from juhacchu.contract.firestore_docs import OrderSummaryDoc
 from juhacchu.documents.ingest import ingest_document
+from juhacchu.pipeline import outbox as outbox_module
+from juhacchu.pipeline import sweeper as sweeper_module
 from juhacchu.pipeline.outbox import dispatch_outbox
 from juhacchu.pipeline.runner import MAX_STAGE_ATTEMPTS, claim
 from juhacchu.pipeline.stages import LEASE_SECONDS, Stage
@@ -425,4 +427,77 @@ def test_sweep_skips_orders_whose_lease_is_unset_or_not_processing(
     sweep(deps, clock.now())
     assert [t.task_name for t in queue.tasks if str(order_id) in t.task_name] == [
         f"{order_id}-intake-1"
+    ]
+
+
+def _unbuildable(*args: object) -> OrderSummaryDoc:
+    raise ValueError("bad summary payload")
+
+
+def test_unbuildable_summary_row_does_not_block_task_dispatch(
+    app_engine: Engine,
+    operator_engine: Engine,
+    tenant: UUID,
+    queue: RecordingTaskQueue,
+    summaries: RecordingSummaryStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """1行の文書が作れなくても、その行だけ last_error で残し、task はほかと同じく送る。"""
+    order_id = ingest(app_engine, tenant)
+    monkeypatch.setattr(outbox_module, "_summary_doc", _unbuildable)
+
+    assert dispatch_outbox(app_engine, queue, summaries, tenant_id=tenant) == 2
+
+    assert [t.task_name for t in queue.tasks] == [f"{order_id}-intake-1"]
+    rows = {r.kind: r for r in outbox(operator_engine, order_id)}
+    assert (rows["summary"].sent_at, rows["summary"].last_error) == (
+        None,
+        "ValueError: bad summary payload",
+    )
+    assert rows["task"].sent_at is not None
+    assert rows["activity"].sent_at is not None
+
+
+def test_sweep_requeues_even_when_a_summary_row_cannot_be_built(
+    deps: WorkerDeps,
+    app_engine: Engine,
+    tenant: UUID,
+    queue: RecordingTaskQueue,
+    clock: FixedClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order_id = ingest(app_engine, tenant)
+    assert claim(app_engine, tenant, order_id, Stage.intake, clock.now()) is not None
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    monkeypatch.setattr(outbox_module, "_summary_doc", _unbuildable)
+
+    sweep(deps, clock.now())
+
+    names = {t.task_name for t in queue.tasks}
+    assert {f"{order_id}-intake-1", f"{order_id}-intake-2"} <= names
+
+
+def test_sweep_requeues_even_when_dispatch_fails(
+    deps: WorkerDeps,
+    app_engine: Engine,
+    operator_engine: Engine,
+    tenant: UUID,
+    clock: FixedClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """送信そのものが落ちても（DB の一時的な失敗等）、期限切れの登録し直しは outbox に残る。"""
+    order_id = ingest(app_engine, tenant)
+    assert claim(app_engine, tenant, order_id, Stage.intake, clock.now()) is not None
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+
+    def broken(*args: object, **kwargs: object) -> int:
+        raise RuntimeError("dispatch down")
+
+    monkeypatch.setattr(sweeper_module, "dispatch_outbox", broken)
+
+    sweep(deps, clock.now())
+
+    assert [(r.stage, r.attempt) for r in outbox(operator_engine, order_id, "task")] == [
+        ("intake", 1),
+        ("intake", 2),
     ]

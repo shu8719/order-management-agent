@@ -99,34 +99,48 @@ def _activity_doc(row: Outbox, order: Order) -> ActivityDoc:
 
 
 def _message(
-    row: Outbox, order: Order, document: Document, queue: TaskQueue, summaries: SummaryStore
+    row: Outbox,
+    found: tuple[Order, Document] | None,
+    queue: TaskQueue,
+    summaries: SummaryStore,
 ) -> _Message:
+    """1行分の送信を用意する。文書は `send()` の中で作る。
+
+    文書が作れない行（payload が壊れている等）も、送信の失敗と同じくその行だけの失敗にし、
+    ほかの行（特に task）を止めないため。
+    """
     tenant_id, order_id = row.tenant_id, row.order_id
+
+    def context() -> tuple[Order, Document]:
+        if found is None:
+            raise LookupError(f"order {order_id} not found for outbox row {row.id}")
+        return found
+
     if row.kind == "task":
         task_name, stage = row.task_name, row.stage
-        assert task_name is not None and stage is not None
+        url_path = f"/internal/tasks/{stage}"
         body: dict[str, object] = {
             **row.payload,
             "tenant_id": str(tenant_id),
             "order_id": str(order_id),
             "stage": stage,
         }
-        url_path = f"/internal/tasks/{stage}"
 
         def send() -> None:
+            if task_name is None or stage is None:
+                raise ValueError(f"task row {row.id} has no task_name or stage")
             queue.enqueue(task_name=task_name, url_path=url_path, payload=body)
 
     elif row.kind == "summary":
-        summary = _summary_doc(order, document)
 
         def send() -> None:
-            summaries.put_order_summary(tenant_id, order_id, summary)
+            summaries.put_order_summary(tenant_id, order_id, _summary_doc(*context()))
 
     else:
-        activity, event_id = _activity_doc(row, order), row.id
 
         def send() -> None:
-            summaries.add_activity(tenant_id, event_id, activity)
+            activity = _activity_doc(row, context()[0])
+            summaries.add_activity(tenant_id, row.id, activity)
 
     return _Message(row.id, row.kind, order_id, send)
 
@@ -155,7 +169,7 @@ def _load(
             .where(Order.id.in_(order_ids))
         ).all()
         context = {order.id: (order, document) for order, document in found}
-        return [_message(r, *context[r.order_id], queue, summaries) for r in rows]
+        return [_message(r, context.get(r.order_id), queue, summaries) for r in rows]
 
 
 def dispatch_outbox(
@@ -169,7 +183,8 @@ def dispatch_outbox(
 ) -> int:
     """未送信の行を古い順に送り、送れた行を送信済みにする。送れた行の数を返す。
 
-    送れなかった行は `last_error` を書いて残し（次の見回りで送り直す）、次の行へ進む。
+    送れなかった行（送り先の失敗のほか、文書が作れない行も）は `last_error` を書いて残し
+    （次の見回りで送り直す）、次の行へ進む。
     同じ注文・同じ種類の後の行は、古い行が送れるまで送らない（古い要約が新しい要約を
     上書きしないため）。ほかの注文・ほかの種類は止めない。
     """

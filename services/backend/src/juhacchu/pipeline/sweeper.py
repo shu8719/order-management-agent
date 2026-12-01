@@ -72,14 +72,23 @@ def sweep(deps: "WorkerDeps", now: datetime) -> SweepReport:
         raise RuntimeError("worker has no database engine")
     dispatched = requeued = 0
     for tenant_id in list_tenant_ids(engine):
-        try:  # 1社の失敗で、ほかの会社の見回りを止めない
+        # 送信と登録し直しは別々に守る。1社の失敗でほかの会社を止めず、送信の失敗（壊れた行・
+        # 送り先の障害）で期限切れの登録し直しを止めない（登録し直した行は outbox に残る）。
+        try:
             dispatched += dispatch_outbox(engine, deps.tasks, deps.summaries, tenant_id=tenant_id)
+        except Exception:
+            logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)
+        try:
             added, failed = _requeue_expired(engine, tenant_id, now)
-            requeued += added
-            if added or failed:
+        except Exception:
+            logger.exception("sweep: requeue failed for tenant %s", tenant_id)
+            continue
+        requeued += added
+        if added or failed:
+            try:
                 dispatched += dispatch_outbox(
                     engine, deps.tasks, deps.summaries, tenant_id=tenant_id
                 )
-        except Exception:
-            logger.exception("sweep failed for tenant %s", tenant_id)
+            except Exception:
+                logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)
     return SweepReport(dispatched=dispatched, requeued=requeued)
