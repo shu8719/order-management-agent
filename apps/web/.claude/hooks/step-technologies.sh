@@ -1,13 +1,14 @@
 #!/bin/sh
 # ステップの終わりに、そのステップで使った技術要素の候補を出す。
-# technologies.tsv の正規表現を、基準の commit から src に足した行 (commit 済み、未 commit、未追跡のファイル) に当てる。
+# technologies.tsv の正規表現を、基準の commit から (このアプリの) src に足した行 (commit 済み、未 commit、未追跡のファイル) に当てる。
 # テストのファイル (*.test.ts(x)) は、技術名を説明に書くだけのことがあるので除く。
 # 文字列の照合なので誤検出を含む。使っていないものは、報告の前に除く。
 # 使い方: step-technologies.sh [基準の commit (既定は HEAD)]
 set -eu
 base=${1:-HEAD}
 here=$(cd "$(dirname "$0")" && pwd)
-cd "$(git rev-parse --show-toplevel)"
+# アプリ (apps/web) のディレクトリで動かす。git の差分もこの配下の src だけを見る。
+cd "$here/../.."
 # 許可リストで確認なしに動くので、引数を git のオプションとして渡さない (--output= でのファイル書き込みなど)。
 case $base in
   -*) echo "基準の commit ではない: $base" >&2; exit 2 ;;
@@ -17,7 +18,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # 足した行を 1 行ずつ、パスは paths、内容は lines の同じ行番号に置く。
-git diff --no-color --no-ext-diff -U0 --end-of-options "$base" -- src ':(exclude,glob)src/**/*.test.ts' ':(exclude,glob)src/**/*.test.tsx' |
+git diff --relative --no-color --no-ext-diff -U0 --end-of-options "$base" -- src ':(exclude,glob)src/**/*.test.ts' ':(exclude,glob)src/**/*.test.tsx' |
   awk -v paths="$tmp/paths" -v lines="$tmp/lines" '
     /^\+\+\+ / { file = ($2 == "/dev/null") ? "" : substr($2, 3); next }
     /^\+/ && file != "" { print file > paths; print substr($0, 2) > lines }
