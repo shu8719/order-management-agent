@@ -31,8 +31,11 @@ class RecordingTaskQueue:
     def __init__(self) -> None:
         self.tasks: list[RecordedTask] = []
         self.fail_next = False
+        self.fail = False  # True の間はすべて失敗する（Cloud Tasks の障害・キューの一時停止）
 
     def enqueue(self, *, task_name: str, url_path: str, payload: dict[str, object]) -> None:
+        if self.fail:
+            raise RuntimeError("enqueue failed (fail)")
         if self.fail_next:
             self.fail_next = False
             raise RuntimeError("enqueue failed (fail_next)")

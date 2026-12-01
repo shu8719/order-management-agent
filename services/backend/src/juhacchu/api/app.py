@@ -67,7 +67,12 @@ def _dispatch_new_order(deps: ApiDeps, tenant_id: UUID, order_id: UUID) -> None:
     assert deps.engine is not None
     try:
         dispatch_outbox(
-            deps.engine, deps.tasks, deps.summaries, tenant_id=tenant_id, order_id=order_id
+            deps.engine,
+            deps.tasks,
+            deps.summaries,
+            tenant_id=tenant_id,
+            order_id=order_id,
+            now=deps.clock.now(),
         )
     except Exception:
         logger.exception("outbox dispatch failed (order %s); the sweeper will retry", order_id)

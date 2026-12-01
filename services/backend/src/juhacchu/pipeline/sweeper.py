@@ -5,13 +5,16 @@
 2. 引継ぎの期限を過ぎた `processing` の注文について、その段階の task を
    「試行番号 = 最新 + 1」で outbox に足してから送る。注文そのものは変えない（引き継ぐのは
    配信を受けた worker の `claim`）。試行が上限に達した注文は、登録し直さずに `failed` にする。
-3. `updated_at` から `STALE_QUEUED_SECONDS` を過ぎても `queued` のままの注文（Cloud Tasks が
-   一度も受け取られないまま再試行を使い切ってタスクを捨てた。worker の障害・429・DB の保守
-   など）について、その段階の task を、使い済みのタスク名と重ならない新しい試行番号で足して
-   送る。捨てられたタスクの名前はしばらく使えず、同じ名前の登録は AlreadyExists（成功扱い）で
-   何も起きないため。登録し直したら `updated_at` を今にし、次の登録し直しはさらに
-   `STALE_QUEUED_SECONDS` 後にする（版は進めない。表示は変わらない）。番号が上限に達した
-   注文は `failed` にする。
+3. その段階の最後の task を送ってから `STALE_QUEUED_SECONDS` を過ぎても `queued` のままの注文
+   （Cloud Tasks が一度も受け取られないまま再試行を使い切ってタスクを捨てた。worker の障害・
+   429・DB の保守など）について、その段階の task を、使い済みのタスク名と重ならない新しい
+   試行番号で足して送る。捨てられたタスクの名前はしばらく使えず、同じ名前の登録は
+   AlreadyExists（成功扱い）で何も起きないため。古さは task の `sent_at` から測る（task の行が
+   なければ注文の `updated_at` から）。その段階に未送信の task があれば、送信待ち（Cloud Tasks
+   の障害・キューの一時停止）なので何もしない。送れないタスクは捨てられようがなく、ここで
+   番号を進めると、障害が続くだけで注文が上限に達して `failed` になってしまう。
+   登録し直したら `updated_at` を今にする（版は進めない。表示は変わらない）。番号が上限に
+   達した注文は `failed` にする。
 
 期限切れの登録し直しの試行番号は `runner.next_attempt` で決める。見回りが同じ注文を何度
 登録し直しても、受け取られない限りタスク名は同じなので、Cloud Tasks 側で1つにまとまる。
@@ -24,10 +27,11 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session
 
 from juhacchu.db.engine import list_tenant_ids, tenant_session
-from juhacchu.db.models import Order
+from juhacchu.db.models import Order, Outbox
 from juhacchu.pipeline.outbox import add_outbox, dispatch_outbox
 from juhacchu.pipeline.runner import (
     MAX_STAGE_ATTEMPTS,
@@ -51,6 +55,22 @@ STALE_QUEUED_SECONDS = 600
 class SweepReport:
     dispatched: int
     requeued: int
+
+
+def _queued_since(session: Session, order: Order, stage: Stage) -> datetime | None:
+    """古さを測る起点。その段階の task を最後に送った時刻（task の行がなければ `updated_at`）。
+
+    その段階に未送信の task があれば None（送信待ち。登録し直すものはない）。
+    """
+    unsent, last_sent = session.execute(
+        select(
+            func.count().filter(Outbox.sent_at.is_(None)),
+            func.max(Outbox.sent_at),
+        ).where(Outbox.order_id == order.id, Outbox.kind == "task", Outbox.stage == stage)
+    ).one()
+    if unsent:
+        return None
+    return last_sent or order.updated_at
 
 
 def _requeue_expired(engine: Engine, tenant_id: UUID, now: datetime) -> tuple[int, int]:
@@ -80,6 +100,8 @@ def _requeue_expired(engine: Engine, tenant_id: UUID, now: datetime) -> tuple[in
                 payload={},
             )
             requeued += 1
+        # `updated_at` で先に絞る（task は注文が `queued` になった後に送るので、送った時刻は
+        # `updated_at` より前にならない）。古さは下で task を送った時刻から測る。
         stale = session.execute(
             select(Order)
             .where(
@@ -90,6 +112,9 @@ def _requeue_expired(engine: Engine, tenant_id: UUID, now: datetime) -> tuple[in
         ).scalars()
         for order in stale:
             stage = Stage(order.stage)
+            since = _queued_since(session, order, stage)
+            if since is None or since >= now - timedelta(seconds=STALE_QUEUED_SECONDS):
+                continue
             # 最後に登録したタスクは捨てられたとみなし、使い済みのどの番号とも違う番号にする
             used = max(
                 max_attempt(session, order.id, stage), max_task_attempt(session, order.id, stage)
@@ -122,7 +147,9 @@ def sweep(deps: "WorkerDeps", now: datetime) -> SweepReport:
         # 送信と登録し直しは別々に守る。1社の失敗でほかの会社を止めず、送信の失敗（壊れた行・
         # 送り先の障害）で期限切れの登録し直しを止めない（登録し直した行は outbox に残る）。
         try:
-            dispatched += dispatch_outbox(engine, deps.tasks, deps.summaries, tenant_id=tenant_id)
+            dispatched += dispatch_outbox(
+                engine, deps.tasks, deps.summaries, tenant_id=tenant_id, now=now
+            )
         except Exception:
             logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)
         try:
@@ -134,7 +161,7 @@ def sweep(deps: "WorkerDeps", now: datetime) -> SweepReport:
         if added or failed:
             try:
                 dispatched += dispatch_outbox(
-                    engine, deps.tasks, deps.summaries, tenant_id=tenant_id
+                    engine, deps.tasks, deps.summaries, tenant_id=tenant_id, now=now
                 )
             except Exception:
                 logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)

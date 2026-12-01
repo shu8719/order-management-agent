@@ -14,6 +14,7 @@ Cloud Tasks・Firestore への送信は DB のトランザクションに入ら�
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -132,8 +133,12 @@ def dispatch_outbox(
     tenant_id: UUID,
     order_id: UUID | None = None,
     limit: int = 100,
+    now: datetime | None = None,
 ) -> int:
     """未送信の行を古い順に送り、送れた行を送信済みにする。送れた行の数を返す。
+
+    `now` を渡すと `sent_at` にその時刻を書く（`Clock` の時刻。見回りが送った時刻から古さを
+    測るため）。渡さなければ DB の時刻。
 
     送れなかった行（送り先の失敗のほか、文書が作れない行も）は `last_error` を書いて残し
     （次の見回りで送り直す）、次の行へ進む。
@@ -162,7 +167,7 @@ def dispatch_outbox(
                 session.execute(
                     update(Outbox)
                     .where(Outbox.id.in_(sent), Outbox.sent_at.is_(None))
-                    .values(sent_at=func.now())
+                    .values(sent_at=func.now() if now is None else now)
                 )
             for row_id, error in errors.items():
                 session.execute(

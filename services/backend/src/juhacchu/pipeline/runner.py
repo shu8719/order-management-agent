@@ -336,7 +336,14 @@ def _record_failure(
 def _dispatch(deps: "WorkerDeps", engine: Engine, tenant_id: UUID, order_id: UUID) -> None:
     """その注文の outbox をすぐ送る。失敗しても見回りが送り直すので、記録だけして続ける。"""
     try:
-        dispatch_outbox(engine, deps.tasks, deps.summaries, tenant_id=tenant_id, order_id=order_id)
+        dispatch_outbox(
+            engine,
+            deps.tasks,
+            deps.summaries,
+            tenant_id=tenant_id,
+            order_id=order_id,
+            now=deps.clock.now(),
+        )
     except Exception:
         logger.exception("outbox dispatch failed (order %s); the sweeper will retry", order_id)
 

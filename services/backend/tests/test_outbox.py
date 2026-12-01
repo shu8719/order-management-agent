@@ -486,6 +486,8 @@ def test_stale_queued_order_at_attempt_cap_is_marked_failed(
     summaries: RecordingSummaryStore,
     clock: FixedClock,
 ) -> None:
+    """送ったのに受け取られないタスク（送信後に Cloud Tasks が捨てた）は、上限まで登録し直したら
+    `failed` にする。送れていないタスクの注文は対象外（下の2つのテスト）。"""
     order_id = ingest(app_engine, tenant)
     sweep(deps, clock.now())
     for _ in range(MAX_STAGE_ATTEMPTS - 1):  # intake-2 .. intake-5
@@ -503,6 +505,53 @@ def test_stale_queued_order_at_attempt_cap_is_marked_failed(
     assert runs(operator_engine, order_id) == []
     assert summaries.summaries[(tenant, order_id)].status == "failed"
     assert all(r.sent_at is not None for r in outbox(operator_engine, order_id))
+
+
+def test_stale_queued_order_with_an_unsent_task_is_not_requeued(
+    deps: WorkerDeps,
+    app_engine: Engine,
+    operator_engine: Engine,
+    tenant: UUID,
+    queue: RecordingTaskQueue,
+    clock: FixedClock,
+) -> None:
+    """Cloud Tasks に登録できない間（障害・一時停止）は、送信待ちのタスクがあるので登録し直さない。
+    何度見回っても試行番号は進まず、`failed` にもならない。"""
+    order_id = ingest(app_engine, tenant)
+    queue.fail = True
+    for _ in range(MAX_STAGE_ATTEMPTS + 1):
+        clock.advance(STALE_QUEUED_SECONDS + 1)
+        sweep(deps, clock.now())
+
+    assert task_names(queue, order_id) == []
+    rows = outbox(operator_engine, order_id, "task")
+    assert [(r.attempt, r.sent_at) for r in rows] == [(1, None)]
+    assert order_row(operator_engine, order_id).status == "queued"
+
+
+def test_stale_queued_is_measured_from_when_the_task_was_sent(
+    deps: WorkerDeps,
+    app_engine: Engine,
+    tenant: UUID,
+    queue: RecordingTaskQueue,
+    clock: FixedClock,
+) -> None:
+    """注文の `updated_at` が古くても、タスクを送ってから `STALE_QUEUED_SECONDS` 経つまでは待つ。"""
+    order_id = ingest(app_engine, tenant)
+    queue.fail = True
+    clock.advance(STALE_QUEUED_SECONDS * 3)
+    sweep(deps, clock.now())
+    queue.fail = False
+    sweep(deps, clock.now())  # 送れた: ここから数える
+    assert task_names(queue, order_id) == [f"{order_id}-intake-1"]
+
+    clock.advance(STALE_QUEUED_SECONDS)
+    sweep(deps, clock.now())
+    assert task_names(queue, order_id) == [f"{order_id}-intake-1"]
+
+    clock.advance(1)
+    sweep(deps, clock.now())
+    assert task_names(queue, order_id) == [f"{order_id}-intake-1", f"{order_id}-intake-2"]
 
 
 def test_claim_after_stale_requeue_takes_the_issued_attempt_number(
