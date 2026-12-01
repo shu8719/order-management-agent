@@ -1,6 +1,8 @@
 # AGENTS.md
 
-単一画面 (`/`) の時間調整アプリ (`CLAUDE.md` はこのファイルへの symlink)。Router や別ページは追加しない。パッケージマネージャは `pnpm` のみを使い (`npm` / `npx` は使わず一時実行は `pnpm dlx`)、ブラウザ確認で dev server を起動するときは人間の `pnpm start` (`4200`) を避けて `--port 4310` など別ポートを使う。
+日本語UIの受発注AI（AIオフィス・確認待ち・注文一覧・注文の確認・品番マスタと在庫・設定・ログイン）。ルーターは React Router を使い、画面ごとにURLを持たせる。データは `src/app/shared/data/` の「データの入口」だけから読む。入口は架空データ版と本物版があり、環境変数 `VITE_DATA_SOURCE`（`fixture` / `live`）で切り替える。単体テストと E2E は `fixture` で動かす。`contract/` から生成した型（`src/app/shared/contract/`）を手で編集しない。(`CLAUDE.md` はこのファイルへの symlink)
+
+パッケージマネージャは `pnpm` のみを使い (`npm` / `npx` は使わず一時実行は `pnpm dlx`)、ブラウザ確認で dev server を起動するときは人間の `pnpm start` (`4200`) を避けて `--port 4310` など別ポートを使う。
 
 ## TDD
 
