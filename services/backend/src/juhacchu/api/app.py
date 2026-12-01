@@ -174,6 +174,8 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 )
         except users_service.UserConflict:
             raise HTTPException(status_code=409, detail="conflict") from None
+        except users_service.LastAdminError:
+            raise HTTPException(status_code=409, detail="last_admin") from None
         except users_service.ExternalServiceError:
             raise HTTPException(status_code=502, detail="upstream failure") from None
 

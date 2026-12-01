@@ -47,6 +47,22 @@ def _out(user: User) -> UserOut:
     )
 
 
+def _lock_active_admins(session: Session) -> list[str]:
+    """有効な admin の行を id 順にロックして uid を返す。
+
+    招待（降格）と停止はどちらも最初にこれを呼ぶ。同じ順でロックするので、互いに止め合う
+    デッドロックにならず、「最後の admin」の判定が同時の操作と競合しない。
+    """
+    return list(
+        session.scalars(
+            select(User.id)
+            .where(User.role == "admin", User.active.is_(True))
+            .order_by(User.id)
+            .with_for_update()
+        )
+    )
+
+
 def invite_user(
     session: Session,
     identity: IdentityAdmin,
@@ -63,10 +79,19 @@ def invite_user(
     他社のクレームには触れない。外部への反映が失敗したら例外にし、行の変更は rollback される。
     """
     email = email.strip().lower()
-    user = session.scalar(select(User).where(User.email == email))
+    admins = _lock_active_admins(session)
+    # 対象の行もロックする（同時の停止と、members への書き込みが前後しないように）
+    user = session.scalar(
+        select(User)
+        .where(User.email == email)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if user is not None:
         if not user.active:
             raise UserConflict("user is deactivated")
+        if user.role == "admin" and role != "admin" and not [a for a in admins if a != user.id]:
+            raise LastAdminError(user.id)
         user.role = role
         user.display_name = display_name
         session.flush()
@@ -111,18 +136,12 @@ def deactivate_user(
     (2)(3) が失敗したら ExternalServiceError。再実行で揃う（各操作は冪等）。
     """
     with tenant_session(engine, tenant_id) as session:
-        user = session.get(User, uid)
+        admins = _lock_active_admins(session)
+        user = session.get(User, uid, with_for_update=True, populate_existing=True)
         if user is None:
             raise UserNotFound(uid)
-        if user.role == "admin" and user.active:
-            # 同時に別の admin を止める操作と競合しないよう、admin の行をロックして数える
-            others = session.scalars(
-                select(User.id)
-                .where(User.role == "admin", User.active.is_(True), User.id != uid)
-                .with_for_update()
-            ).all()
-            if not others:
-                raise LastAdminError(uid)
+        if user.role == "admin" and user.active and not [a for a in admins if a != uid]:
+            raise LastAdminError(uid)
         user.active = False
         out = _out(user)
     try:

@@ -262,6 +262,43 @@ def test_cannot_deactivate_last_active_admin(
         assert c.execute(text("SELECT active FROM users WHERE id = :i"), {"i": uid}).scalar_one()
 
 
+def test_sole_admin_cannot_demote_self_via_invite(
+    api_client: httpx.Client,
+    admin: tuple[str, dict[str, str]],
+    ctx: Ctx,
+    operator_engine: Engine,
+    tenant_a: UUID,
+) -> None:
+    uid, headers = admin
+    email = "sole@example.com"
+    with operator_engine.begin() as c:
+        c.execute(text("UPDATE users SET email = :e WHERE id = :i"), {"e": email, "i": uid})
+    r = _invite(api_client, headers, email=email, role="viewer")
+    assert r.status_code == 409
+    assert r.json()["detail"] == "last_admin"
+    with operator_engine.connect() as c:
+        assert (
+            c.execute(text("SELECT role FROM users WHERE id = :i"), {"i": uid}).scalar_one()
+            == "admin"
+        )
+    assert uid not in ctx.identity.claims
+
+
+def test_admin_can_demote_self_via_invite_when_another_admin_remains(
+    api_client: httpx.Client,
+    admin: tuple[str, dict[str, str]],
+    tenant_a: UUID,
+    make_user: MakeUser,
+    operator_engine: Engine,
+) -> None:
+    make_user(tenant_a, "admin")
+    uid, headers = admin
+    email = "self@example.com"
+    with operator_engine.begin() as c:
+        c.execute(text("UPDATE users SET email = :e WHERE id = :i"), {"e": email, "i": uid})
+    assert _invite(api_client, headers, email=email, role="viewer").status_code == 201
+
+
 def test_admin_can_deactivate_self_when_another_admin_remains(
     api_client: httpx.Client,
     admin: tuple[str, dict[str, str]],
