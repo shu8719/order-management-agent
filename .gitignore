@@ -1,1 +1,19 @@
 .superpowers/
+
+# Dependencies and build output
+node_modules/
+dist/
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Test and tool output
+playwright-report/
+test-results/
+
+# Secrets and local config
+.env*
+*.local.*
+
+# Firebase local state
+.firebase/
