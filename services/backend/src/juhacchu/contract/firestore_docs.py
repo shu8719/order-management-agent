@@ -40,6 +40,8 @@ class OrderSummaryDoc(_Doc):
     reviewReason: str | None
     updatedAt: datetime
     batchApprovable: bool
+    # 注文の版番号（orders.version）。古い要約が新しい要約を上書きしないために書き込み側が使う。
+    version: int
 
 
 class ActivityDoc(_Doc):

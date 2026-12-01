@@ -137,6 +137,9 @@
         "updatedAt": {
           "format": "date-time",
           "type": "string"
+        },
+        "version": {
+          "type": "integer"
         }
       },
       "required": [
@@ -151,7 +154,8 @@
         "progressText",
         "reviewReason",
         "updatedAt",
-        "batchApprovable"
+        "batchApprovable",
+        "version"
       ],
       "title": "OrderSummaryDoc",
       "type": "object"

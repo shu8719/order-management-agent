@@ -102,6 +102,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 data=data,
                 filename=file.filename or "",
                 source="upload",
+                now=deps.clock.now(),
             )
         except UploadRejected as e:
             return JSONResponse(status_code=400, content={"code": e.code})

@@ -219,8 +219,11 @@ def test_passthrough_pipeline_reaches_awaiting_approval(
     tasks = [(r.stage, r.attempt, r.task_name) for r in db.outbox(uploaded_order, "task")]
     oid = uploaded_order.order_id
     assert tasks == [(s, 1, f"{oid}-{s}-1") for s in WORK_STAGES]  # done の task はない
-    events = [r.payload.get("event") for r in db.outbox(uploaded_order, "activity")]
-    assert events == ["received"] + ["started", "completed"] * 5
+    messages = [str(r.payload["message"]) for r in db.outbox(uploaded_order, "activity")]
+    works = ["受付", "読取", "照合", "在庫の確認", "回答の作成"]
+    assert [m.split(" ", 1)[1] for m in messages] == ["を受信しました"] + [
+        f"の{w}を{v}" for w in works for v in ("始めました", "終えました")
+    ]
 
 
 def test_redelivery_after_commit_is_already_done(
@@ -397,7 +400,10 @@ def test_needs_review_stops_pipeline(deps: WorkerDeps, uploaded_order: Ord, db: 
     ]
     last = db.outbox(uploaded_order)[-2:]
     assert {(r.kind, r.stage) for r in last} == {("summary", "matching"), ("activity", "matching")}
-    assert [r.payload for r in last if r.kind == "activity"] == [{"event": "needs_review"}]
+    assert [
+        str(r.payload.get("message", "")).endswith(" の照合で確認が必要です") for r in last
+    ] == [r.kind == "activity" for r in last]
+    assert [r.payload["status"] for r in last if r.kind == "summary"] == ["needs_review"]
     assert db.runs(uploaded_order, "matching")[0].outcome == "committed"
     # 再配信は何もしない
     assert run(d, uploaded_order, Stage.matching) == "already_done"
@@ -439,7 +445,10 @@ def test_handler_error_retries_then_fails_on_last_attempt(
         ("summary", "intake", 3),
         ("activity", "intake", 3),
     }
-    assert [r.payload for r in last if r.kind == "activity"] == [{"event": "failed"}]
+    assert [str(r.payload.get("message", "")).endswith("の受付に失敗しました") for r in last] == [
+        r.kind == "activity" for r in last
+    ]
+    assert [r.payload["status"] for r in last if r.kind == "summary"] == ["failed"]
     assert [r.stage for r in db.outbox(uploaded_order, "task")] == ["intake"]
     clock.advance(1)
     assert run(d, uploaded_order, Stage.intake) == "already_done"
@@ -608,7 +617,10 @@ def test_claim_marks_failed_when_attempt_cap_reached(
         ("summary", "intake", MAX_STAGE_ATTEMPTS),
         ("activity", "intake", MAX_STAGE_ATTEMPTS),
     }
-    assert [r.payload for r in last if r.kind == "activity"] == [{"event": "failed"}]
+    assert [str(r.payload.get("message", "")).endswith("の受付に失敗しました") for r in last] == [
+        r.kind == "activity" for r in last
+    ]
+    assert [r.payload["status"] for r in last if r.kind == "summary"] == ["failed"]
     clock.advance(1)
     assert run(deps, uploaded_order, Stage.intake) == "already_done"
 

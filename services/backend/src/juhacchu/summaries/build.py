@@ -1,0 +1,82 @@
+"""表示用の文書（設計書8.2）を、注文の行から作る。
+
+状態を変えるのと同じトランザクションで呼び、結果を outbox の payload に入れる（送るのは後）。
+段1では明細・取引先・金額がまだないので、`customerName=None`・`lineCount=0`・`amount=None`。
+"""
+
+from datetime import datetime
+from typing import Literal
+
+from juhacchu.contract.firestore_docs import ActivityDoc, OrderSummaryDoc
+from juhacchu.db.models import Document, Order
+from juhacchu.pipeline.stages import Stage
+
+ActivityEvent = Literal["received", "started", "completed", "needs_review", "failed"]
+
+# 活動ログの文面に使う、各段階の作業の名前
+_WORK: dict[Stage, str] = {
+    Stage.intake: "受付",
+    Stage.extraction: "読取",
+    Stage.matching: "照合",
+    Stage.allocation: "在庫の確認",
+    Stage.reply: "回答の作成",
+    Stage.done: "最終承認",
+}
+
+
+def _progress_text(order: Order, document: Document) -> str | None:
+    """`processing` のときの、係の作業の一言。"""
+    if order.status != "processing":
+        return None
+    match Stage(order.stage):
+        case Stage.intake:
+            return "注文書を受付中"
+        case Stage.extraction:
+            return f"{document.page_count}枚を読取中"
+        case Stage.matching:
+            return "品番を照合中"
+        case Stage.allocation:
+            return "在庫を確認中"
+        case Stage.reply:
+            return "回答を作成中"
+        case Stage.done:
+            return None
+
+
+def build_order_summary(order: Order, document: Document, now: datetime) -> OrderSummaryDoc:
+    return OrderSummaryDoc.model_validate(
+        {
+            "receiptNo": order.receipt_no,
+            "customerName": None,
+            "receivedAt": document.received_at,
+            "source": document.source,
+            "lineCount": 0,
+            "amount": None,
+            "stage": order.stage,
+            "status": order.status,
+            "progressText": _progress_text(order, document),
+            "reviewReason": order.review_reasons[0] if order.review_reasons else None,
+            "updatedAt": now,
+            # 7.2 規則4「問題なし」: 最終承認待ちで、一度も止まっておらず、人の修正もない
+            "batchApprovable": order.status == "awaiting_approval"
+            and not order.ever_flagged
+            and not order.human_edited,
+            "version": order.version,
+        }
+    )
+
+
+def build_activity(order: Order, stage: Stage, event: ActivityEvent, now: datetime) -> ActivityDoc:
+    no, work = f"#{order.receipt_no}", _WORK[stage]
+    match event:
+        case "received":
+            message = f"{no} を受信しました"
+        case "started":
+            message = f"{no} の{work}を始めました"
+        case "completed":
+            message = f"{no} の{work}を終えました"
+        case "needs_review":
+            message = f"{no} の{work}で確認が必要です"
+        case "failed":
+            message = f"{no} の{work}に失敗しました"
+    return ActivityDoc(at=now, agentId=str(stage), orderId=str(order.id), message=message)

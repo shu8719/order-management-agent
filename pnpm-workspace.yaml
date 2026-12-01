@@ -2,8 +2,15 @@ packages:
   - apps/web
   - infra/firestore
 allowBuilds:
+  '@firebase/util': false
   '@parcel/watcher': false
   esbuild: false
   lmdb: false
   msgpackr-extract: false
+  protobufjs: false
+  re2: false
 engineStrict: true
+# firebase-tools 15.x は superstatic ^10（node 20/22/24 のみ）を要求する。engineStrict の下で
+# node 26 に入れるため、node 26 に対応した 11 に差し替える（使うのは Firestore エミュレータだけ）。
+overrides:
+  superstatic: 11.1.0

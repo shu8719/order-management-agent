@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function activeMember(t) {
+      return request.auth != null
+        && request.auth.token.tenantId == t
+        && exists(/databases/$(db)/documents/tenants/$(t)/members/$(request.auth.uid))
+        && get(/databases/$(db)/documents/tenants/$(t)/members/$(request.auth.uid)).data.active == true;
+    }
+    match /tenants/{t}/{document=**} {
+      allow read: if activeMember(t);
+      allow write: if false;
+    }
+  }
+}

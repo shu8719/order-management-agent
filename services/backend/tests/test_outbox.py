@@ -14,7 +14,6 @@ from sqlalchemy import Engine, Row, text
 
 from juhacchu.contract.firestore_docs import OrderSummaryDoc
 from juhacchu.documents.ingest import ingest_document
-from juhacchu.pipeline import outbox as outbox_module
 from juhacchu.pipeline import sweeper as sweeper_module
 from juhacchu.pipeline.outbox import dispatch_outbox
 from juhacchu.pipeline.runner import MAX_STAGE_ATTEMPTS, claim
@@ -38,7 +37,13 @@ MakeTenant = Callable[[str], UUID]
 def ingest(engine: Engine, tenant: UUID, data: bytes = PDF) -> UUID:
     """アップロードと同じ書き込み（outbox に task・summary・activity）。送信はしない。"""
     r = ingest_document(
-        engine, InMemoryBlobStore(), tenant_id=tenant, data=data, filename="x", source="upload"
+        engine,
+        InMemoryBlobStore(),
+        tenant_id=tenant,
+        data=data,
+        filename="x",
+        source="upload",
+        now=FixedClock().now(),
     )
     return r.order_id
 
@@ -430,8 +435,16 @@ def test_sweep_skips_orders_whose_lease_is_unset_or_not_processing(
     ]
 
 
-def _unbuildable(*args: object) -> OrderSummaryDoc:
-    raise ValueError("bad summary payload")
+def break_summary_payload(operator_engine: Engine, order_id: UUID) -> None:
+    """要約の payload を、文書として検証できない形に壊す。"""
+    with operator_engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE outbox SET payload = '{\"bad\": 1}'"
+                " WHERE order_id = :o AND kind = 'summary'"
+            ),
+            {"o": order_id},
+        )
 
 
 def test_unbuildable_summary_row_does_not_block_task_dispatch(
@@ -440,20 +453,17 @@ def test_unbuildable_summary_row_does_not_block_task_dispatch(
     tenant: UUID,
     queue: RecordingTaskQueue,
     summaries: RecordingSummaryStore,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """1行の文書が作れなくても、その行だけ last_error で残し、task はほかと同じく送る。"""
     order_id = ingest(app_engine, tenant)
-    monkeypatch.setattr(outbox_module, "_summary_doc", _unbuildable)
+    break_summary_payload(operator_engine, order_id)
 
     assert dispatch_outbox(app_engine, queue, summaries, tenant_id=tenant) == 2
 
     assert [t.task_name for t in queue.tasks] == [f"{order_id}-intake-1"]
     rows = {r.kind: r for r in outbox(operator_engine, order_id)}
-    assert (rows["summary"].sent_at, rows["summary"].last_error) == (
-        None,
-        "ValueError: bad summary payload",
-    )
+    assert rows["summary"].sent_at is None
+    assert rows["summary"].last_error.startswith("ValidationError: ")
     assert rows["task"].sent_at is not None
     assert rows["activity"].sent_at is not None
 
@@ -461,15 +471,15 @@ def test_unbuildable_summary_row_does_not_block_task_dispatch(
 def test_sweep_requeues_even_when_a_summary_row_cannot_be_built(
     deps: WorkerDeps,
     app_engine: Engine,
+    operator_engine: Engine,
     tenant: UUID,
     queue: RecordingTaskQueue,
     clock: FixedClock,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     order_id = ingest(app_engine, tenant)
     assert claim(app_engine, tenant, order_id, Stage.intake, clock.now()) is not None
     clock.advance(LEASE_SECONDS[Stage.intake] + 1)
-    monkeypatch.setattr(outbox_module, "_summary_doc", _unbuildable)
+    break_summary_payload(operator_engine, order_id)
 
     sweep(deps, clock.now())
 

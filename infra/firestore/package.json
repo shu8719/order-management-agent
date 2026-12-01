@@ -1,0 +1,19 @@
+{
+  "name": "@juhacchu/firestore-rules",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "firebase emulators:exec --project demo-juhacchu --only firestore \"vitest run\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-tools": "15.35.0",
+    "vitest": "^5.1.2"
+  }
+}

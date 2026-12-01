@@ -57,7 +57,11 @@ class RecordingSummaryStore:
             raise RuntimeError("summary store down (fail)")
 
     def put_order_summary(self, tenant_id: UUID, order_id: UUID, doc: OrderSummaryDoc) -> None:
+        """FirestoreSummaryStore と同じく、保存済みより古い版では上書きしない。"""
         self._check()
+        stored = self.summaries.get((tenant_id, order_id))
+        if stored is not None and stored.version > doc.version:
+            return
         self.summaries[(tenant_id, order_id)] = doc
 
     def add_activity(self, tenant_id: UUID, event_id: UUID, doc: ActivityDoc) -> None:

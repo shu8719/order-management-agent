@@ -34,6 +34,7 @@ export interface OrderSummaryDoc {
   stage: "intake" | "extraction" | "matching" | "allocation" | "reply" | "done";
   status: "queued" | "processing" | "needs_review" | "awaiting_approval" | "confirmed" | "rejected" | "failed";
   updatedAt: string;
+  version: number;
 }
 /**
  * `tenants/{t}/stats/today`。

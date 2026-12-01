@@ -7,6 +7,8 @@ Cloud Tasks・Firestore への送信は DB のトランザクションに入ら�
 失敗を書く（短いトランザクション）」の3つに分ける。行はロックしないので、同じ行を2つの送信
 （段階の直後の送信と見回り）が同時に送ることがある。どの送り先も同じ行の再送は冪等にしてある
 （task はタスク名で1つにまとまる、要約は注文IDの文書を上書き、活動は outbox の行IDの文書を上書き）。
+2つの送信が同じ注文の要約を前後して送っても、送り先は保存済みより古い版（`version`）では
+上書きしないので、最後に残るのは新しい方になる。
 """
 
 import logging
@@ -20,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from juhacchu.contract.firestore_docs import ActivityDoc, OrderSummaryDoc
 from juhacchu.db.engine import tenant_session
-from juhacchu.db.models import Document, Order, Outbox
+from juhacchu.db.models import Outbox
 from juhacchu.ports import SummaryStore, TaskQueue
 
 logger = logging.getLogger(__name__)
@@ -62,65 +64,21 @@ class _Message:
     send: Callable[[], None]
 
 
-# ---- 表示用の文書（段1の仮の作り方） ----
-# 次の区切り（Task 11）で、outbox の payload に書き込み時点の文書を入れるようにする。そのときは
-# 下の2つを `OrderSummaryDoc.model_validate(row.payload)` / `ActivityDoc.model_validate(...)` に
-# 置き換えるだけでよい（送る順番・失敗の扱いは変わらない）。それまでは、要約は今の注文の行から、
-# 活動は行の event から最小限の文書を作る。
+def _message(row: Outbox, queue: TaskQueue, summaries: SummaryStore) -> _Message:
+    """1行分の送信を用意する。
 
-
-def _summary_doc(order: Order, document: Document) -> OrderSummaryDoc:
-    return OrderSummaryDoc.model_validate(
-        {
-            "receiptNo": order.receipt_no,
-            "customerName": None,
-            "receivedAt": document.received_at,
-            "source": document.source,
-            "lineCount": 0,
-            "amount": None,
-            "stage": order.stage,
-            "status": order.status,
-            "progressText": None,
-            "reviewReason": order.review_reasons[0] if order.review_reasons else None,
-            "updatedAt": order.updated_at,
-            "batchApprovable": False,
-        }
-    )
-
-
-def _activity_doc(row: Outbox, order: Order) -> ActivityDoc:
-    event = str(row.payload.get("event", ""))
-    return ActivityDoc(
-        at=row.created_at,
-        agentId=row.stage or "intake",
-        orderId=str(row.order_id),
-        message=f"#{order.receipt_no} {event}",
-    )
-
-
-def _message(
-    row: Outbox,
-    found: tuple[Order, Document] | None,
-    queue: TaskQueue,
-    summaries: SummaryStore,
-) -> _Message:
-    """1行分の送信を用意する。文書は `send()` の中で作る。
-
-    文書が作れない行（payload が壊れている等）も、送信の失敗と同じくその行だけの失敗にし、
-    ほかの行（特に task）を止めないため。
+    要約・活動の文書は、書き込み時点で payload に入れてある（`juhacchu.summaries.build`）。
+    文書の検証は `send()` の中で行い、壊れた payload もその行だけの失敗にして、ほかの行
+    （特に task）を止めない。
     """
     tenant_id, order_id = row.tenant_id, row.order_id
-
-    def context() -> tuple[Order, Document]:
-        if found is None:
-            raise LookupError(f"order {order_id} not found for outbox row {row.id}")
-        return found
+    payload = dict(row.payload)
 
     if row.kind == "task":
         task_name, stage = row.task_name, row.stage
         url_path = f"/internal/tasks/{stage}"
         body: dict[str, object] = {
-            **row.payload,
+            **payload,
             "tenant_id": str(tenant_id),
             "order_id": str(order_id),
             "stage": stage,
@@ -134,13 +92,14 @@ def _message(
     elif row.kind == "summary":
 
         def send() -> None:
-            summaries.put_order_summary(tenant_id, order_id, _summary_doc(*context()))
+            doc = OrderSummaryDoc.model_validate(payload)
+            summaries.put_order_summary(tenant_id, order_id, doc)
 
     else:
+        event_id = row.id  # イベントID = outbox の行ID（再送は同じ文書の上書き）
 
         def send() -> None:
-            activity = _activity_doc(row, context()[0])
-            summaries.add_activity(tenant_id, row.id, activity)
+            summaries.add_activity(tenant_id, event_id, ActivityDoc.model_validate(payload))
 
     return _Message(row.id, row.kind, order_id, send)
 
@@ -162,14 +121,7 @@ def _load(
                 q = q.where(Outbox.order_id == order_id)
             q = q.order_by(Outbox.created_at, Outbox.id).limit(limit)
             rows.extend(session.execute(q).scalars())
-        order_ids = {r.order_id for r in rows}
-        found = session.execute(
-            select(Order, Document)
-            .join(Document, Document.id == Order.document_id)
-            .where(Order.id.in_(order_ids))
-        ).all()
-        context = {order.id: (order, document) for order, document in found}
-        return [_message(r, context.get(r.order_id), queue, summaries) for r in rows]
+        return [_message(r, queue, summaries) for r in rows]
 
 
 def dispatch_outbox(

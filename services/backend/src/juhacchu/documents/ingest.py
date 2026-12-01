@@ -1,9 +1,11 @@
 """検証 → ページの画像化 → Blob 保存 → 短いトランザクションで DB に書く（設計書7.4）。"""
 
 import hashlib
+from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
+from pydantic import BaseModel
 from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,15 +15,10 @@ from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Document, Order, Tenant
 from juhacchu.documents.validate import render_pages, validate_upload
 from juhacchu.pipeline.outbox import add_outbox
+from juhacchu.pipeline.stages import Stage
 from juhacchu.ports import BlobStore
+from juhacchu.summaries.build import build_activity, build_order_summary
 
-_OUTBOX_ROWS: list[
-    tuple[Literal["task", "summary", "activity"], str | None, int | None, dict[str, object]]
-] = [
-    ("task", "intake", 1, {}),
-    ("summary", None, None, {}),
-    ("activity", None, None, {"event": "received"}),
-]
 _CONTENT_TYPE = {
     "pdf": ("application/pdf", "pdf"),
     "png": ("image/png", "png"),
@@ -51,6 +48,7 @@ def ingest_document(
     data: bytes,
     filename: str,
     source: Literal["upload", "email"],
+    now: datetime,
 ) -> DocumentUploadResponse:
     detected = validate_upload(data)  # 失敗したら何も保存しない
     sha256 = hashlib.sha256(data).hexdigest()
@@ -69,17 +67,17 @@ def ingest_document(
 
     try:
         with tenant_session(engine, tenant_id) as session:
-            session.add(
-                Document(
-                    id=document_id,
-                    tenant_id=tenant_id,
-                    source=source,
-                    storage_path=f"{base}/original.{ext}",
-                    content_type=content_type,
-                    page_count=detected.page_count,
-                    sha256=sha256,
-                )
+            document = Document(
+                id=document_id,
+                tenant_id=tenant_id,
+                source=source,
+                storage_path=f"{base}/original.{ext}",
+                content_type=content_type,
+                page_count=detected.page_count,
+                sha256=sha256,
+                received_at=now,
             )
+            session.add(document)
             # 一意制約違反はここで起きる（同時に同じファイルが来たとき）。採番はその後。
             session.flush()
             receipt_no = session.execute(
@@ -94,10 +92,20 @@ def ingest_document(
                 document_id=document_id,
                 stage="intake",
                 status="queued",
+                updated_at=now,
             )
             session.add(order)
             session.flush()
-            for kind, stage, attempt, payload in _OUTBOX_ROWS:
+            rows: list[
+                tuple[
+                    Literal["task", "summary", "activity"], str | None, int | None, BaseModel | None
+                ]
+            ] = [
+                ("task", "intake", 1, None),
+                ("summary", None, None, build_order_summary(order, document, now)),
+                ("activity", None, None, build_activity(order, Stage.intake, "received", now)),
+            ]
+            for kind, stage, attempt, doc in rows:
                 add_outbox(
                     session,
                     tenant_id=tenant_id,
@@ -105,7 +113,7 @@ def ingest_document(
                     order_id=order.id,
                     stage=stage,
                     attempt=attempt,
-                    payload=payload,
+                    payload=doc.model_dump(mode="json") if doc is not None else {},
                 )
             return DocumentUploadResponse(
                 document_id=document_id, order_id=order.id, receipt_no=receipt_no, duplicate=False

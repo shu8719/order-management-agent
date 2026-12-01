@@ -21,10 +21,11 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from juhacchu.db.engine import tenant_session
-from juhacchu.db.models import Order, StageRun
+from juhacchu.db.models import Document, Order, StageRun
 from juhacchu.pipeline.handlers import StageContext, StageResult
 from juhacchu.pipeline.outbox import add_outbox, dispatch_outbox
 from juhacchu.pipeline.stages import LEASE_SECONDS, NEXT_STAGE, Stage
+from juhacchu.summaries.build import build_activity, build_order_summary
 
 if TYPE_CHECKING:
     from juhacchu.worker.app import WorkerDeps
@@ -89,20 +90,28 @@ def max_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
     return found or 0
 
 
-def _add_transition(session: Session, ctx: StageContext, event: Event) -> None:
-    # 中身（要約・活動の文面）は後の区切りで作る。ここでは種類と段階・試行だけを残す。
+def _add_transition(
+    session: Session, order: Order, stage: Stage, event: Event, now: datetime, attempt: int
+) -> None:
+    """遷移の表示（要約・活動）を outbox に書く。注文の行は遷移後の状態にしておくこと。
+
+    文書はここで作って payload に入れる。送るのが遅れても、この時点の内容が送られる。
+    """
+    document = session.get(Document, order.document_id)
+    if document is None:
+        raise LookupError(f"document {order.document_id} of order {order.id} not found")
     rows: list[tuple[Literal["summary", "activity"], dict[str, object]]] = [
-        ("summary", {}),
-        ("activity", {"event": event}),
+        ("summary", build_order_summary(order, document, now).model_dump(mode="json")),
+        ("activity", build_activity(order, stage, event, now).model_dump(mode="json")),
     ]
     for kind, payload in rows:
         add_outbox(
             session,
-            tenant_id=ctx.tenant_id,
+            tenant_id=order.tenant_id,
             kind=kind,
-            order_id=ctx.order_id,
-            stage=ctx.stage,
-            attempt=ctx.attempt,
+            order_id=order.id,
+            stage=stage,
+            attempt=attempt,
             payload=payload,
         )
 
@@ -147,8 +156,7 @@ def fail_over_cap(session: Session, order: Order, now: datetime) -> None:
     order.lease_until = None
     order.version += 1
     order.updated_at = now
-    ctx = StageContext(order.tenant_id, order.id, stage, runs[0].attempt)
-    _add_transition(session, ctx, "failed")
+    _add_transition(session, order, stage, "failed", now, runs[0].attempt)
 
 
 def claim(
@@ -193,7 +201,7 @@ def claim(
                 started_at=now,
             )
         )
-        _add_transition(session, StageContext(tenant_id, order_id, stage, attempt), "started")
+        _add_transition(session, order, stage, "started", now, attempt)
         return Claimed(attempt)
 
 
@@ -247,7 +255,7 @@ def commit_result(
             order.status = "needs_review"
             order.review_reasons = list(result.review_reasons)
             order.ever_flagged = True
-            _add_transition(session, ctx, "needs_review")
+            _add_transition(session, order, ctx.stage, "needs_review", now, ctx.attempt)
             return "committed"
         next_stage = NEXT_STAGE[ctx.stage]
         order.stage = next_stage
@@ -266,7 +274,7 @@ def commit_result(
                 attempt=next_attempt,
                 payload={},
             )
-        _add_transition(session, ctx, "completed")
+        _add_transition(session, order, ctx.stage, "completed", now, ctx.attempt)
         return "committed"
 
 
@@ -292,7 +300,7 @@ def _record_failure(
         order.status = "failed"
         order.lease_until = None
         order.version += 1
-        _add_transition(session, ctx, "failed")
+        _add_transition(session, order, ctx.stage, "failed", now, ctx.attempt)
         return "failed"
 
 
