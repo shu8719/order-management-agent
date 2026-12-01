@@ -1,5 +1,7 @@
+from collections import deque
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import cast
 from uuid import UUID, uuid4
 
 import httpx
@@ -13,15 +15,21 @@ from testcontainers.community.postgres import PostgresContainer
 
 from juhacchu.api.app import ApiDeps, create_api
 from juhacchu.auth.principal import Role
-from juhacchu.db.engine import make_engine
+from juhacchu.db.engine import make_engine, tenant_session
+from juhacchu.db.models import Order
+from juhacchu.pipeline.runner import CrashPoint, RunOutcome, run_stage
+from juhacchu.pipeline.stages import Stage
+from juhacchu.pipeline.sweeper import SweepReport, sweep
 from juhacchu.settings import Settings
 from juhacchu.testing.fakes import (
     FakeIdentityAdmin,
     FakeTokenVerifier,
     FixedClock,
     InMemoryBlobStore,
+    RecordedTask,
     RecordingSummaryStore,
     RecordingTaskQueue,
+    SimulatedCrash,
 )
 from juhacchu.worker.app import WorkerDeps, create_worker
 
@@ -231,3 +239,169 @@ def worker_client(settings: Settings) -> Iterator[httpx.Client]:
     )
     with TestClient(create_worker(deps)) as client:
         yield client
+
+
+# ---- world: 1つの会社・fake のポート・FixedClock・本物の PostgreSQL をまとめた舞台 ----
+
+ORDER_PDF = (BACKEND / "tests" / "fixtures" / "order.pdf").read_bytes()
+_RETRY_LATER = {"busy", "retry"}
+
+
+class World:
+    """api（アップロード）と worker（段階・見回り）が、同じ fake の Cloud Tasks・Firestore・
+    時計を共有する。Cloud Tasks の配信は `deliver_next` で1件ずつ手で回す。
+
+    - busy・retry（503）の配信は、Cloud Tasks の再試行として後ろに並べ直す。
+    - `SimulatedCrash` で落ちた配信は失われたものとして扱う（最悪の場合: Cloud Tasks が
+      再試行を使い切った）。再開は見回りだけで起きる必要がある。
+    - DB は他のテストと共有するので、見回りは他社の行も送る。他社宛ての task は配らずに捨てる。
+    """
+
+    def __init__(
+        self,
+        *,
+        api: httpx.Client,
+        headers: dict[str, str],
+        tenant_id: UUID,
+        deps: WorkerDeps,
+        operator_engine: Engine,
+    ) -> None:
+        self._api = api
+        self._headers = headers
+        self.tenant_id = tenant_id
+        self.deps = deps
+        self._operator = operator_engine
+        self.queue = cast("RecordingTaskQueue", deps.tasks)
+        self.summaries = cast("RecordingSummaryStore", deps.summaries)
+        self.clock = cast("FixedClock", deps.clock)
+        self._order_id: UUID | None = None
+        self._cursor = 0  # queue.tasks のうち配信を始めた数
+        self._retries: deque[tuple[RecordedTask, int]] = deque()
+
+    @property
+    def order_id(self) -> UUID:
+        assert self._order_id is not None, "call upload() first"
+        return self._order_id
+
+    def upload(self, data: bytes = ORDER_PDF) -> UUID:
+        r = self._api.post(
+            "/documents",
+            files={"file": ("order.pdf", data, "application/pdf")},
+            headers=self._headers,
+        )
+        assert r.status_code == 201, r.text
+        self._order_id = UUID(r.json()["order_id"])
+        return self._order_id
+
+    def _take_next(self) -> tuple[RecordedTask, int] | None:
+        while self._cursor < len(self.queue.tasks):
+            task = self.queue.tasks[self._cursor]
+            self._cursor += 1
+            if task.payload.get("tenant_id") == str(self.tenant_id):
+                return task, 0
+        return self._retries.popleft() if self._retries else None
+
+    def has_pending(self) -> bool:
+        own = str(self.tenant_id)
+        rest = self.queue.tasks[self._cursor :]
+        return bool(self._retries) or any(t.payload.get("tenant_id") == own for t in rest)
+
+    def deliver_next(self, crash_at: CrashPoint | None = None) -> RunOutcome:
+        nxt = self._take_next()
+        assert nxt is not None, "no task to deliver"
+        task, retry_count = nxt
+        payload = task.payload
+        stage = Stage(str(payload["stage"]))
+        assert task.url_path == f"/internal/tasks/{stage}"
+
+        def hook(point: CrashPoint) -> None:
+            if point == crash_at:
+                raise SimulatedCrash(point)
+
+        outcome = run_stage(
+            self.deps,
+            tenant_id=UUID(str(payload["tenant_id"])),
+            order_id=UUID(str(payload["order_id"])),
+            stage=stage,
+            retry_count=retry_count,
+            max_attempts=self.deps.settings.max_task_attempts,
+            crash=hook,
+        )
+        if outcome in _RETRY_LATER:
+            self._retries.append((task, retry_count + 1))
+        return outcome
+
+    def sweep(self) -> SweepReport:
+        return sweep(self.deps, self.clock.now())
+
+    def redeliver_and_sweep_until_idle(self, max_rounds: int = 200) -> None:
+        for _ in range(max_rounds):
+            self.clock.advance(1)
+            if self.has_pending():
+                self.deliver_next()
+                continue
+            self.sweep()
+            if not self.has_pending():
+                return
+        raise AssertionError("pipeline did not become idle")
+
+    def order(self) -> Order:
+        engine = self.deps.engine
+        assert engine is not None
+        with tenant_session(engine, self.tenant_id) as s:
+            found = s.get(Order, self.order_id)
+            assert found is not None
+            return found
+
+    def committed_count_per_stage(self) -> dict[str, int]:
+        with self._operator.connect() as c:
+            rows = c.execute(
+                text(
+                    "SELECT stage, count(*) FROM stage_runs"
+                    " WHERE order_id = :o AND outcome = 'committed' GROUP BY stage"
+                ),
+                {"o": self.order_id},
+            ).all()
+        return {str(stage): int(n) for stage, n in rows}
+
+
+@pytest.fixture
+def world(
+    settings: Settings,
+    app_engine: Engine,
+    operator_engine: Engine,
+    verifier: FakeTokenVerifier,
+    make_tenant: MakeTenant,
+    make_user: MakeUser,
+) -> Iterator[World]:
+    tenant = make_tenant("world")
+    role: Role = "approver"
+    headers = bearer(verifier.issue(make_user(tenant, role), tenant, role))
+    queue, summaries, clock = RecordingTaskQueue(), RecordingSummaryStore(), FixedClock()
+    blobs = InMemoryBlobStore()
+    api_deps = ApiDeps(
+        engine=app_engine,
+        blobs=blobs,
+        tasks=queue,
+        summaries=summaries,
+        identity=FakeIdentityAdmin(),
+        clock=clock,
+        verifier=verifier,
+        settings=settings,
+    )
+    worker_deps = WorkerDeps(
+        engine=app_engine,
+        blobs=blobs,
+        tasks=queue,
+        summaries=summaries,
+        clock=clock,
+        settings=settings,
+    )
+    with TestClient(create_api(api_deps)) as api:
+        yield World(
+            api=api,
+            headers=headers,
+            tenant_id=tenant,
+            deps=worker_deps,
+            operator_engine=operator_engine,
+        )

@@ -12,6 +12,7 @@ from sqlalchemy import Engine
 from juhacchu.pipeline.handlers import PASSTHROUGH_HANDLERS, StageHandler
 from juhacchu.pipeline.runner import run_stage
 from juhacchu.pipeline.stages import Stage
+from juhacchu.pipeline.sweeper import sweep
 from juhacchu.ports import BlobStore, Clock, SummaryStore, TaskQueue
 from juhacchu.settings import Settings
 
@@ -78,5 +79,11 @@ def create_worker(deps: WorkerDeps) -> FastAPI:
             )
         status = 503 if outcome in _RETRY_LATER else 200
         return JSONResponse({"outcome": outcome}, status_code=status)
+
+    @app.post("/internal/sweep")
+    def run_sweep() -> dict[str, int]:  # pyright: ignore[reportUnusedFunction]
+        """Cloud Scheduler から1分ごとに呼ばれる見回り。"""
+        report = sweep(deps, deps.clock.now())
+        return {"dispatched": report.dispatched, "requeued": report.requeued}
 
     return app

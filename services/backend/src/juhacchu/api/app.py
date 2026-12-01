@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import Annotated, NoReturn
 from uuid import UUID
@@ -31,9 +32,12 @@ from juhacchu.contract.api_schemas import (
 from juhacchu.db.engine import tenant_session
 from juhacchu.documents.ingest import ingest_document
 from juhacchu.documents.validate import UploadRejected
+from juhacchu.pipeline.outbox import dispatch_outbox
 from juhacchu.ports import BlobStore, Clock, IdentityAdmin, SummaryStore, TaskQueue
 from juhacchu.settings import Settings
 from juhacchu.users import service as users_service
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -56,6 +60,17 @@ Admin = Annotated[Principal, Depends(require_role("admin"))]
 
 def _not_implemented() -> NoReturn:
     raise HTTPException(status_code=501, detail="not implemented")
+
+
+def _dispatch_new_order(deps: ApiDeps, tenant_id: UUID, order_id: UUID) -> None:
+    """取り込んだ注文の最初のタスクと表示をすぐ送る。失敗しても見回りが送り直す。"""
+    assert deps.engine is not None
+    try:
+        dispatch_outbox(
+            deps.engine, deps.tasks, deps.summaries, tenant_id=tenant_id, order_id=order_id
+        )
+    except Exception:
+        logger.exception("outbox dispatch failed (order %s); the sweeper will retry", order_id)
 
 
 def create_api(deps: ApiDeps) -> FastAPI:
@@ -92,6 +107,8 @@ def create_api(deps: ApiDeps) -> FastAPI:
             return JSONResponse(status_code=400, content={"code": e.code})
         if result.duplicate:
             response.status_code = 200
+        else:
+            _dispatch_new_order(deps, principal.tenant_id, result.order_id)
         return result
 
     @app.get("/orders", response_model=OrderListResponse)

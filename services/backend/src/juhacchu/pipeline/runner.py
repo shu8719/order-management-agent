@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Order, StageRun
 from juhacchu.pipeline.handlers import StageContext, StageResult
-from juhacchu.pipeline.outbox import add_outbox
+from juhacchu.pipeline.outbox import add_outbox, dispatch_outbox
 from juhacchu.pipeline.stages import LEASE_SECONDS, NEXT_STAGE, Stage
 
 if TYPE_CHECKING:
@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# 1つの段階の試行の上限。落ち続ける段階（受け取った直後に毎回落ちる等）は、見回りや
+# 再配信のたびに新しい試行になり、Cloud Tasks の再試行回数では止まらない。そこで試行の数で止める。
+MAX_STAGE_ATTEMPTS = 5
 CrashPoint = Literal["after_claim", "after_commit"]
 # テストで `SimulatedCrash` を投げ、worker が落ちた状態を作るための差し込み口。本番は何もしない。
 CrashHook = Callable[[CrashPoint], None]
@@ -60,6 +63,11 @@ class NotFound:
     """注文が見えない（ID の誤り、またはタスクの会社IDが注文と違い RLS で隠れている）。"""
 
 
+@dataclass(frozen=True)
+class AttemptCapExceeded:
+    """試行が上限に達していたので、受け取らずに注文を `failed` にした。"""
+
+
 RunOutcome = Literal[
     "committed", "discarded", "already_done", "busy", "retry", "failed", "not_found"
 ]
@@ -72,7 +80,7 @@ def _lock_order(session: Session, order_id: UUID) -> Order | None:
     ).scalar_one_or_none()
 
 
-def _max_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
+def max_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
     found = session.execute(
         select(func.max(StageRun.attempt)).where(
             StageRun.order_id == order_id, StageRun.stage == stage
@@ -99,13 +107,59 @@ def _add_transition(session: Session, ctx: StageContext, event: Event) -> None:
         )
 
 
+def _stage_runs(session: Session, order_id: UUID, stage: Stage) -> list[StageRun]:
+    """その段階の試行を、新しい順に。"""
+    return list(
+        session.execute(
+            select(StageRun)
+            .where(StageRun.order_id == order_id, StageRun.stage == stage)
+            .order_by(StageRun.attempt.desc())
+        ).scalars()
+    )
+
+
+def _close_open_runs(runs: list[StageRun], now: datetime) -> None:
+    """結果が決まっていない試行（落ちた・失敗して引き継がれた）を discarded にする。"""
+    for run in runs:
+        if run.outcome is None:
+            run.outcome = "discarded"
+            run.finished_at = run.finished_at or now
+
+
+def fail_over_cap(session: Session, order: Order, now: datetime) -> None:
+    """試行が上限に達した注文を `failed` にする。
+
+    呼び出し元は注文をロックし、その段階に試行が1つ以上あることを確かめておくこと。
+
+    最新の結果が決まっていない試行を `failed`（error 'attempt cap exceeded'）にし、
+    それより前の決まっていない試行は discarded にする。
+    """
+    stage = Stage(order.stage)
+    runs = _stage_runs(session, order.id, stage)
+    open_runs = [r for r in runs if r.outcome is None]
+    if open_runs:
+        latest = open_runs[0]
+        latest.outcome = "failed"
+        latest.error = "attempt cap exceeded"
+        latest.finished_at = now
+    _close_open_runs(open_runs[1:], now)
+    order.status = "failed"
+    order.lease_until = None
+    order.version += 1
+    order.updated_at = now
+    ctx = StageContext(order.tenant_id, order.id, stage, runs[0].attempt)
+    _add_transition(session, ctx, "failed")
+
+
 def claim(
     engine: Engine, tenant_id: UUID, order_id: UUID, stage: Stage, now: datetime
-) -> Claimed | AlreadyDone | Busy | NotFound:
+) -> Claimed | AlreadyDone | Busy | NotFound | AttemptCapExceeded:
     """受け取り。`queued`、または期限切れの `processing` なら新しい試行として受け取る。
 
     期限内の `processing` は `Busy`。注文が見えなければ `NotFound`。それ以外（段階が違う・
     `needs_review`・`failed` 等）はこのタスクでやることがないので `AlreadyDone`。
+    その段階の試行がすでに `MAX_STAGE_ATTEMPTS` 回あれば、受け取らずに `failed` にする。
+    引き継ぐときは、前の試行のうち結果が決まっていないものを discarded にする。
     """
     with tenant_session(engine, tenant_id) as session:
         order = _lock_order(session, order_id)
@@ -116,11 +170,17 @@ def claim(
         if order.status == "processing":
             if order.lease_until is not None and order.lease_until >= now:
                 return Busy()
-        elif order.status == "queued":
-            order.version += 1  # 状態が変わるときだけ版を進める（引継ぎでは進めない）
-        else:
+        elif order.status != "queued":
             return AlreadyDone()
-        attempt = _max_attempt(session, order_id, stage) + 1
+        runs = _stage_runs(session, order_id, stage)
+        latest = runs[0].attempt if runs else 0
+        if latest >= MAX_STAGE_ATTEMPTS:
+            fail_over_cap(session, order, now)
+            return AttemptCapExceeded()
+        if order.status == "queued":
+            order.version += 1  # 状態が変わるときだけ版を進める（引継ぎでは進めない）
+        _close_open_runs(runs, now)
+        attempt = latest + 1
         order.status = "processing"
         order.lease_until = now + timedelta(seconds=LEASE_SECONDS[stage])
         order.updated_at = now
@@ -154,7 +214,7 @@ def _owned(session: Session, ctx: StageContext) -> tuple[Order | None, StageRun 
         order is None
         or order.stage != ctx.stage
         or order.status != "processing"
-        or _max_attempt(session, ctx.order_id, ctx.stage) != ctx.attempt
+        or max_attempt(session, ctx.order_id, ctx.stage) != ctx.attempt
     ):
         return None, run
     return order, run
@@ -196,7 +256,7 @@ def commit_result(
         else:
             order.status = "queued"
             # 初回は 1。同じ段階をやり直すとき（後の区切り）も過去のタスク名と重ならないようにする
-            next_attempt = _max_attempt(session, ctx.order_id, next_stage) + 1
+            next_attempt = max_attempt(session, ctx.order_id, next_stage) + 1
             add_outbox(
                 session,
                 tenant_id=ctx.tenant_id,
@@ -236,6 +296,14 @@ def _record_failure(
         return "failed"
 
 
+def _dispatch(deps: "WorkerDeps", engine: Engine, tenant_id: UUID, order_id: UUID) -> None:
+    """その注文の outbox をすぐ送る。失敗しても見回りが送り直すので、記録だけして続ける。"""
+    try:
+        dispatch_outbox(engine, deps.tasks, deps.summaries, tenant_id=tenant_id, order_id=order_id)
+    except Exception:
+        logger.exception("outbox dispatch failed (order %s); the sweeper will retry", order_id)
+
+
 def run_stage(
     deps: "WorkerDeps",
     *,
@@ -246,7 +314,11 @@ def run_stage(
     max_attempts: int,
     crash: CrashHook = no_crash,
 ) -> RunOutcome:
-    """1つの配信を処理する。`retry_count` は Cloud Tasks の再試行回数（初回は 0）。"""
+    """1つの配信を処理する。`retry_count` は Cloud Tasks の再試行回数（初回は 0）。
+
+    受け取り・書き込みのトランザクションが outbox に行を書いたら、その直後に（トランザクションの
+    外で）その注文の outbox を送る。
+    """
     engine = deps.engine
     if engine is None:
         raise RuntimeError("worker has no database engine")
@@ -257,7 +329,14 @@ def run_stage(
         return "busy"
     if isinstance(claimed, NotFound):
         return "not_found"
-    crash("after_claim")
+    if isinstance(claimed, AttemptCapExceeded):
+        logger.error(
+            "stage %s exceeded %s attempts (order %s)", stage, MAX_STAGE_ATTEMPTS, order_id
+        )
+        _dispatch(deps, engine, tenant_id, order_id)
+        return "failed"
+    crash("after_claim")  # 受け取りの確定の直後
+    _dispatch(deps, engine, tenant_id, order_id)
 
     ctx = StageContext(tenant_id, order_id, stage, claimed.attempt)
     try:
@@ -265,10 +344,11 @@ def run_stage(
     except Exception as e:
         logger.exception("stage %s failed (order %s, attempt %s)", stage, order_id, ctx.attempt)
         final = retry_count + 1 >= max_attempts
-        return _record_failure(
+        outcome = _record_failure(
             engine, ctx, f"{type(e).__name__}: {e}", deps.clock.now(), final=final
         )
-
-    outcome = commit_result(engine, ctx, result, deps.clock.now())
-    crash("after_commit")  # 書き込みの確定の直後、outbox を送る前
+    else:
+        outcome = commit_result(engine, ctx, result, deps.clock.now())
+        crash("after_commit")  # 書き込みの確定の直後、outbox を送る前
+    _dispatch(deps, engine, tenant_id, order_id)
     return outcome

@@ -40,6 +40,9 @@ class RecordingTaskQueue:
             return
         self.tasks.append(RecordedTask(task_name, url_path, payload))
 
+    def tasks_for_stage(self, stage: str) -> list[RecordedTask]:
+        return [t for t in self.tasks if t.url_path == f"/internal/tasks/{stage}"]
+
 
 class RecordingSummaryStore:
     def __init__(self) -> None:

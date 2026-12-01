@@ -21,7 +21,9 @@ from juhacchu.pipeline.handlers import (
     StageResult,
 )
 from juhacchu.pipeline.runner import (
+    MAX_STAGE_ATTEMPTS,
     AlreadyDone,
+    AttemptCapExceeded,
     Busy,
     Claimed,
     NotFound,
@@ -254,7 +256,7 @@ def test_lease_expired_processing_is_taken_over(
     clock.advance(LEASE_SECONDS[Stage.intake] + 1)
     assert run(deps, uploaded_order, Stage.intake) == "committed"
     assert [(r.attempt, r.outcome) for r in db.runs(uploaded_order, "intake")] == [
-        (1, None),
+        (1, "discarded"),  # 引き継いだときに捨てる
         (2, "committed"),
     ]
     # 引き継いだ試行（intake の 2）と次の段階の最初の task の名前は重ならない
@@ -420,7 +422,12 @@ def test_handler_error_retries_then_fails_on_last_attempt(
     o = db.order(uploaded_order)
     assert (o.stage, o.status, o.lease_until) == ("intake", "failed", None)
     runs = db.runs(uploaded_order, "intake")
-    assert [(r.attempt, r.outcome) for r in runs] == [(1, None), (2, None), (3, "failed")]
+    # 失敗した試行は、次の試行が引き継いだときに discarded になる（error は残す）
+    assert [(r.attempt, r.outcome) for r in runs] == [
+        (1, "discarded"),
+        (2, "discarded"),
+        (3, "failed"),
+    ]
     assert [r.error for r in runs] == [
         "RuntimeError: boom 1",
         "RuntimeError: boom 2",
@@ -473,7 +480,7 @@ def test_version_increments_on_each_transition(
     assert commit_result(e, ctx, passthrough(), clock.now()) == "discarded"
     assert db.order(uploaded_order).version == 3  # 捨てた書き込みは注文を変えない
     # 同じ試行の二度目の書き込みは、確定済みの行を discarded で上書きしない
-    assert [r.outcome for r in db.runs(uploaded_order, "intake")] == [None, "committed"]
+    assert [r.outcome for r in db.runs(uploaded_order, "intake")] == ["discarded", "committed"]
     run_all(uploaded_order)
     # 残り4段階でそれぞれ「受け取り」と「書き込み」の2回
     assert db.order(uploaded_order).version == 3 + 4 * 2
@@ -557,3 +564,62 @@ def test_task_for_invisible_order_is_dropped_with_error_log(
     assert len(errors) == 1
     msg = errors[0].getMessage()
     assert str(other) in msg and str(oid) in msg and "intake" in msg
+
+
+def test_takeover_marks_earlier_open_attempts_discarded(
+    app_engine: Engine, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    t, oid = uploaded_order.tenant_id, uploaded_order.order_id
+    assert claim(app_engine, t, oid, Stage.intake, clock.now()) == Claimed(1)
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    assert claim(app_engine, t, oid, Stage.intake, clock.now()) == Claimed(2)
+    runs = db.runs(uploaded_order, "intake")
+    assert [(r.attempt, r.outcome) for r in runs] == [(1, "discarded"), (2, None)]
+    assert runs[0].finished_at == clock.now()
+    assert runs[1].finished_at is None
+
+
+def test_claim_marks_failed_when_attempt_cap_reached(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    """落ち続ける段階は、上限の回数の試行で止めて failed にする（無限に引き継がない）。"""
+    assert MAX_STAGE_ATTEMPTS == 5
+    for _ in range(MAX_STAGE_ATTEMPTS):
+        with pytest.raises(SimulatedCrash):
+            run(deps, uploaded_order, Stage.intake, crash=crash_at("after_claim"))
+        clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    version = db.order(uploaded_order).version
+    e = deps.engine
+    assert e is not None
+    t, oid = uploaded_order.tenant_id, uploaded_order.order_id
+    assert claim(e, t, oid, Stage.intake, clock.now()) == AttemptCapExceeded()
+
+    o = db.order(uploaded_order)
+    assert (o.stage, o.status, o.lease_until, o.version) == ("intake", "failed", None, version + 1)
+    runs = db.runs(uploaded_order, "intake")
+    assert [(r.attempt, r.outcome) for r in runs] == [
+        *[(n, "discarded") for n in range(1, MAX_STAGE_ATTEMPTS)],
+        (MAX_STAGE_ATTEMPTS, "failed"),
+    ]
+    assert runs[-1].error == "attempt cap exceeded"
+    assert runs[-1].finished_at == clock.now()
+    last = db.outbox(uploaded_order)[-2:]
+    assert {(r.kind, r.stage, r.attempt) for r in last} == {
+        ("summary", "intake", MAX_STAGE_ATTEMPTS),
+        ("activity", "intake", MAX_STAGE_ATTEMPTS),
+    }
+    assert [r.payload for r in last if r.kind == "activity"] == [{"event": "failed"}]
+    clock.advance(1)
+    assert run(deps, uploaded_order, Stage.intake) == "already_done"
+
+
+def test_run_stage_reports_failed_at_attempt_cap(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    for _ in range(MAX_STAGE_ATTEMPTS):
+        with pytest.raises(SimulatedCrash):
+            run(deps, uploaded_order, Stage.intake, crash=crash_at("after_claim"))
+        clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    assert run(deps, uploaded_order, Stage.intake) == "failed"
+    assert db.order(uploaded_order).status == "failed"
+    assert len(db.runs(uploaded_order, "intake")) == MAX_STAGE_ATTEMPTS
