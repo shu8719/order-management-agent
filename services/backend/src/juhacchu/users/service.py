@@ -1,0 +1,120 @@
+"""利用者の招待と停止（設計書11章「利用停止を即座に効かせる」）。
+
+認可は `users.role` の行を正とし、トークンのクレームと食い違うと 403 になる。そのため
+役割を決めるときは、必ず Firebase のクレームと `users` の行を一緒に更新する。
+"""
+
+from uuid import UUID
+
+from sqlalchemy import Engine, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from juhacchu.auth.principal import Role, parse_role
+from juhacchu.contract.api_schemas import UserOut
+from juhacchu.contract.firestore_docs import MemberDoc
+from juhacchu.db.engine import tenant_session
+from juhacchu.db.models import User
+from juhacchu.ports import IdentityAdmin, SummaryStore
+
+
+class UserNotFound(Exception):
+    """この会社に、その利用者はいない（他社の利用者も同じ扱い）。"""
+
+
+class UserConflict(Exception):
+    """招待できない（停止中の利用者、または別の会社が使っているアカウント）。"""
+
+
+class ExternalServiceError(Exception):
+    """Firebase・Firestore への反映に失敗した。各操作は冪等なので再実行できる。"""
+
+
+def _out(user: User) -> UserOut:
+    role = parse_role(user.role)
+    if role is None:
+        raise RuntimeError(f"unexpected role in users row: {user.role!r}")
+    return UserOut(
+        uid=user.id,
+        email=user.email,
+        role=role,
+        display_name=user.display_name,
+        active=user.active,
+    )
+
+
+def invite_user(
+    session: Session,
+    identity: IdentityAdmin,
+    summaries: SummaryStore,
+    *,
+    tenant_id: UUID,
+    email: str,
+    role: Role,
+    display_name: str,
+) -> UserOut:
+    """会社の利用者を作る（同じメールなら役割と表示名を更新する）。
+
+    `session` は `tenant_session`（呼び出し側が commit する）。DB の行を先に書き、失敗しても
+    他社のクレームには触れない。外部への反映が失敗したら例外にし、行の変更は rollback される。
+    """
+    email = email.strip().lower()
+    user = session.scalar(select(User).where(User.email == email))
+    if user is not None:
+        if not user.active:
+            raise UserConflict("user is deactivated")
+        user.role = role
+        user.display_name = display_name
+        session.flush()
+    else:
+        try:
+            uid = identity.create_or_get_user(email, display_name)
+        except Exception as e:
+            raise ExternalServiceError("identity create failed") from e
+        user = User(
+            id=uid,
+            tenant_id=tenant_id,
+            email=email,
+            role=role,
+            display_name=display_name,
+            active=True,
+        )
+        try:
+            with session.begin_nested():
+                session.add(user)
+        except IntegrityError as e:
+            # 同じ uid を別の会社が使っている。クレームは書き換えない。
+            raise UserConflict("account already belongs to another company") from e
+    try:
+        identity.set_claims(user.id, tenant_id, role)
+        identity.send_password_setup(email)
+        summaries.put_member(tenant_id, user.id, MemberDoc(active=True, role=role))
+    except Exception as e:
+        raise ExternalServiceError("invite side effects failed") from e
+    return _out(user)
+
+
+def deactivate_user(
+    engine: Engine,
+    identity: IdentityAdmin,
+    summaries: SummaryStore,
+    *,
+    tenant_id: UUID,
+    uid: str,
+) -> UserOut:
+    """(1) users.active=false を commit（API は即座に止まる）→ (2) members → (3) Firebase。
+
+    (2)(3) が失敗したら ExternalServiceError。再実行で揃う（各操作は冪等）。
+    """
+    with tenant_session(engine, tenant_id) as session:
+        user = session.get(User, uid)
+        if user is None:
+            raise UserNotFound(uid)
+        user.active = False
+        out = _out(user)
+    try:
+        summaries.put_member(tenant_id, uid, MemberDoc(active=False, role=out.role))
+        identity.disable_and_revoke(uid)
+    except Exception as e:
+        raise ExternalServiceError("deactivation side effects failed") from e
+    return out

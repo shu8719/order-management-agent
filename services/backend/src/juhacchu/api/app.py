@@ -27,8 +27,10 @@ from juhacchu.contract.api_schemas import (
     TenantSettings,
     UserOut,
 )
+from juhacchu.db.engine import tenant_session
 from juhacchu.ports import BlobStore, Clock, IdentityAdmin, SummaryStore, TaskQueue
 from juhacchu.settings import Settings
+from juhacchu.users import service as users_service
 
 
 @dataclass
@@ -155,12 +157,37 @@ def create_api(deps: ApiDeps) -> FastAPI:
     def put_settings(principal: Admin, body: TenantSettings) -> TenantSettings:  # pyright: ignore[reportUnusedFunction]
         _not_implemented()
 
-    @app.post("/users/invite", response_model=UserOut)
+    @app.post("/users/invite", response_model=UserOut, status_code=201)
     def invite_user(principal: Admin, body: InviteRequest) -> UserOut:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+        if deps.engine is None:
+            raise RuntimeError("ApiDeps.engine is not configured")
+        try:
+            with tenant_session(deps.engine, principal.tenant_id) as session:
+                return users_service.invite_user(
+                    session,
+                    deps.identity,
+                    deps.summaries,
+                    tenant_id=principal.tenant_id,
+                    email=body.email,
+                    role=body.role,
+                    display_name=body.display_name,
+                )
+        except users_service.UserConflict:
+            raise HTTPException(status_code=409, detail="conflict") from None
+        except users_service.ExternalServiceError:
+            raise HTTPException(status_code=502, detail="upstream failure") from None
 
     @app.post("/users/{uid}/deactivate", response_model=UserOut)
     def deactivate_user(principal: Admin, uid: str) -> UserOut:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+        if deps.engine is None:
+            raise RuntimeError("ApiDeps.engine is not configured")
+        try:
+            return users_service.deactivate_user(
+                deps.engine, deps.identity, deps.summaries, tenant_id=principal.tenant_id, uid=uid
+            )
+        except users_service.UserNotFound:
+            raise HTTPException(status_code=404, detail="not found") from None
+        except users_service.ExternalServiceError:
+            raise HTTPException(status_code=502, detail="upstream failure") from None
 
     return app
