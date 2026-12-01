@@ -1281,6 +1281,26 @@
         "title": "UnreadableRow",
         "type": "object"
       },
+      "UploadErrorResponse": {
+        "properties": {
+          "code": {
+            "enum": [
+              "too_large",
+              "too_many_pages",
+              "unsupported_type",
+              "unreadable_pdf",
+              "empty"
+            ],
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "UploadErrorResponse",
+        "type": "object"
+      },
       "UserOut": {
         "properties": {
           "active": {
@@ -1472,7 +1492,27 @@
                 }
               }
             },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentUploadResponse"
+                }
+              }
+            },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "422": {
             "content": {

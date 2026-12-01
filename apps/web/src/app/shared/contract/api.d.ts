@@ -810,6 +810,14 @@ export interface components {
             /** Row No */
             row_no: number;
         };
+        /** UploadErrorResponse */
+        UploadErrorResponse: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "too_large" | "too_many_pages" | "unsupported_type" | "unreadable_pdf" | "empty";
+        };
         /** UserOut */
         UserOut: {
             /** Active */
@@ -914,13 +922,31 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentUploadResponse"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentUploadResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadErrorResponse"];
                 };
             };
             /** @description Validation Error */

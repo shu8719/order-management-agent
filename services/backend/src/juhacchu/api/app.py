@@ -2,8 +2,8 @@ from dataclasses import dataclass
 from typing import Annotated, NoReturn
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import Engine
 
 from juhacchu.auth.principal import Principal, require_role
@@ -25,9 +25,12 @@ from juhacchu.contract.api_schemas import (
     ProductOut,
     RejectRequest,
     TenantSettings,
+    UploadErrorResponse,
     UserOut,
 )
 from juhacchu.db.engine import tenant_session
+from juhacchu.documents.ingest import ingest_document
+from juhacchu.documents.validate import UploadRejected
 from juhacchu.ports import BlobStore, Clock, IdentityAdmin, SummaryStore, TaskQueue
 from juhacchu.settings import Settings
 from juhacchu.users import service as users_service
@@ -63,9 +66,33 @@ def create_api(deps: ApiDeps) -> FastAPI:
     def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
         return {"status": "ok"}
 
-    @app.post("/documents", response_model=DocumentUploadResponse)
-    def upload_document(principal: Approver, file: UploadFile) -> DocumentUploadResponse:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.post(
+        "/documents",
+        response_model=DocumentUploadResponse,
+        status_code=201,
+        responses={200: {"model": DocumentUploadResponse}, 400: {"model": UploadErrorResponse}},
+    )
+    def upload_document(  # pyright: ignore[reportUnusedFunction]
+        principal: Approver, file: UploadFile, response: Response
+    ) -> DocumentUploadResponse | JSONResponse:
+        if deps.engine is None:
+            raise RuntimeError("ApiDeps.engine is not configured")
+        # 20MB を超えて読まない（超過は too_large で検証が落とす）
+        data = file.file.read(20 * 1024 * 1024 + 1)
+        try:
+            result = ingest_document(
+                deps.engine,
+                deps.blobs,
+                tenant_id=principal.tenant_id,
+                data=data,
+                filename=file.filename or "",
+                source="upload",
+            )
+        except UploadRejected as e:
+            return JSONResponse(status_code=400, content={"code": e.code})
+        if result.duplicate:
+            response.status_code = 200
+        return result
 
     @app.get("/orders", response_model=OrderListResponse)
     def list_orders(  # pyright: ignore[reportUnusedFunction]

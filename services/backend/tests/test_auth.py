@@ -182,11 +182,7 @@ def test_viewer_cannot_call_approver_endpoint(
 def test_admin_can_call_approver_endpoint(
     auth_headers: AuthHeaders, api_client: httpx.Client
 ) -> None:
-    r = api_client.post(
-        "/documents",
-        files={"file": ("o.pdf", b"%PDF", "application/pdf")},
-        headers=auth_headers("admin"),
-    )
+    r = api_client.post("/exports", headers=auth_headers("admin"))
     assert r.status_code == 501
 
 

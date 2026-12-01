@@ -25,6 +25,10 @@ class DocumentUploadResponse(BaseModel):
     duplicate: bool
 
 
+class UploadErrorResponse(BaseModel):
+    code: Literal["too_large", "too_many_pages", "unsupported_type", "unreadable_pdf", "empty"]
+
+
 class OrderSummaryOut(BaseModel):
     """注文一覧の1行。`id` は注文ID（Firestore の `OrderSummaryDoc` では文書ID）。"""
 
