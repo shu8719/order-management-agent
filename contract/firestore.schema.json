@@ -1,0 +1,236 @@
+{
+  "$defs": {
+    "ActivityDoc": {
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "agentId",
+        "orderId",
+        "message"
+      ],
+      "title": "ActivityDoc",
+      "type": "object"
+    },
+    "MemberDoc": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "role": {
+          "enum": [
+            "admin",
+            "approver",
+            "viewer"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "active",
+        "role"
+      ],
+      "title": "MemberDoc",
+      "type": "object"
+    },
+    "OrderSummaryDoc": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "batchApprovable": {
+          "type": "boolean"
+        },
+        "customerName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lineCount": {
+          "type": "integer"
+        },
+        "progressText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "receiptNo": {
+          "type": "integer"
+        },
+        "receivedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reviewReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "enum": [
+            "upload",
+            "email"
+          ],
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "intake",
+            "extraction",
+            "matching",
+            "allocation",
+            "reply",
+            "done"
+          ],
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "processing",
+            "needs_review",
+            "awaiting_approval",
+            "confirmed",
+            "rejected",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "receiptNo",
+        "customerName",
+        "receivedAt",
+        "source",
+        "lineCount",
+        "amount",
+        "stage",
+        "status",
+        "progressText",
+        "reviewReason",
+        "updatedAt",
+        "batchApprovable",
+        "version"
+      ],
+      "title": "OrderSummaryDoc",
+      "type": "object"
+    },
+    "StatsDoc": {
+      "additionalProperties": false,
+      "description": "`tenants/{t}/stats/today`。",
+      "properties": {
+        "avgSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "date": {
+          "type": "string"
+        },
+        "noEditApprovalRate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "received": {
+          "type": "integer"
+        },
+        "receivedEmail": {
+          "type": "integer"
+        },
+        "receivedUpload": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "date",
+        "received",
+        "receivedUpload",
+        "receivedEmail",
+        "noEditApprovalRate",
+        "avgSeconds"
+      ],
+      "title": "StatsDoc",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "ActivityDoc": {
+      "$ref": "#/$defs/ActivityDoc"
+    },
+    "MemberDoc": {
+      "$ref": "#/$defs/MemberDoc"
+    },
+    "OrderSummaryDoc": {
+      "$ref": "#/$defs/OrderSummaryDoc"
+    },
+    "StatsDoc": {
+      "$ref": "#/$defs/StatsDoc"
+    }
+  },
+  "required": [
+    "ActivityDoc",
+    "MemberDoc",
+    "OrderSummaryDoc",
+    "StatsDoc"
+  ],
+  "title": "FirestoreDocs",
+  "type": "object"
+}

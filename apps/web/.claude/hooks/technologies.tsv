@@ -1,0 +1,20 @@
+Container Queries	@container|container-?[Tt]ype|container-?[Nn]ame|(^|[^-a-zA-Z])container:|[0-9.]cq(i|w|h|b|min|max)
+corner-shape: squircle	corner-[a-z-]*shape|corner[A-Za-z]*Shape|squircle|superellipse
+制御コンポーネントのフォーム	<form|onSubmit|(^|[^A-Za-z])(value|checked)=\{|onChange=\{|useId\(
+Context と useReducer のアプリ状態	createContext|useReducer|AppStateProvider|useApp(State|Dispatch)
+Temporal API	Temporal
+field-sizing: content	field-?[Ss]izing
+メディアクエリの範囲構文	@media[^{]*[<>]|matchMedia|\( *(width|height|inline-size|block-size) *[<>]|[<>]=? *(width|height|inline-size|block-size)
+カスタマイズ可能な select	base-select|::picker|selectedcontent|::checkmark|<select
+フォームの検証 (aria-invalid と :user-invalid)	aria-invalid|ariaInvalid|aria-errormessage|:user-invalid|setCustomValidity|validate[A-Z]?[A-Za-z]*\(|required
+ARIA の Grid パターン	role=["{]*grid|gridcell|aria-(rowindex|colindex|multiselectable)|tabIndex=\{|useGrid
+color-mix()	color-mix|colorMix
+text-box	text-box|textBox
+Popover API	popover|Popover
+Anchor Positioning	anchor-?[Nn]ame|position-?[Aa]nchor|position-?[Aa]rea|position-?[Tt]ry|position-?[Vv]isibility|anchor\(|anchor-?[Ss]ize|anchor-?[Ss]cope
+開閉の遷移 (@starting-style、allow-discrete、overlay)	@starting-style|allow-discrete|transition-?[Bb]ehavior|overlay
+View Transitions	[Vv]iew-?[Tt]ransition
+sibling-index()	sibling-(index|count)
+Intl.DurationFormat	DurationFormat
+排他的な <details name>	<details
+::details-content と interpolate-size	details-content|interpolate-?[Ss]ize|calc-size

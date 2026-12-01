@@ -1,0 +1,94 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm check)",
+      "Bash(pnpm lint)",
+      "Bash(pnpm lint:ts)",
+      "Bash(pnpm lint:css)",
+      "Bash(pnpm format)",
+      "Bash(pnpm format:check)",
+      "Bash(pnpm test:*)",
+      "Bash(pnpm test:e2e:*)",
+      "Bash(pnpm test:contract:*)",
+      "Bash(pnpm test:a11y:*)",
+      "Bash(pnpm build)",
+      "Bash(pnpm contract:gen)",
+      "Bash(pnpm contract:check)",
+      "Bash(pnpm exec prettier --check:*)",
+      "Bash(pnpm exec prettier --write:*)",
+      "Bash(pnpm exec eslint:*)",
+      "Bash(pnpm exec stylelint:*)",
+      "Bash(pnpm exec playwright test:*)",
+      "Bash(pnpm exec playwright install chromium)",
+      "Bash(pnpm typecheck)",
+      "Bash(pnpm exec tsc -b)",
+      "Bash(pnpm exec vitest run:*)",
+      "Bash(pnpm exec vite build)",
+      "Bash(pnpm exec vite --port 4310)",
+      "Bash(pnpm dlx modern-web-guidance@1.0.2 search:*)",
+      "Bash(pnpm dlx modern-web-guidance@1.0.2 list)",
+      "Bash(pnpm dlx modern-web-guidance@1.0.2 retrieve:*)",
+      "Bash(pnpm dlx modern-web-guidance@1.0.2 legacy-scan:*)",
+      "Bash(pnpm step:focus)",
+      "Bash(pnpm step:technologies)",
+      "Bash(pnpm step:technologies:*)",
+      "Bash(lsof:*)",
+      "mcp__chrome-devtools",
+      "mcp__mdn",
+      "mcp__google-developer-knowledge",
+      "mcp__axe"
+    ],
+    "ask": [
+      "Bash(pnpm * --config*)",
+      "Bash(pnpm * -c *)",
+      "Bash(pnpm * --plugin*)",
+      "Bash(pnpm * --rulesdir*)",
+      "Bash(pnpm * --resolve-plugins-relative-to*)",
+      "Bash(pnpm * --format*)",
+      "Bash(pnpm * -f *)",
+      "Bash(pnpm * --custom-formatter*)",
+      "Bash(pnpm * --custom-syntax*)",
+      "Bash(pnpm * --reporter*)",
+      "Bash(pnpm * --runner-config*)",
+      "Bash(pnpm * --setup-files*)",
+      "Bash(pnpm * --providers-file*)",
+      "Bash(pnpm * --eslint-config*)",
+      "Bash(pnpm * --output*)",
+      "Bash(pnpm * -o *)",
+      "Bash(pnpm exec prettier --write * /*)",
+      "Bash(pnpm exec prettier --write /*)",
+      "Bash(pnpm exec prettier --write *..*)",
+      "Bash(pnpm exec prettier --write *~*)"
+    ],
+    "deny": [
+      "Bash(npm:*)",
+      "Bash(npx:*)",
+      "Bash(pnpm start)"
+    ]
+  },
+  "enabledMcpjsonServers": [
+    "chrome-devtools",
+    "mdn",
+    "google-developer-knowledge",
+    "axe"
+  ],
+  "enabledPlugins": {
+    "chrome-devtools-mcp@chrome-devtools-plugins": true,
+    "modern-web-guidance@googlechrome": true
+  },
+  "extraKnownMarketplaces": {
+    "chrome-devtools-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "ChromeDevTools/chrome-devtools-mcp"
+      }
+    },
+    "googlechrome": {
+      "source": {
+        "source": "github",
+        "repo": "GoogleChrome/modern-web-guidance"
+      }
+    }
+  },
+  "language": "日本語"
+}

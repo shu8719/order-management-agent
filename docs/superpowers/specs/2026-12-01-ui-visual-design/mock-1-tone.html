@@ -1,0 +1,240 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+  .tw { max-width: 1120px; margin: 0 auto; }
+  .tw h2 { margin-bottom: .25rem; }
+  .note { font-size: .88rem; color: var(--text-secondary); margin: .25rem 0 1.25rem; line-height: 1.6; }
+  .opt.option { display: block; padding: 1rem 1rem 1.1rem; cursor: pointer; margin-bottom: 1.5rem; }
+  .opt-head { display: flex; align-items: baseline; gap: .75rem; margin-bottom: .75rem; flex-wrap: wrap; }
+  .opt-head h3 { font-size: 1.08rem; margin: 0; }
+  .opt-head p { margin: 0; font-size: .86rem; color: var(--text-secondary); }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.5rem; margin-top: .9rem; font-size: .84rem; color: var(--text-secondary); }
+  .meta b { color: var(--text-primary); }
+
+  /* ---------- shared stage ---------- */
+  .stage { position: relative; border-radius: 16px; overflow: hidden; padding: 22px 22px 18px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 22px; }
+  .desk { display: grid; justify-items: center; text-align: center; gap: 2px; position: relative; }
+  .bubble { position: relative; width: 100%; max-width: 250px; text-align: start; min-height: 66px; }
+  .bubble p { margin: 5px 0 0; line-height: 1.4; font-size: 14px; }
+  .scene { width: 210px; height: 116px; display: block; }
+  .name { font-size: 17px; }
+  .role { font-size: 12.5px; }
+  .doc { position: absolute; z-index: 5; width: 34px; height: 42px; animation: fly 8s infinite; pointer-events: none; }
+  .wait-mark { animation: show 8s infinite; }
+  @keyframes fly {
+    0%   { left: -6%; top: 26%; opacity: 0; }
+    6%   { left: calc(16.6% - 17px); top: 26%; opacity: 1; }
+    26%  { left: calc(16.6% - 17px); top: 26%; }
+    36%  { left: calc(50% - 17px); top: 26%; }
+    56%  { left: calc(50% - 17px); top: 26%; }
+    66%  { left: calc(83.3% - 17px); top: 26%; opacity: 1; }
+    96%  { left: calc(83.3% - 17px); top: 26%; opacity: 1; }
+    100% { left: calc(83.3% - 17px); top: 26%; opacity: 0; }
+  }
+  @keyframes show { 0%, 64% { opacity: 0; } 67%, 97% { opacity: 1; } 100% { opacity: 0; } }
+
+  /* ================= A: pop illustration ================= */
+  .A { background: radial-gradient(120% 100% at 50% 0%, #fff6e6, #ffe7c7); font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif; color: #2b2f3a; }
+  .A .bubble { background: #fff; border: 2.5px solid #2b2f3a; border-radius: 16px; padding: 8px 12px 9px; box-shadow: 3px 4px 0 #2b2f3a; }
+  .A .bubble::after { content: ""; position: absolute; inset-block-end: -11px; inset-inline-start: 50%; translate: -50% 0; width: 16px; height: 16px; background: #fff; border-right: 2.5px solid #2b2f3a; border-bottom: 2.5px solid #2b2f3a; rotate: 45deg; margin-block-end: 3px; }
+  .A .name { font-weight: 800; }
+  .A .role { color: #8a6a45; font-weight: 500; }
+  .A .pill { display: inline-block; font-weight: 800; font-size: 12.5px; padding: 2px 10px; border-radius: 999px; border: 2px solid #2b2f3a; }
+  .A .work { background: #9cc9ff; } .A .wait { background: #ffc061; } .A .done { background: #98e2a8; } .A .idle { background: #e4e4e4; }
+  .A .wait-desk .bubble { box-shadow: 3px 4px 0 #2b2f3a, 0 0 0 6px #ffc06188; }
+  .A .doc { animation-name: fly, hop; animation-duration: 8s, 8s; animation-iteration-count: infinite, infinite; animation-timing-function: cubic-bezier(.5,0,.3,1), ease-in-out; }
+  @keyframes hop { 0%,26% { translate: 0 0; rotate: 0deg } 31% { translate: 0 -46px; rotate: -12deg } 36%,56% { translate: 0 0; rotate: 0deg } 61% { translate: 0 -46px; rotate: 12deg } 66%,100% { translate: 0 0; rotate: 0deg } }
+  .A .typing { animation: a-type .45s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: bottom; }
+  @keyframes a-type { to { transform: translateY(2px) rotate(1deg); } }
+  .A .wait-mark { animation-name: show-bounce; }
+  @keyframes show-bounce { 0%, 64% { opacity: 0; translate: 0 0 } 67% { opacity: 1; translate: 0 -8px } 70% { translate: 0 0 } 73% { translate: 0 -5px } 76%, 97% { opacity: 1; translate: 0 0 } 100% { opacity: 0 } }
+
+  /* ================= B: retro pixel ================= */
+  .B { background:
+        repeating-conic-gradient(#2c3150 0 25%, #333a5e 0 50%) 0 0 / 40px 40px;
+       font-family: "DotGothic16", monospace; color: #f4f1e8; }
+  .B .bubble { background: #fffbea; color: #1d1f2e; padding: 8px 12px 9px; border: 0; box-shadow: 0 0 0 3px #1d1f2e, 0 0 0 6px #fffbea, 6px 6px 0 6px #0008; border-radius: 0; }
+  .B .bubble::after { content: ""; position: absolute; inset-block-end: -15px; inset-inline-start: calc(50% - 6px); width: 12px; height: 9px; background: #1d1f2e; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+  .B .name { text-shadow: 2px 2px 0 #000; font-size: 18px; }
+  .B .role { color: #b8c0ff; }
+  .B .pill { display: inline-block; font-size: 13px; padding: 1px 8px; color: #fff; }
+  .B .work { background: #3a6cff; } .B .wait { background: #ff8a00; } .B .done { background: #1fa64a; } .B .idle { background: #6b6f80; }
+  .B .scene { image-rendering: pixelated; shape-rendering: crispEdges; }
+  .B .doc { animation-timing-function: steps(5); }
+  .B .typing { animation: b-type .5s steps(2) infinite; }
+  @keyframes b-type { 50% { transform: translateY(1px); } }
+  .B .wait-mark { animation-name: show-blink; }
+  @keyframes show-blink { 0%, 64% { opacity: 0 } 66%, 70%, 74%, 78% { opacity: 1 } 68%, 72%, 76% { opacity: 0 } 80%, 97% { opacity: 1 } 100% { opacity: 0 } }
+
+  /* ================= C: sleek modern ================= */
+  .C { background: radial-gradient(90% 80% at 50% -10%, #1f2a5a, #0b1020 70%); color: #e8ecff; font-family: "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+  .C::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px); background-size: 28px 28px; pointer-events: none; }
+  .C .desk { background: #ffffff0d; border: 1px solid #ffffff1f; border-radius: 18px; padding: 14px 12px 12px; backdrop-filter: blur(6px); }
+  .C .wait-desk { border-color: #ffb547aa; box-shadow: 0 0 0 1px #ffb54766, 0 0 32px -6px #ffb54788; }
+  .C .bubble { min-height: 0; text-align: center; max-width: none; }
+  .C .bubble p { color: #c9d1ff; font-size: 14px; }
+  .C .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+  .C .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+  .C .work { color: #7fb2ff; background: #7fb2ff1f; } .C .wait { color: #ffb547; background: #ffb5471f; } .C .done { color: #5be39a; background: #5be39a1f; } .C .idle { color: #9aa3c7; background: #9aa3c71a; }
+  .C .av { width: 82px; height: 82px; border-radius: 50%; display: grid; place-items: center; margin: 4px 0 6px; position: relative; background: radial-gradient(circle at 35% 30%, color-mix(in oklab, var(--c) 70%, white), var(--c)); box-shadow: 0 10px 30px -8px var(--c); }
+  .C .av svg { width: 38px; height: 38px; stroke: #fff; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .C .av::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 2px solid transparent; }
+  .C .s-work .av::after { border-color: #7fb2ff33; border-top-color: #7fb2ff; animation: spin 1.2s linear infinite; }
+  .C .s-wait .av::after { border-color: #ffb547; animation: pulse 1.4s ease-in-out infinite; }
+  .C .s-done .av::after { border-color: #5be39a; }
+  @keyframes spin { to { rotate: 360deg } }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 8px #ffb54722; } }
+  .C .name { font-weight: 700; }
+  .C .role { color: #8f99c9; }
+  .C .doc { filter: drop-shadow(0 0 10px #7fb2ff) drop-shadow(0 0 2px #fff); animation-timing-function: cubic-bezier(.7,0,.2,1); top: 30%; }
+  .C .trail { position: absolute; inset-inline: 16.6%; top: calc(26% + 20px); height: 2px; background: repeating-linear-gradient(90deg, #7fb2ff55 0 10px, transparent 10px 20px); animation: dash 1s linear infinite; z-index: 0; }
+  @keyframes dash { to { background-position: 20px 0; } }
+  .C .wait-mark { position: absolute; top: 6px; right: 10px; background: #ffb547; color: #1b1300; font-weight: 800; font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- A: chibi with outline -->
+    <symbol id="chibi" viewBox="0 0 70 74">
+      <path d="M12 74 Q12 48 35 48 Q58 48 58 74 Z" fill="currentColor" stroke="#2b2f3a" stroke-width="2.5"/>
+      <circle cx="35" cy="28" r="20" fill="#ffdcbc" stroke="#2b2f3a" stroke-width="2.5"/>
+      <path d="M15 27 Q14 7 35 7 Q56 7 55 27 Q50 16 38 17 Q33 22 22 21 Q17 23 15 27 Z" fill="#3a2e2a" stroke="#2b2f3a" stroke-width="2.5" stroke-linejoin="round"/>
+      <ellipse cx="28" cy="31" rx="2.2" ry="3" fill="#2b2f3a"/><ellipse cx="42" cy="31" rx="2.2" ry="3" fill="#2b2f3a"/>
+      <circle cx="23" cy="37" r="3" fill="#ff9d9d" opacity=".7"/><circle cx="47" cy="37" r="3" fill="#ff9d9d" opacity=".7"/>
+      <path d="M31 38 Q35 41 39 38" stroke="#2b2f3a" stroke-width="2" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="chibiBoss" viewBox="0 0 70 74">
+      <path d="M12 74 Q12 48 35 48 Q58 48 58 74 Z" fill="#46506a" stroke="#2b2f3a" stroke-width="2.5"/>
+      <path d="M31 48 L35 62 L39 48 Z" fill="#ff6b6b" stroke="#2b2f3a" stroke-width="2"/>
+      <circle cx="35" cy="28" r="20" fill="#ffdcbc" stroke="#2b2f3a" stroke-width="2.5"/>
+      <path d="M15 25 Q16 7 35 7 Q54 7 55 25 Q52 13 35 14 Q19 13 15 25 Z" fill="#2b2f3a"/>
+      <rect x="22" y="26" width="10" height="8" rx="3" fill="#fff" stroke="#2b2f3a" stroke-width="2"/><rect x="38" y="26" width="10" height="8" rx="3" fill="#fff" stroke="#2b2f3a" stroke-width="2"/>
+      <path d="M32 30 H38" stroke="#2b2f3a" stroke-width="2"/>
+      <path d="M30 40 Q35 43 40 40" stroke="#2b2f3a" stroke-width="2" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <g id="deskA">
+      <rect x="40" y="50" width="52" height="34" rx="6" fill="#3d4459" stroke="#2b2f3a" stroke-width="2.5"/>
+      <rect x="45" y="55" width="42" height="24" rx="3" fill="currentColor"/>
+      <rect x="8" y="78" width="194" height="26" rx="10" fill="#f0b36b" stroke="#2b2f3a" stroke-width="2.5"/>
+      <rect x="142" y="62" width="30" height="20" rx="4" fill="#fff" stroke="#2b2f3a" stroke-width="2" transform="rotate(-8 157 72)"/>
+      <circle cx="186" cy="70" r="7" fill="#7ed39a" stroke="#2b2f3a" stroke-width="2"/>
+    </g>
+
+    <!-- B: pixel person (16x18 grid) -->
+    <symbol id="px" viewBox="0 0 16 18">
+      <rect x="4" y="1" width="8" height="2" fill="#2a1d1a"/><rect x="3" y="2" width="10" height="3" fill="#2a1d1a"/>
+      <rect x="4" y="4" width="8" height="5" fill="#ffd2a6"/><rect x="3" y="5" width="1" height="2" fill="#ffd2a6"/><rect x="12" y="5" width="1" height="2" fill="#ffd2a6"/>
+      <rect x="6" y="6" width="1" height="1" fill="#1d1f2e"/><rect x="9" y="6" width="1" height="1" fill="#1d1f2e"/>
+      <rect x="7" y="8" width="2" height="1" fill="#c86a5a"/>
+      <rect x="3" y="10" width="10" height="8" fill="currentColor"/><rect x="7" y="10" width="2" height="2" fill="#fff"/>
+    </symbol>
+    <symbol id="pxBoss" viewBox="0 0 16 18">
+      <rect x="3" y="1" width="10" height="3" fill="#1d1f2e"/>
+      <rect x="4" y="4" width="8" height="5" fill="#ffd2a6"/>
+      <rect x="5" y="5" width="2" height="2" fill="#fff"/><rect x="9" y="5" width="2" height="2" fill="#fff"/><rect x="7" y="5" width="2" height="1" fill="#1d1f2e"/>
+      <rect x="7" y="8" width="2" height="1" fill="#c86a5a"/>
+      <rect x="3" y="10" width="10" height="8" fill="#44506e"/><rect x="7" y="10" width="2" height="6" fill="#ff4d4d"/>
+    </symbol>
+    <g id="deskB">
+      <rect x="48" y="50" width="44" height="30" fill="#1d1f2e"/><rect x="52" y="54" width="36" height="22" fill="currentColor"/>
+      <rect x="56" y="58" width="16" height="3" fill="#fff"/><rect x="56" y="64" width="24" height="3" fill="#fff" opacity=".6"/>
+      <rect x="10" y="80" width="190" height="8" fill="#c98a4b"/><rect x="10" y="88" width="190" height="16" fill="#9a6431"/>
+      <rect x="10" y="80" width="190" height="2" fill="#e6a868"/>
+      <rect x="146" y="68" width="22" height="12" fill="#fffbea"/><rect x="150" y="71" width="14" height="2" fill="#9aa"/>
+    </g>
+
+    <!-- doc -->
+    <symbol id="docA" viewBox="0 0 34 42"><path d="M2 2 H24 L32 10 V40 H2 Z" fill="#fff" stroke="#2b2f3a" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 2 V10 H32" fill="#e6e6e6" stroke="#2b2f3a" stroke-width="2" stroke-linejoin="round"/><path d="M8 18 H26 M8 24 H26 M8 30 H20" stroke="#8aa" stroke-width="2.5" stroke-linecap="round"/><text x="17" y="15" font-size="7" font-weight="800" text-anchor="middle" fill="#2b2f3a">FAX</text></symbol>
+    <symbol id="docB" viewBox="0 0 17 21" shape-rendering="crispEdges"><rect x="1" y="1" width="15" height="19" fill="#1d1f2e"/><rect x="2" y="2" width="13" height="17" fill="#fffbea"/><rect x="4" y="5" width="9" height="1" fill="#333"/><rect x="4" y="8" width="9" height="1" fill="#333"/><rect x="4" y="11" width="6" height="1" fill="#333"/><rect x="4" y="14" width="8" height="2" fill="#ff8a00"/></symbol>
+    <symbol id="docC" viewBox="0 0 34 42"><rect x="3" y="2" width="28" height="38" rx="5" fill="#eaf1ff"/><path d="M9 12 H25 M9 18 H25 M9 24 H19" stroke="#5a7bd8" stroke-width="2.5" stroke-linecap="round"/><rect x="9" y="30" width="16" height="4" rx="2" fill="#7fb2ff"/></symbol>
+  </defs>
+</svg>
+
+<div class="tw">
+  <h2>AIオフィス画面：どの雰囲気が「おっ」に近い？</h2>
+  <p class="note">3案とも配置（正面フラット・3×2の机）と場面は同じで、<b>絵柄と色、動きだけ</b>を変えています。<br>
+  動き：<b>FAXの注文書が「受付係 → 読取係 → 照合係」と渡っていき、照合係で止まって「確認待ち」になる</b>（8秒ごとに繰り返し）。プロジェクターの後ろの席から見る前提で、文字は大きめにしています。<br>
+  クリックで選べます。「Aの絵柄＋Cの紙の光り方」のような組み合わせも、ターミナルで教えてください。</p>
+
+  <!-- ================= A ================= -->
+  <div class="opt option" data-choice="a" onclick="toggleSelect(this)">
+    <div class="opt-head"><div class="letter">A</div><h3>ポップ・イラスト</h3><p>太い輪郭線と2頭身のキャラ、暖かい色。紙がぴょんと跳ねて隣の机へ</p></div>
+    <div class="stage A">
+      <svg class="doc"><use href="#docA"/></svg>
+      <div class="desk" style="--c:#6aa8ff"><div class="bubble"><span class="pill work">作業中</span><p>FAXを1件受け取りました</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#6aa8ff"><use class="typing" href="#chibi" x="68" y="0" width="74" height="78"/><use href="#deskA"/></svg>
+        <div class="name">受付係</div><div class="role">書類の種類を見分ける</div></div>
+      <div class="desk"><div class="bubble"><span class="pill work">作業中</span><p>#1043 を読取中（2/3枚）</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#3cc9b4"><use class="typing" href="#chibi" x="68" y="0" width="74" height="78"/><use href="#deskA"/></svg>
+        <div class="name">読取係</div><div class="role">注文の中身を読む</div></div>
+      <div class="desk wait-desk"><div class="bubble"><span class="pill wait">確認待ち</span><p>#1042「六角ボルト M8」の候補が2件</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#a98bff"><use href="#chibi" x="68" y="0" width="74" height="78"/><use href="#deskA"/><g class="wait-mark"><circle cx="160" cy="20" r="15" fill="#ffc061" stroke="#2b2f3a" stroke-width="2.5"/><text x="160" y="27" text-anchor="middle" font-size="20" font-weight="800" fill="#2b2f3a">!</text></g></svg>
+        <div class="name">照合係</div><div class="role">品番を探して当てる</div></div>
+      <div class="desk"><div class="bubble"><span class="pill done">完了</span><p>#1041 の在庫を確保しました</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#ff9d5c"><use href="#chibi" x="68" y="0" width="74" height="78"/><use href="#deskA"/></svg>
+        <div class="name">在庫係</div><div class="role">在庫を確かめて確保</div></div>
+      <div class="desk"><div class="bubble"><span class="pill idle">待機</span><p>次の注文を待っています</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#ff86b8"><use href="#chibi" x="68" y="0" width="74" height="78"/><use href="#deskA"/></svg>
+        <div class="name">回答係</div><div class="role">納期の回答を書く</div></div>
+      <div class="desk wait-desk"><div class="bubble"><span class="pill wait">確認待ち 3件</span><p>いちばん古いもの：12分前</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#8892a8"><use href="#chibiBoss" x="68" y="0" width="74" height="78"/><use href="#deskA"/></svg>
+        <div class="name">課長（あなた）</div><div class="role">最後に確認して承認</div></div>
+    </div>
+    <div class="meta"><div><b>良い点：</b>親しみやすく、IT不慣れな人も構えない。太い線と影はプロジェクターでもぼやけにくい</div><div><b>気になる点：</b>かわいさが強すぎると「業務の道具」に見えにくい。確認画面や一覧とのトーン合わせに工夫が要る</div></div>
+  </div>
+
+  <!-- ================= B ================= -->
+  <div class="opt option" data-choice="b" onclick="toggleSelect(this)">
+    <div class="opt-head"><div class="letter">B</div><h3>レトロゲーム（ドット絵）</h3><p>ドット絵のキャラとタイルの床、ゲームのような吹き出し。紙はカクカクと移動</p></div>
+    <div class="stage B">
+      <svg class="doc"><use href="#docB"/></svg>
+      <div class="desk"><div class="bubble"><span class="pill work">作業中</span><p>FAXを1件受け取りました</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#3a6cff"><use class="typing" href="#px" x="77" y="4" width="56" height="63"/><use href="#deskB"/></svg>
+        <div class="name">受付係</div><div class="role">書類の種類を見分ける</div></div>
+      <div class="desk"><div class="bubble"><span class="pill work">作業中</span><p>#1043 を読取中（2/3枚）</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#13b8a0"><use class="typing" href="#px" x="77" y="4" width="56" height="63"/><use href="#deskB"/></svg>
+        <div class="name">読取係</div><div class="role">注文の中身を読む</div></div>
+      <div class="desk wait-desk"><div class="bubble"><span class="pill wait">確認待ち</span><p>#1042「六角ボルト M8」の候補が2件</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#8b5cf6"><use href="#px" x="77" y="4" width="56" height="63"/><use href="#deskB"/><g class="wait-mark" shape-rendering="crispEdges"><rect x="148" y="4" width="24" height="28" fill="#ff8a00"/><rect x="157" y="8" width="6" height="12" fill="#fff"/><rect x="157" y="23" width="6" height="5" fill="#fff"/></g></svg>
+        <div class="name">照合係</div><div class="role">品番を探して当てる</div></div>
+      <div class="desk"><div class="bubble"><span class="pill done">完了</span><p>#1041 の在庫を確保しました</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#ff7a2f"><use href="#px" x="77" y="4" width="56" height="63"/><use href="#deskB"/></svg>
+        <div class="name">在庫係</div><div class="role">在庫を確かめて確保</div></div>
+      <div class="desk"><div class="bubble"><span class="pill idle">待機</span><p>次の注文を待っています</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#ff4fa0"><use href="#px" x="77" y="4" width="56" height="63"/><use href="#deskB"/></svg>
+        <div class="name">回答係</div><div class="role">納期の回答を書く</div></div>
+      <div class="desk"><div class="bubble"><span class="pill wait">確認待ち 3件</span><p>いちばん古いもの：12分前</p></div>
+        <svg class="scene" viewBox="0 0 210 116" style="color:#888"><use href="#pxBoss" x="77" y="4" width="56" height="63"/><use href="#deskB"/></svg>
+        <div class="name">課長（あなた）</div><div class="role">最後に確認して承認</div></div>
+    </div>
+    <div class="meta"><div><b>良い点：</b>会場の印象にいちばん残る。「AIの社員がオフィスで働く」世界観がすぐ伝わる（Gather などのバーチャルオフィスに近い）</div><div><b>気になる点：</b>経営者には「遊び」に見えるおそれ。ドット文字は長い日本語が読みにくいので、本文は普通の書体に戻す必要あり</div></div>
+  </div>
+
+  <!-- ================= C ================= -->
+  <div class="opt option" data-choice="c" onclick="toggleSelect(this)">
+    <div class="opt-head"><div class="letter">C</div><h3>すっきりモダン（暗い背景＋光）</h3><p>人の絵の代わりに係ごとのアイコンと光る輪。紙は光の線をなぞって流れる</p></div>
+    <div class="stage C">
+      <div class="trail"></div>
+      <svg class="doc"><use href="#docC"/></svg>
+      <div class="desk s-work" style="--c:#3d7cff"><span class="pill work">作業中</span>
+        <div class="av"><svg viewBox="0 0 24 24"><path d="M4 13l3-8h10l3 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/></svg></div>
+        <div class="name">受付係</div><div class="bubble"><p>FAXを1件受け取りました</p></div></div>
+      <div class="desk s-work" style="--c:#12b3a0"><span class="pill work">作業中</span>
+        <div class="av"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 12h10"/></svg></div>
+        <div class="name">読取係</div><div class="bubble"><p>#1043 を読取中（2/3枚）</p></div></div>
+      <div class="desk s-wait wait-desk" style="--c:#8b5cf6"><span class="pill wait">確認待ち</span>
+        <div class="av"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></div>
+        <div class="name">照合係</div><div class="bubble"><p>#1042「六角ボルト M8」の候補が2件</p></div><span class="wait-mark">あなたの番</span></div>
+      <div class="desk s-done" style="--c:#f07a2e"><span class="pill done">完了</span>
+        <div class="av"><svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg></div>
+        <div class="name">在庫係</div><div class="bubble"><p>#1041 の在庫を確保しました</p></div></div>
+      <div class="desk s-idle" style="--c:#d6458f"><span class="pill idle">待機</span>
+        <div class="av" style="opacity:.6"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg></div>
+        <div class="name">回答係</div><div class="bubble"><p>次の注文を待っています</p></div></div>
+      <div class="desk s-wait wait-desk" style="--c:#56607e"><span class="pill wait">確認待ち 3件</span>
+        <div class="av"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div>
+        <div class="name">課長（あなた）</div><div class="bubble"><p>いちばん古いもの：12分前</p></div></div>
+    </div>
+    <div class="meta"><div><b>良い点：</b>「最新のAIサービス」らしく、企業の人に信頼されやすい。暗い会場のプロジェクターで光が映える</div><div><b>気になる点：</b>「社員が働くオフィス」の楽しさは弱まる。プロジェクターによっては暗い背景がつぶれて見えることがある</div></div>
+  </div>
+</div>

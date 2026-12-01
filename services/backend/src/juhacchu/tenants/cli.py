@@ -1,0 +1,93 @@
+"""運営者向けの会社作成。`juhacchu_operator`（BYPASSRLS）で直接つなぐ、RLS を迂回できる唯一の場所。
+
+    OPERATOR_DATABASE_URL=... uv run python -m juhacchu.tenants.cli create \
+        --name <会社名> --admin-email <email>
+"""
+
+import argparse
+import os
+import sys
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy import Engine, text
+
+from juhacchu.adapters import build_summary_store
+from juhacchu.contract.firestore_docs import MemberDoc
+from juhacchu.db.engine import make_engine
+from juhacchu.ports import IdentityAdmin, SummaryStore
+from juhacchu.settings import Settings
+
+
+@dataclass(frozen=True)
+class CreatedTenant:
+    tenant_id: UUID
+    admin_uid: str
+
+
+def create_tenant(
+    engine: Engine,
+    identity: IdentityAdmin,
+    summaries: SummaryStore,
+    *,
+    name: str,
+    admin_email: str,
+    admin_display_name: str,
+) -> CreatedTenant:
+    """会社と最初の admin を作る。
+
+    DB（会社と行）を先に commit し、そのあと Firebase のクレーム、パスワード設定メール、
+    members の文書を書く。
+    """
+    email = admin_email.strip().lower()
+    uid = identity.create_or_get_user(email, admin_display_name)
+    with engine.begin() as conn:
+        tenant_id: UUID = conn.execute(
+            text("INSERT INTO tenants (name) VALUES (:name) RETURNING id"), {"name": name}
+        ).scalar_one()
+        conn.execute(
+            text(
+                "INSERT INTO users (id, tenant_id, email, role, display_name, active)"
+                " VALUES (:id, :t, :email, 'admin', :dn, true)"
+            ),
+            {"id": uid, "t": tenant_id, "email": email, "dn": admin_display_name},
+        )
+    identity.set_claims(uid, tenant_id, "admin")
+    identity.send_password_setup(email)
+    summaries.put_member(tenant_id, uid, MemberDoc(active=True, role="admin"))
+    return CreatedTenant(tenant_id=tenant_id, admin_uid=uid)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="juhacchu.tenants.cli")
+    sub = parser.add_subparsers(dest="command", required=True)
+    create = sub.add_parser("create", help="会社と最初の admin を作る")
+    create.add_argument("--name", required=True)
+    create.add_argument("--admin-email", required=True)
+    create.add_argument("--admin-display-name", default=None)
+    args = parser.parse_args(argv)
+
+    url = os.environ.get("OPERATOR_DATABASE_URL")
+    if not url:
+        print("OPERATOR_DATABASE_URL is required", file=sys.stderr)
+        return 2
+    from juhacchu.adapters.firebase_identity import FirebaseIdentityAdmin
+
+    settings = Settings()
+    engine = make_engine(url)
+    created = create_tenant(
+        engine,
+        FirebaseIdentityAdmin(settings.firebase_web_api_key),
+        build_summary_store(settings),
+        name=args.name,
+        admin_email=args.admin_email,
+        admin_display_name=args.admin_display_name or args.admin_email,
+    )
+    print(f"tenant_id={created.tenant_id} admin_uid={created.admin_uid}")
+    # create_tenant は送信に失敗すると例外にするので、ここまで来れば送れている
+    print(f"password-setup mail sent to {args.admin_email.strip().lower()}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

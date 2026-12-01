@@ -1,0 +1,244 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=Zen+Kurenaido&display=swap" rel="stylesheet">
+<style>
+  .tw { max-width: 1140px; margin: 0 auto; }
+  .tw h2 { margin-bottom: .25rem; }
+  .note { font-size: .88rem; color: var(--text-secondary); margin: .25rem 0 1.25rem; line-height: 1.6; }
+  .opt.option { display: block; padding: 1rem 1rem 1.1rem; cursor: pointer; margin-bottom: 1.6rem; }
+  .opt-head { display: flex; align-items: baseline; gap: .75rem; margin-bottom: .75rem; flex-wrap: wrap; }
+  .opt-head h3 { font-size: 1.08rem; margin: 0; }
+  .opt-head p { margin: 0; font-size: .86rem; color: var(--text-secondary); }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.5rem; margin-top: .9rem; font-size: .84rem; color: var(--text-secondary); }
+  .meta b { color: var(--text-primary); }
+
+  /* ---- A1 tokens ---- */
+  .app { --ink: #1e2a3d; --sub: #5a6780; --line: #d5dbe5; --bg: #eef1f6; --card: #fff; --navy: #2b3a55; --brand: #1d5fd1;
+         --work: #1d5fd1; --work-bg: #e1ebfd; --wait: #e08a1a; --wait-text: #9a5300; --wait-bg: #fff0d9; --done: #17803f; --done-bg: #dcf3e4; --idle: #566175; --idle-bg: #e8ebf0;
+         font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif; color: var(--ink); background: var(--bg); border-radius: 14px; overflow: hidden;
+         display: grid; grid-template-columns: 112px 1fr; min-height: 470px; font-size: 13px; }
+  .nav { background: var(--navy); color: #cdd6e6; padding: 14px 10px; display: grid; align-content: start; gap: 6px; font-size: 12px; }
+  .nav .logo { color: #fff; font-weight: 800; font-size: 13px; margin-bottom: 8px; }
+  .nav span { padding: 6px 8px; border-radius: 8px; }
+  .nav .on { background: #ffffff1f; color: #fff; font-weight: 700; }
+  .nav .badge { background: var(--wait); color: #1e2a3d; border-radius: 999px; padding: 0 6px; font-weight: 800; margin-left: 4px; }
+  .main { padding: 14px 16px; display: grid; gap: 10px; align-content: start; }
+  .top { display: flex; align-items: center; gap: 10px; }
+  .top h4 { margin: 0; font-size: 16px; font-weight: 800; }
+  .top .crumb { color: var(--sub); font-size: 12px; }
+  .cols { display: grid; grid-template-columns: 300px 1fr; gap: 12px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-size: 11px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .work { background: var(--work-bg); color: var(--work); } .wait { background: var(--wait-bg); color: var(--wait-text); } .done { background: var(--done-bg); color: var(--done); } .idle { background: var(--idle-bg); color: var(--idle); }
+  .btn { border-radius: 9px; padding: 8px 14px; font-weight: 800; font-size: 13px; border: 1.5px solid var(--line); background: #fff; color: var(--ink); white-space: nowrap; }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+
+  /* original fax */
+  .fax { position: relative; background: #f7f6f1; border: 1px solid var(--line); border-radius: 6px; padding: 14px 14px 18px; font-family: "Zen Kurenaido", "Klee", serif; color: #333; font-size: 12px; rotate: -.6deg; filter: contrast(1.05) grayscale(1); box-shadow: inset 0 0 40px #0000000d; }
+  .fax h5 { margin: 0 0 6px; text-align: center; font-size: 15px; letter-spacing: .3em; }
+  .fax .r { display: grid; grid-template-columns: 1fr 44px; padding: 3px 4px; border-bottom: 1px dashed #bbb; }
+  .fax .hl { background: #ffe36a99; outline: 2px solid #f2b705; border-radius: 3px; filter: none; }
+  .fax .memo { position: absolute; right: 18px; top: 58px; rotate: -8deg; font-size: 13px; color: #222; }
+  .faxwrap { position: relative; }
+  .faxbar { display: flex; justify-content: space-between; color: var(--sub); font-size: 11px; margin-top: 6px; }
+  .stamp { position: absolute; right: 14px; bottom: 16px; width: 74px; height: 74px; border: 4px solid #d23a2c; border-radius: 50%; color: #d23a2c; display: grid; place-items: center; font-family: "Zen Kurenaido", serif; font-size: 22px; font-weight: 800; line-height: 1; text-align: center; rotate: -14deg; opacity: 0; animation: stamp 6s infinite; mix-blend-mode: multiply; }
+  .stamp small { display: block; font-size: 9px; border-top: 2px solid #d23a2c; margin-top: 3px; padding-top: 2px; }
+  @keyframes stamp { 0%, 55% { opacity: 0; scale: 2.2; } 60% { opacity: 1; scale: .92; } 63% { scale: 1.04; } 66%, 92% { opacity: .9; scale: 1; } 100% { opacity: 0; scale: 1; } }
+
+  /* stepper */
+  .steps { display: flex; align-items: center; gap: 4px; }
+  .st { display: grid; justify-items: center; gap: 2px; font-size: 11px; color: var(--sub); }
+  .face { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); background: #fff; }
+  .face svg { width: 26px; height: 26px; }
+  .st.ok .face { border-color: var(--done); } .st.ng .face { border-color: var(--wait); box-shadow: 0 0 0 3px #e08a1a33; } .st.pend .face { opacity: .5; }
+  .st.ok b { color: var(--done); } .st.ng b { color: var(--wait-text); }
+  .arrow { color: #b6bfcd; font-size: 12px; margin-bottom: 14px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: start; color: var(--sub); font-weight: 700; font-size: 11px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 6px; border-bottom: 1px solid #eef1f5; vertical-align: top; }
+  tr.flag td { background: #fff6e8; }
+  tr.flag td:first-child { box-shadow: inset 3px 0 0 var(--wait); }
+  .conf { font-weight: 800; } .conf.lo { color: var(--wait-text); } .conf.hi { color: var(--done); }
+  .cands { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 5px; }
+  .cand { border: 1.5px solid var(--line); border-radius: 9px; padding: 5px 8px; font-size: 11.5px; line-height: 1.4; background: #fff; }
+  .cand.rec { border-color: var(--brand); box-shadow: 0 0 0 3px #1d5fd122; }
+  .cand b { display: block; font-size: 12px; }
+  .rec-tag { font-size: 10px; font-weight: 800; color: #fff; background: var(--brand); border-radius: 4px; padding: 0 5px; margin-left: 4px; }
+
+  /* R1 agent speech */
+  .say { display: grid; grid-template-columns: 54px 1fr; gap: 10px; align-items: start; }
+  .say .sp { position: relative; background: #fff; border: 2px solid var(--wait); border-radius: 12px; padding: 8px 11px; line-height: 1.55; font-size: 13px; }
+  .say .sp::before { content: ""; position: absolute; left: -9px; top: 16px; width: 12px; height: 12px; background: #fff; border-left: 2px solid var(--wait); border-bottom: 2px solid var(--wait); rotate: 45deg; }
+  .say .who { font-size: 11px; font-weight: 800; color: var(--wait-text); }
+  .say svg { width: 54px; height: 58px; }
+
+  /* R2 */
+  .alert { display: grid; grid-template-columns: 22px 1fr; gap: 8px; background: #fff6e8; border: 1px solid #f2c27a; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.5; }
+  .alert i { width: 20px; height: 20px; border-radius: 50%; background: var(--wait); color: #fff; font-style: normal; font-weight: 800; display: grid; place-items: center; }
+  .stepper2 { display: flex; gap: 0; font-size: 11.5px; }
+  .stepper2 span { flex: 1; text-align: center; padding: 5px 0; background: var(--done-bg); color: var(--done); font-weight: 700; clip-path: polygon(0 0, 92% 0, 100% 50%, 92% 100%, 0 100%, 8% 50%); }
+  .stepper2 span.ng { background: var(--wait-bg); color: var(--wait-text); } .stepper2 span.pend { background: var(--idle-bg); color: var(--idle); }
+  .toast { justify-self: end; background: var(--ink); color: #fff; border-radius: 10px; padding: 7px 12px; font-size: 12px; animation: toast 6s infinite; }
+  @keyframes toast { 0%, 55% { opacity: 0; translate: 0 8px } 60%, 92% { opacity: 1; translate: 0 0 } 100% { opacity: 0 } }
+
+  /* R3 */
+  .q { display: grid; gap: 10px; }
+  .q .head { display: flex; align-items: center; gap: 10px; }
+  .q .head svg { width: 46px; height: 50px; flex: none; }
+  .q .big { font-size: 19px; font-weight: 800; line-height: 1.35; }
+  .q .why { color: var(--sub); font-size: 12.5px; line-height: 1.5; }
+  .crop { background: #f7f6f1; border: 2px solid #f2b705; border-radius: 8px; padding: 10px 14px; font-family: "Zen Kurenaido", serif; font-size: 20px; color: #222; filter: grayscale(1); display: flex; justify-content: space-between; align-items: center; }
+  .crop small { font-size: 15px; rotate: -6deg; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .choice { border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; line-height: 1.5; position: relative; }
+  .choice.rec { border-color: var(--brand); box-shadow: 0 0 0 4px #1d5fd11f; }
+  .choice b { font-size: 15px; display: block; }
+  .choice .k { position: absolute; right: 10px; top: 10px; font-size: 11px; color: var(--sub); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+  .qprog { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
+  .qprog .bar { flex: 1; height: 6px; background: var(--idle-bg); border-radius: 3px; overflow: hidden; }
+  .qprog .bar i { display: block; width: 33%; height: 100%; background: var(--brand); }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="w" viewBox="0 0 70 74">
+      <path d="M12 74 Q12 48 35 48 Q58 48 58 74 Z" fill="#2b3a55" stroke="#1e2a3d" stroke-width="2"/>
+      <path d="M26 49 L35 66 L44 49 Q35 47 26 49 Z" fill="#fff" stroke="#1e2a3d" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M33 51 L35 64 L37 51 Z" fill="var(--tie,#6d5bd0)" stroke="#1e2a3d" stroke-width="1.2"/>
+      <circle cx="35" cy="28" r="20" fill="#f6d9c0" stroke="#1e2a3d" stroke-width="2"/>
+      <path d="M15 27 Q14 7 35 7 Q56 7 55 27 Q50 16 38 17 Q33 22 22 21 Q17 23 15 27 Z" fill="#2a2f3a" stroke="#1e2a3d" stroke-width="2" stroke-linejoin="round"/>
+      <ellipse cx="28" cy="31" rx="2.1" ry="2.8" fill="#1e2a3d"/><ellipse cx="42" cy="31" rx="2.1" ry="2.8" fill="#1e2a3d"/>
+      <path d="M31 39 Q35 37 39 39" stroke="#1e2a3d" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="wh" viewBox="10 4 50 46">
+      <circle cx="35" cy="28" r="20" fill="#f6d9c0" stroke="#1e2a3d" stroke-width="2"/>
+      <path d="M15 27 Q14 7 35 7 Q56 7 55 27 Q50 16 38 17 Q33 22 22 21 Q17 23 15 27 Z" fill="#2a2f3a" stroke="#1e2a3d" stroke-width="2" stroke-linejoin="round"/>
+      <ellipse cx="28" cy="31" rx="2.1" ry="2.8" fill="#1e2a3d"/><ellipse cx="42" cy="31" rx="2.1" ry="2.8" fill="#1e2a3d"/>
+      <path d="M31 38 Q35 41 39 38" stroke="#1e2a3d" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="tw">
+  <h2>「注文の確認」画面：どの進め方が使いやすい？</h2>
+  <p class="note">場面：<b>#1042（東和工業）の1行目「SUS六角ボルト M8×30」の品番が2つに絞れず、照合係で止まっている</b>。課長が品番を選んで承認する画面です。<br>
+  3案とも配色はA1、左に原本・右に抽出結果という設計書の配置です。違いは<b>止まった理由の伝え方と、直し方</b>。承認の瞬間の演出（判子／通知）は6秒ごとに繰り返し表示しています。クリックで選べます。</p>
+
+  <!-- ============ R1 ============ -->
+  <div class="opt option" data-choice="r1" onclick="toggleSelect(this)">
+    <div class="opt-head"><div class="letter">R1</div><h3>係が話しかける＋判子で承認</h3><p>止まった係のキャラが理由を話し、候補はその場でカードから選ぶ。承認すると原本に「承認」の判子</p></div>
+    <div class="app">
+      <div class="nav"><div class="logo">受発注AI</div><span>AIオフィス</span><span class="on">確認待ち<b class="badge">3</b></span><span>注文一覧</span><span>品番・在庫</span><span>設定</span></div>
+      <div class="main">
+        <div class="top"><h4>注文 #1042 の確認</h4><span class="crumb">東和工業株式会社 ・ 注文番号 TW-1207 ・ 希望納期 12/10 ・ FAX 9:12受信</span></div>
+        <div class="cols">
+          <div class="faxwrap">
+            <div class="fax"><h5>注 文 書</h5>
+              <div>大阪精機 御中　　　東和工業(株)</div><div style="margin:4px 0 8px">納期：12月10日</div>
+              <div class="r hl"><span>SUS六角ボルト M8×30</span><span>500</span></div>
+              <div class="r"><span>平座金 M8</span><span>500</span></div>
+              <div class="r"><span>ナイロンナット M8</span><span>200</span></div>
+              <div class="memo">半ねじで</div>
+            </div>
+            <div class="stamp">承認<small>課長</small></div>
+            <div class="faxbar"><span>1 / 1 枚</span><span>＋ 拡大</span></div>
+          </div>
+          <div style="display:grid; gap:10px">
+            <div class="steps">
+              <div class="st ok"><div class="face"><svg viewBox="10 4 50 46"><use href="#wh"/></svg></div><b>受付</b></div><span class="arrow">▶</span>
+              <div class="st ok"><div class="face"><svg viewBox="10 4 50 46"><use href="#wh"/></svg></div><b>読取</b></div><span class="arrow">▶</span>
+              <div class="st ng"><div class="face"><svg viewBox="10 4 50 46"><use href="#wh"/></svg></div><b>照合</b></div><span class="arrow">▶</span>
+              <div class="st pend"><div class="face"><svg viewBox="10 4 50 46"><use href="#wh"/></svg></div>在庫</div><span class="arrow">▶</span>
+              <div class="st pend"><div class="face"><svg viewBox="10 4 50 46"><use href="#wh"/></svg></div>回答</div>
+            </div>
+            <div class="say"><svg viewBox="0 0 70 74"><use href="#w"/></svg>
+              <div class="sp"><div class="who">照合係より</div>1行目の品番欄が空いていたので、品名から<b>2件に絞りました</b>。手書きのメモ「半ねじで」と、東和工業さんの過去の注文から、<b>左の候補をおすすめします</b>。</div></div>
+            <div class="card" style="padding:6px 8px">
+              <table><thead><tr><th>#</th><th>品名（読取）</th><th>品番</th><th>数量</th><th>在庫</th><th>確信度</th></tr></thead><tbody>
+                <tr class="flag"><td>1</td><td colspan="5">SUS六角ボルト M8×30 ・ 500本
+                  <div class="cands"><div class="cand rec"><b>BLT-SUS-M8-30H<span class="rec-tag">おすすめ</span></b>半ねじ ・ 在庫 1,200</div><div class="cand"><b>BLT-SUS-M8-30F</b>全ねじ ・ 在庫 300</div></div></td></tr>
+                <tr><td>2</td><td>平座金 M8</td><td>WSH-M8</td><td>500</td><td>3,000</td><td class="conf hi">98%</td></tr>
+                <tr><td>3</td><td>ナイロンナット M8</td><td>NUT-NY-M8</td><td>200</td><td>800</td><td class="conf hi">96%</td></tr>
+              </tbody></table>
+            </div>
+            <div class="actions"><span class="btn">差し戻す</span><span class="btn primary">おすすめで承認して続ける</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="meta"><div><b>良い点：</b>オフィス画面の「社員」がそのまま話しかけてくるので、デモの流れがつながる。判子は日本の企業にすぐ伝わり、会場で「おっ」となりやすい</div><div><b>気になる点：</b>毎日何十件も確認する人には、話し言葉が長く感じることがある（2回目以降は要点だけにする等の工夫が要る）</div></div>
+  </div>
+
+  <!-- ============ R2 ============ -->
+  <div class="opt option" data-choice="r2" onclick="toggleSelect(this)">
+    <div class="opt-head"><div class="letter">R2</div><h3>標準的な業務画面</h3><p>キャラは出さず、注意の帯と表で伝える。承認すると右下に通知</p></div>
+    <div class="app">
+      <div class="nav"><div class="logo">受発注AI</div><span>AIオフィス</span><span class="on">確認待ち<b class="badge">3</b></span><span>注文一覧</span><span>品番・在庫</span><span>設定</span></div>
+      <div class="main">
+        <div class="top"><h4>注文 #1042 の確認</h4><span class="crumb">東和工業株式会社 ・ 注文番号 TW-1207 ・ 希望納期 12/10 ・ FAX 9:12受信</span></div>
+        <div class="cols">
+          <div class="faxwrap">
+            <div class="fax"><h5>注 文 書</h5>
+              <div>大阪精機 御中　　　東和工業(株)</div><div style="margin:4px 0 8px">納期：12月10日</div>
+              <div class="r hl"><span>SUS六角ボルト M8×30</span><span>500</span></div>
+              <div class="r"><span>平座金 M8</span><span>500</span></div>
+              <div class="r"><span>ナイロンナット M8</span><span>200</span></div>
+              <div class="memo">半ねじで</div>
+            </div>
+            <div class="faxbar"><span>1 / 1 枚</span><span>＋ 拡大</span></div>
+          </div>
+          <div style="display:grid; gap:10px">
+            <div class="stepper2"><span>受付</span><span>読取</span><span class="ng">照合（確認待ち）</span><span class="pend">在庫</span><span class="pend">回答</span></div>
+            <div class="alert"><i>!</i><div><b>1行目：品番の候補が2件あります。</b> 品番欄が空欄のため品名から推定しました。手書きメモ「半ねじで」と過去の注文から BLT-SUS-M8-30H を推奨します。</div></div>
+            <div class="card" style="padding:6px 8px">
+              <table><thead><tr><th>#</th><th>品名（読取）</th><th>品番</th><th>数量</th><th>在庫</th><th>確信度</th></tr></thead><tbody>
+                <tr class="flag"><td>1</td><td>SUS六角ボルト M8×30</td><td><span class="btn" style="padding:2px 8px; font-size:12px">BLT-SUS-M8-30H ▾</span></td><td>500</td><td>1,200</td><td class="conf lo">62%</td></tr>
+                <tr><td>2</td><td>平座金 M8</td><td>WSH-M8</td><td>500</td><td>3,000</td><td class="conf hi">98%</td></tr>
+                <tr><td>3</td><td>ナイロンナット M8</td><td>NUT-NY-M8</td><td>200</td><td>800</td><td class="conf hi">96%</td></tr>
+              </tbody></table>
+            </div>
+            <div class="actions"><span class="btn">差し戻す</span><span class="btn primary">承認</span></div>
+            <div class="toast">✓ #1042 を承認しました。在庫係が処理を再開します</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="meta"><div><b>良い点：</b>情報が詰まっていて、慣れた人ほど速い。既存の業務システムに近く、説明が要らない</div><div><b>気になる点：</b>オフィス画面との落差が大きく、デモの「おっ」はオフィス画面だけになる。候補がプルダウンの中に隠れる</div></div>
+  </div>
+
+  <!-- ============ R3 ============ -->
+  <div class="opt option" data-choice="r3" onclick="toggleSelect(this)">
+    <div class="opt-head"><div class="letter">R3</div><h3>1問ずつ聞いてくる</h3><p>AIが分からない点を1つずつ大きく質問。原本の該当部分を拡大して見せ、答えるだけで進む。最後に全体を見て承認</p></div>
+    <div class="app">
+      <div class="nav"><div class="logo">受発注AI</div><span>AIオフィス</span><span class="on">確認待ち<b class="badge">3</b></span><span>注文一覧</span><span>品番・在庫</span><span>設定</span></div>
+      <div class="main">
+        <div class="top"><h4>注文 #1042 の確認</h4><span class="crumb">東和工業株式会社 ・ 注文番号 TW-1207 ・ 希望納期 12/10 ・ FAX 9:12受信</span></div>
+        <div class="cols" style="grid-template-columns: 240px 1fr">
+          <div class="faxwrap">
+            <div class="fax" style="font-size:11px"><h5>注 文 書</h5>
+              <div>大阪精機 御中</div><div style="margin:4px 0 8px">納期：12月10日</div>
+              <div class="r hl"><span>SUS六角ボルト M8×30</span><span>500</span></div>
+              <div class="r"><span>平座金 M8</span><span>500</span></div>
+              <div class="r"><span>ナイロンナット M8</span><span>200</span></div>
+              <div class="memo" style="top:50px">半ねじで</div>
+            </div>
+            <div class="faxbar"><span>1 / 1 枚</span><span>＋ 拡大</span></div>
+          </div>
+          <div class="card q">
+            <div class="qprog"><span>確認 1 / 1</span><div class="bar"><i style="width:50%"></i></div><span>このあと全体を見て承認</span></div>
+            <div class="head"><svg viewBox="0 0 70 74"><use href="#w"/></svg><div><div class="big">1行目の品番は、どちらですか？</div><div class="why">照合係：品番欄が空いていました。メモ「半ねじで」から左をおすすめします</div></div></div>
+            <div class="crop"><span>SUS六角ボルト M8×30　500</span><small>半ねじで</small></div>
+            <div class="choices">
+              <div class="choice rec"><span class="k">1</span><b>BLT-SUS-M8-30H</b>半ねじ ・ 在庫 1,200<br><span class="rec-tag" style="margin:0">おすすめ</span></div>
+              <div class="choice"><span class="k">2</span><b>BLT-SUS-M8-30F</b>全ねじ ・ 在庫 300</div>
+            </div>
+            <div class="actions"><span class="btn">どちらでもない（差し戻す）</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="meta"><div><b>良い点：</b>IT不慣れな人がいちばん迷わない。プロジェクターでも質問と選択肢が大きく読める。キーボードの1・2で答えられて速い</div><div><b>気になる点：</b>明細全体を見渡しにくく、明細が多い注文では行き来が増える。設計書の「明細の表でその場で直す」から形が変わる</div></div>
+  </div>
+</div>

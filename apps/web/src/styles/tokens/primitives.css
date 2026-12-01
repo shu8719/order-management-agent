@@ -1,0 +1,256 @@
+/* Primitive tokens (--p-*): semantic.css 以外からは直接参照しない */
+
+@property --l-50 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.985;
+}
+
+@property --l-100 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.96;
+}
+
+@property --l-200 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.91;
+}
+
+@property --l-300 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.84;
+}
+
+@property --l-400 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.72;
+}
+
+@property --l-500 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.56;
+}
+
+@property --l-600 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.48;
+}
+
+@property --l-700 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.38;
+}
+
+@property --l-800 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.27;
+}
+
+@property --l-850 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.21;
+}
+
+@property --l-900 {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.16;
+}
+
+@property --p-color-neutral-hue {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 184;
+}
+
+@property --p-color-teal-hue {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 174;
+}
+
+@property --p-color-green-hue {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 155;
+}
+
+@property --p-color-amber-hue {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 80;
+}
+
+@property --p-color-red-hue {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 26;
+}
+
+@property --p-color-blue-hue {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 248;
+}
+
+@layer base.tokens {
+  :where(html) {
+    --p-color-white: oklch(100% 0 0deg);
+    --p-color-black: oklch(0% 0 0deg);
+
+    /* Neutral */
+    --p-color-neutral-500: oklch(var(--l-500) 0.012 var(--p-color-neutral-hue));
+    --p-color-neutral-50: oklch(from var(--p-color-neutral-500) var(--l-50) 0.003 h);
+    --p-color-neutral-100: oklch(from var(--p-color-neutral-500) var(--l-100) 0.005 h);
+    --p-color-neutral-200: oklch(from var(--p-color-neutral-500) var(--l-200) 0.007 h);
+    --p-color-neutral-300: oklch(from var(--p-color-neutral-500) var(--l-300) 0.009 h);
+    --p-color-neutral-400: oklch(from var(--p-color-neutral-500) var(--l-400) 0.012 h);
+    --p-color-neutral-600: oklch(from var(--p-color-neutral-500) var(--l-600) 0.014 h);
+    --p-color-neutral-700: oklch(from var(--p-color-neutral-500) var(--l-700) 0.014 h);
+    --p-color-neutral-800: oklch(from var(--p-color-neutral-500) var(--l-800) 0.014 h);
+    --p-color-neutral-850: oklch(from var(--p-color-neutral-500) var(--l-850) 0.012 h);
+    --p-color-neutral-900: oklch(from var(--p-color-neutral-500) var(--l-900) 0.012 h);
+
+    /* Teal (Brand) */
+    --p-color-teal-500: oklch(var(--l-500) 0.095 var(--p-color-teal-hue));
+    --p-color-teal-50: oklch(from var(--p-color-teal-500) 96.8% 0.014 h);
+    --p-color-teal-100: oklch(from var(--p-color-teal-500) 91% 0.034 h);
+    --p-color-teal-200: oklch(from var(--p-color-teal-500) var(--l-300) 0.055 h);
+    --p-color-teal-300: oklch(from var(--p-color-teal-500) 78% 0.095 h);
+    --p-color-teal-400: oklch(from var(--p-color-teal-500) 66% 0.095 h);
+    --p-color-teal-600: oklch(from var(--p-color-teal-500) 50% 0.088 h);
+    --p-color-teal-700: oklch(from var(--p-color-teal-500) 43% 0.082 h);
+    --p-color-teal-800: oklch(from var(--p-color-teal-500) 34% 0.058 h);
+    --p-color-teal-900: oklch(from var(--p-color-teal-500) 25% 0.038 h);
+
+    /* Green (Success) */
+    --p-color-green-500: oklch(var(--l-500) 0.13 var(--p-color-green-hue));
+    --p-color-green-100: oklch(from var(--p-color-green-500) var(--l-100) 0.03 h);
+    --p-color-green-300: oklch(from var(--p-color-green-500) 80% 0.11 h);
+    --p-color-green-600: oklch(from var(--p-color-green-500) 49% 0.11 h);
+    --p-color-green-700: oklch(from var(--p-color-green-500) 42% 0.1 h);
+    --p-color-green-900: oklch(from var(--p-color-green-500) 25% 0.045 h);
+
+    /* Amber (Warning) */
+    --p-color-amber-500: oklch(var(--l-500) 0.14 var(--p-color-amber-hue));
+    --p-color-amber-100: oklch(from var(--p-color-amber-500) var(--l-100) 0.04 h);
+    --p-color-amber-300: oklch(from var(--p-color-amber-500) 82% 0.13 h);
+    --p-color-amber-700: oklch(from var(--p-color-amber-500) 44% 0.11 h);
+    --p-color-amber-900: oklch(from var(--p-color-amber-500) 26% 0.05 h);
+
+    /* Red (Danger) */
+    --p-color-red-500: oklch(var(--l-500) 0.19 var(--p-color-red-hue));
+    --p-color-red-100: oklch(from var(--p-color-red-500) var(--l-100) 0.035 h);
+    --p-color-red-300: oklch(from var(--p-color-red-500) 80% 0.12 h);
+    --p-color-red-600: oklch(from var(--p-color-red-500) 50% 0.2 h);
+    --p-color-red-700: oklch(from var(--p-color-red-500) 43% 0.17 h);
+    --p-color-red-900: oklch(from var(--p-color-red-500) 25% 0.06 h);
+
+    /* Blue (Info) */
+    --p-color-blue-500: oklch(var(--l-500) 0.15 var(--p-color-blue-hue));
+    --p-color-blue-100: oklch(from var(--p-color-blue-500) var(--l-100) 0.03 h);
+    --p-color-blue-300: oklch(from var(--p-color-blue-500) 80% 0.11 h);
+    --p-color-blue-700: oklch(from var(--p-color-blue-500) 44% 0.14 h);
+    --p-color-blue-900: oklch(from var(--p-color-blue-500) 25% 0.05 h);
+
+    /* Typography (1em = ユーザー設定を基準に pow() で等比導出、max/min <= 1.125) */
+    --p-font-sans:
+      system-ui, -apple-system, blinkmacsystemfont, 'Segoe UI', roboto, 'Hiragino Sans',
+      'Noto Sans JP', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+    --p-font-mono: ui-monospace, 'SF Mono', menlo, consolas, 'DejaVu Sans Mono', monospace;
+
+    --p-text-scale: 1;
+    --p-text-base: clamp(1em, 16px + 0.05svi, 1.125em);
+    --p-text-ratio: 1.125;
+
+    @media (width >= 60em) {
+      --p-text-ratio: 1.15;
+    }
+
+    --p-step-n2: calc(var(--p-text-base) * pow(var(--p-text-ratio), -2));
+    --p-step-n1: calc(var(--p-text-base) * pow(var(--p-text-ratio), -1));
+    --p-step-0: var(--p-text-base);
+    --p-step-1: calc(var(--p-text-base) * pow(var(--p-text-ratio), 1));
+    --p-step-2: calc(var(--p-text-base) * pow(var(--p-text-ratio), 2));
+    --p-step-3: calc(var(--p-text-base) * pow(var(--p-text-ratio), 3));
+    --p-step-4: calc(var(--p-text-base) * pow(var(--p-text-ratio), 4));
+
+    --p-text-leading-none: 1;
+    --p-text-leading-tight: 1.25;
+    --p-text-leading-snug: 1.375;
+    --p-text-leading-normal: 1.5;
+    --p-text-leading-relaxed: 1.65;
+
+    --p-text-weight-regular: 400;
+    --p-text-weight-medium: 500;
+    --p-text-weight-semibold: 600;
+    --p-text-weight-bold: 700;
+
+    /* Rhythm (lh: 文章内の余白) と Layout spacing (px clamp: 文字拡大で膨張しない構造余白) */
+    --p-rhythm-3xs: 0.25lh;
+    --p-rhythm-2xs: 0.5lh;
+    --p-rhythm-xs: 0.75lh;
+    --p-rhythm-s: 1lh;
+    --p-rhythm-m: 1.5lh;
+    --p-rhythm-l: 2lh;
+
+    --p-space-3xs: clamp(4px, 4px + 0.15svi, 6px);
+    --p-space-2xs: clamp(8px, 8px + 0.2svi, 10px);
+    --p-space-xs: clamp(12px, 12px + 0.25svi, 14px);
+    --p-space-s: clamp(16px, 16px + 0.3svi, 20px);
+    --p-space-m: clamp(24px, 24px + 0.45svi, 28px);
+    --p-space-l: clamp(32px, 32px + 0.65svi, 40px);
+    --p-space-xl: clamp(48px, 48px + 0.85svi, 56px);
+
+    /* Sizing, Borders (rem), Dividers & Radii (px) */
+    --p-size-target-min: 24px;
+    --p-size-control-min: 2.25rem;
+    --p-icon-inline-s: 1em;
+    --p-icon-inline-m: 1.25em;
+    --p-icon-s: 1.25rem;
+    --p-icon-m: 1.5rem;
+    --p-icon-l: 2rem;
+
+    --p-border-1: 0.0625rem;
+    --p-border-2: 0.125rem;
+    --p-divider-1: 1px;
+    --p-divider-2: 2px;
+
+    --p-radius-xs: 4px;
+    --p-radius-s: 6px;
+    --p-radius-m: 8px;
+    --p-radius-l: 12px;
+    --p-radius-full: 9999px;
+
+    /* Motion, Shadows & Z-index */
+    --p-duration-instant: 60ms;
+    --p-duration-fast: 140ms;
+    --p-duration-moderate: 220ms;
+    --p-duration-slow: 360ms;
+    --p-ease-out: cubic-bezier(0.2, 0, 0, 1);
+    --p-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+    --p-shadow-sm: 0 1px 2px 0 color-mix(in oklab, var(--p-color-black) 8%, transparent);
+    --p-shadow-md:
+      0 6px 16px -4px color-mix(in oklab, var(--p-color-black) 12%, transparent),
+      0 2px 6px -2px color-mix(in oklab, var(--p-color-black) 8%, transparent);
+    --p-shadow-lg:
+      0 14px 28px -6px color-mix(in oklab, var(--p-color-black) 16%, transparent),
+      0 4px 10px -4px color-mix(in oklab, var(--p-color-black) 10%, transparent);
+
+    --p-z-base: 0;
+    --p-z-raised: 1;
+    --p-z-sticky: 100;
+    --p-z-overlay: 300;
+    --p-z-popover: 500;
+  }
+}

@@ -1,0 +1,102 @@
+@layer global.reset {
+  html {
+    color-scheme: light dark;
+
+    @supports (text-size-adjust: none) {
+      text-size-adjust: none;
+    }
+
+    @supports (accent-color: auto) {
+      accent-color: var(--s-color-primary);
+    }
+  }
+
+  :where(*, *::before, *::after) {
+    box-sizing: border-box;
+  }
+
+  :where(body, h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd, fieldset) {
+    margin: 0;
+  }
+
+  :where(fieldset) {
+    padding: 0;
+    border: 0;
+    min-inline-size: 0;
+  }
+
+  :is(html, body) {
+    background-color: var(--s-color-surface-base);
+    color: var(--s-color-text-primary);
+    min-block-size: 100svb;
+
+    @media (prefers-reduced-motion: no-preference) {
+      scroll-behavior: smooth;
+
+      @supports (interpolate-size: allow-keywords) {
+        interpolate-size: allow-keywords;
+      }
+    }
+  }
+
+  /* list-style: none による VoiceOver の list セマンティクス消失を回避する */
+  :is(ol, ul)[class] {
+    list-style-type: '';
+    margin-block: 0;
+    padding-inline-start: 0;
+  }
+
+  :is(ol, ul):not([class]) {
+    padding-inline-start: var(--s-space-layout-md);
+  }
+
+  :where(img, picture, svg, video, canvas) {
+    display: block;
+    max-inline-size: 100%;
+  }
+
+  :where(img, video) {
+    block-size: auto;
+  }
+
+  :where(svg) {
+    flex-shrink: 0;
+  }
+
+  :where(table) {
+    border-collapse: collapse;
+    border-spacing: 0;
+  }
+
+  :where(caption, th, td) {
+    text-align: start;
+  }
+
+  :where(button, input, select, textarea) {
+    font: inherit;
+    color: inherit;
+  }
+
+  :where(button, [type='button'], [type='submit'], [type='reset'], label[for], summary, select) {
+    cursor: pointer;
+  }
+
+  :where([disabled], [aria-disabled='true']) {
+    cursor: not-allowed;
+  }
+
+  :where(hr) {
+    border: 0;
+    border-block-start: var(--s-divider-width-thin) solid var(--s-color-border-subtle);
+    margin-block: var(--s-space-gap-md);
+  }
+
+  :where(:focus-visible) {
+    outline: var(--s-focus-ring-width) solid var(--s-focus-ring-color);
+    outline-offset: var(--s-focus-ring-offset);
+  }
+
+  :where(:target) {
+    scroll-margin-block: var(--base-scroll-margin-block);
+  }
+}

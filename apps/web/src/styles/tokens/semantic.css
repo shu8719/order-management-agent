@@ -1,0 +1,143 @@
+/* Semantic tokens (--s-*): レイアウト・コンポーネントから参照する意味付きトークン */
+
+@layer base.tokens {
+  :where(html) {
+    /* Surfaces */
+    --s-color-surface-base: light-dark(var(--p-color-neutral-50), var(--p-color-neutral-900));
+    --s-color-surface-raised: light-dark(var(--p-color-white), var(--p-color-neutral-850));
+    --s-color-surface-sunken: light-dark(var(--p-color-neutral-100), var(--p-color-neutral-800));
+    --s-color-surface-overlay: light-dark(var(--p-color-white), var(--p-color-neutral-850));
+    --s-color-surface-inverse: light-dark(var(--p-color-neutral-800), var(--p-color-neutral-100));
+
+    /* Text (WCAG 1.4.3 >= 4.5:1) */
+    --s-color-text-primary: light-dark(var(--p-color-neutral-800), var(--p-color-neutral-100));
+    --s-color-text-secondary: light-dark(var(--p-color-neutral-600), var(--p-color-neutral-300));
+    --s-color-text-tertiary: light-dark(var(--p-color-neutral-500), var(--p-color-neutral-400));
+    --s-color-text-inverse: light-dark(var(--p-color-white), var(--p-color-neutral-900));
+
+    /* Primary & Interactive */
+    --s-color-primary: light-dark(var(--p-color-teal-600), var(--p-color-teal-300));
+    --s-color-primary-strong: light-dark(var(--p-color-teal-700), var(--p-color-teal-200));
+    --s-color-primary-contrast: light-dark(var(--p-color-white), var(--p-color-neutral-900));
+    --s-color-primary-soft: light-dark(var(--p-color-teal-100), var(--p-color-teal-800));
+    --s-color-primary-subtle: light-dark(var(--p-color-teal-50), var(--p-color-teal-900));
+
+    /* Borders & Focus (WCAG 1.4.11 >= 3:1) */
+    --s-color-border-subtle: light-dark(var(--p-color-neutral-200), var(--p-color-neutral-700));
+    --s-color-border-default: light-dark(var(--p-color-neutral-300), var(--p-color-neutral-600));
+    --s-color-border-control: light-dark(var(--p-color-neutral-500), var(--p-color-neutral-400));
+    --s-color-border-primary: light-dark(var(--p-color-teal-500), var(--p-color-teal-300));
+    --s-color-focus: var(--s-color-primary);
+
+    /* Status & Feedback */
+    --s-color-success: light-dark(var(--p-color-green-600), var(--p-color-green-300));
+    --s-color-success-bg: light-dark(var(--p-color-green-100), var(--p-color-green-900));
+    --s-color-success-text: light-dark(var(--p-color-green-700), var(--p-color-green-100));
+
+    --s-color-warning: light-dark(var(--p-color-amber-700), var(--p-color-amber-300));
+    --s-color-warning-bg: light-dark(var(--p-color-amber-100), var(--p-color-amber-900));
+    --s-color-warning-text: light-dark(var(--p-color-amber-700), var(--p-color-amber-100));
+
+    --s-color-danger: light-dark(var(--p-color-red-600), var(--p-color-red-300));
+    --s-color-danger-bg: light-dark(var(--p-color-red-100), var(--p-color-red-900));
+    --s-color-danger-text: light-dark(var(--p-color-red-700), var(--p-color-red-100));
+
+    --s-color-info: light-dark(var(--p-color-blue-700), var(--p-color-blue-300));
+    --s-color-info-bg: light-dark(var(--p-color-blue-100), var(--p-color-blue-900));
+    --s-color-info-text: light-dark(var(--p-color-blue-700), var(--p-color-blue-100));
+
+    /* Typography */
+    --s-font-family-sans: var(--p-font-sans);
+    --s-font-family-mono: var(--p-font-mono);
+
+    --s-font-size-2xs: var(--p-step-n2);
+    --s-font-size-xs: var(--p-step-n1);
+    --s-font-size-sm: var(--p-step-n1);
+    --s-font-size-base: var(--p-step-0);
+    --s-font-size-lg: var(--p-step-1);
+    --s-font-size-xl: var(--p-step-2);
+    --s-font-size-2xl: var(--p-step-3);
+    --s-font-size-3xl: var(--p-step-4);
+
+    --s-font-weight-regular: var(--p-text-weight-regular);
+    --s-font-weight-medium: var(--p-text-weight-medium);
+    --s-font-weight-semibold: var(--p-text-weight-semibold);
+    --s-font-weight-bold: var(--p-text-weight-bold);
+
+    --s-line-height-none: var(--p-text-leading-none);
+    --s-line-height-tight: var(--p-text-leading-tight);
+    --s-line-height-snug: var(--p-text-leading-snug);
+    --s-line-height-base: var(--p-text-leading-normal);
+    --s-line-height-relaxed: var(--p-text-leading-relaxed);
+
+    /* Spacing: gutter (lh) / gap (rlh) / layout (px clamp) */
+    --s-space-gutter-2xs: var(--p-rhythm-3xs);
+    --s-space-gutter-xs: var(--p-rhythm-2xs);
+    --s-space-gutter-sm: var(--p-rhythm-xs);
+    --s-space-gutter-md: var(--p-rhythm-s);
+    --s-space-gutter-lg: var(--p-rhythm-m);
+
+    --s-space-gap-2xs: 0.25rlh;
+    --s-space-gap-xs: 0.5rlh;
+    --s-space-gap-sm: 0.75rlh;
+    --s-space-gap-md: 1rlh;
+    --s-space-gap-lg: 1.5rlh;
+    --s-space-gap-xl: 2rlh;
+
+    --s-space-layout-3xs: var(--p-space-3xs);
+    --s-space-layout-2xs: var(--p-space-2xs);
+    --s-space-layout-xs: var(--p-space-xs);
+    --s-space-layout-sm: var(--p-space-s);
+    --s-space-layout-md: var(--p-space-m);
+    --s-space-layout-lg: var(--p-space-l);
+    --s-space-layout-xl: var(--p-space-xl);
+
+    /* Sizing, Borders, Radii, Motion & Elevation */
+    --s-size-target-min: var(--p-size-target-min);
+    --s-size-control-min: var(--p-size-control-min);
+    --s-icon-size-inline-sm: var(--p-icon-inline-s);
+    --s-icon-size-inline-md: var(--p-icon-inline-m);
+    --s-icon-size-sm: var(--p-icon-s);
+    --s-icon-size-md: var(--p-icon-m);
+    --s-icon-size-lg: var(--p-icon-l);
+
+    --s-border-width-thin: var(--p-border-1);
+    --s-border-width-thick: var(--p-border-2);
+    --s-divider-width-thin: var(--p-divider-1);
+    --s-divider-width-thick: var(--p-divider-2);
+
+    --s-radius-xs: var(--p-radius-xs);
+    --s-radius-sm: var(--p-radius-s);
+    --s-radius-md: var(--p-radius-m);
+    --s-radius-lg: var(--p-radius-l);
+    --s-radius-full: var(--p-radius-full);
+
+    --s-duration-instant: var(--p-duration-instant);
+    --s-duration-fast: var(--p-duration-fast);
+    --s-duration-base: var(--p-duration-moderate);
+    --s-duration-slow: var(--p-duration-slow);
+    --s-ease-out: var(--p-ease-out);
+    --s-ease-in-out: var(--p-ease-in-out);
+
+    --s-shadow-sm: var(--p-shadow-sm);
+    --s-shadow-md: var(--p-shadow-md);
+    --s-shadow-lg: var(--p-shadow-lg);
+
+    --s-focus-ring-width: var(--p-border-2);
+    --s-focus-ring-offset: 2px;
+    --s-focus-ring-color: var(--s-color-focus);
+
+    --s-z-base: var(--p-z-base);
+    --s-z-raised: var(--p-z-raised);
+    --s-z-sticky: var(--p-z-sticky);
+    --s-z-overlay: var(--p-z-overlay);
+    --s-z-popover: var(--p-z-popover);
+
+    --s-container-sm: 24rem;
+    --s-container-md: 32rem;
+    --s-container-lg: 48rem;
+    --s-container-xl: 64rem;
+    --s-container-2xl: 80rem;
+    --s-container-wide: 112rem;
+  }
+}

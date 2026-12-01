@@ -1,0 +1,16 @@
+@layer theme {
+  html[data-theme='light'] {
+    color-scheme: light;
+  }
+
+  html[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  /* stylelint-disable-next-line plugin/use-baseline -- OS preferred-text-scale env() は fallback 1 付きの progressive enhancement */
+  @supports (font-size: env(preferred-text-scale, 1)) {
+    html:has(meta[name='text-scale']) {
+      font-size: calc(var(--s-font-size-base) * env(preferred-text-scale, 1));
+    }
+  }
+}

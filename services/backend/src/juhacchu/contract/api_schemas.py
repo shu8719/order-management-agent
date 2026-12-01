@@ -1,0 +1,251 @@
+"""API の入出力（設計書9章）。`contract/openapi.json` の元になる。"""
+
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from juhacchu.auth.principal import Role
+from juhacchu.contract.firestore_docs import Source, Stage, Status
+
+ProductKind = Literal["stock", "make_to_order"]
+CsvEncoding = Literal["shift_jis", "utf-8-sig"]
+
+
+class ErrorOut(BaseModel):
+    code: str
+    message: str
+
+
+class DocumentUploadResponse(BaseModel):
+    document_id: UUID
+    order_id: UUID
+    receipt_no: int
+    duplicate: bool
+
+
+class UploadErrorResponse(BaseModel):
+    code: Literal[
+        "too_large",
+        "too_many_pages",
+        "unsupported_type",
+        "unreadable_pdf",
+        "empty",
+        "image_too_large",
+    ]
+
+
+class OrderSummaryOut(BaseModel):
+    """注文一覧の1行。`id` は注文ID（Firestore の `OrderSummaryDoc` では文書ID）。"""
+
+    id: UUID
+    receipt_no: int
+    customer_name: str | None
+    received_at: datetime
+    source: Source
+    line_count: int
+    amount: int | None
+    stage: Stage
+    status: Status
+    progress_text: str | None
+    review_reason: str | None
+    updated_at: datetime
+    batch_approvable: bool
+
+
+class OrderListResponse(BaseModel):
+    items: list[OrderSummaryOut]
+    total: int
+    page: int
+
+
+class MatchCandidate(BaseModel):
+    product_id: UUID
+    code: str
+    name: str
+    score: float
+
+
+class OrderLineOut(BaseModel):
+    line_no: int
+    raw_name: str
+    raw_code: str | None
+    quantity: int | None
+    unit: str | None
+    product_id: UUID | None
+    product_code: str | None
+    product_name: str | None
+    candidates: list[MatchCandidate]
+    confidence: dict[str, float]
+    allocated_quantity: int | None
+    reply_date: date | None
+
+
+class PageImage(BaseModel):
+    page_no: int
+    url: str
+
+
+class CustomerRef(BaseModel):
+    id: UUID
+    name: str
+
+
+class StageHistoryItem(BaseModel):
+    stage: Stage
+    attempt: int
+    status: Literal["processing", "succeeded", "failed"]
+    started_at: datetime
+    duration_ms: int | None
+
+
+class OrderDetail(BaseModel):
+    id: UUID
+    receipt_no: int
+    version: int
+    stage: Stage
+    status: Status
+    customer: CustomerRef | None
+    order_number: str | None
+    requested_date: date | None
+    review_reasons: list[str]
+    lines: list[OrderLineOut]
+    pages: list[PageImage]
+    reply_draft: str | None
+    stage_history: list[StageHistoryItem]
+
+
+class LineEdit(BaseModel):
+    line_no: int
+    product_id: UUID | None = None
+    quantity: int | None = None
+    unit: str | None = None
+    raw_name: str | None = None
+
+
+class HeaderEdit(BaseModel):
+    customer_id: UUID | None = None
+    requested_date: date | None = None
+    order_number: str | None = None
+
+
+class ApproveRequest(BaseModel):
+    version: int
+    line_edits: list[LineEdit]
+    header_edit: HeaderEdit | None = None
+
+
+class ApproveResponse(BaseModel):
+    outcome: Literal["confirmed", "resumed", "recomputing"]
+    order: OrderDetail
+
+
+class BatchApproveItem(BaseModel):
+    order_id: UUID
+    version: int
+
+
+class BatchApproveRequest(BaseModel):
+    items: list[BatchApproveItem]
+
+
+class BatchSkipped(BaseModel):
+    order_id: UUID
+    reason: str
+
+
+class BatchApproveResponse(BaseModel):
+    confirmed: list[UUID]
+    skipped: list[BatchSkipped]
+
+
+class RejectRequest(BaseModel):
+    version: int
+    reason: str
+
+
+class ExportOut(BaseModel):
+    id: UUID
+    created_at: datetime
+    encoding: CsvEncoding
+    order_count: int
+    reflected_in_import_id: UUID | None
+
+
+class ProductOut(BaseModel):
+    id: UUID
+    code: str
+    name: str
+    unit: str
+    unit_price: int | None
+    kind: ProductKind
+    lead_time_days: int | None
+
+
+class CustomerOut(BaseModel):
+    id: UUID
+    name: str
+    fax: str | None
+    email: str | None
+
+
+class InventoryItemOut(BaseModel):
+    product_id: UUID
+    on_hand: int
+    as_of: date
+
+
+class InventoryDiffRow(BaseModel):
+    product_id: UUID | None
+    product_code: str
+    current: int | None
+    new: int
+
+
+class UnreadableRow(BaseModel):
+    row_no: int
+    raw: str
+
+
+class InventoryImportDraft(BaseModel):
+    id: UUID
+    status: Literal["draft", "applied", "discarded"]
+    as_of: date | None
+    rows: list[InventoryDiffRow]
+    unreadable_rows: list[UnreadableRow]
+    unknown_codes: list[str]
+
+
+class ApplyImportRequest(BaseModel):
+    rows: list[InventoryDiffRow]
+    as_of: date
+    reflected_export_ids: list[UUID]
+
+
+class ReviewCriteria(BaseModel):
+    extraction_confidence_min: float = 0.85
+    quantity_ratio_max: float = 5.0
+    match_similarity_min: float = 0.5
+
+
+class TenantSettings(BaseModel):
+    review_criteria: ReviewCriteria = ReviewCriteria()
+    csv_columns: list[str]
+    csv_encoding: CsvEncoding = "shift_jis"
+    manage_inventory: bool = True
+    inventory_column_map: dict[str, str] = {}
+
+
+class InviteRequest(BaseModel):
+    email: str
+    role: Role
+    display_name: str
+
+
+class UserOut(BaseModel):
+    uid: str
+    email: str
+    role: Role
+    display_name: str
+    active: bool

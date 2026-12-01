@@ -1,0 +1,247 @@
+import logging
+from dataclasses import dataclass
+from typing import Annotated, NoReturn
+from uuid import UUID
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
+from fastapi.responses import JSONResponse, PlainTextResponse
+from sqlalchemy import Engine
+
+from juhacchu.auth.principal import Principal, require_role
+from juhacchu.auth.verifier import TokenVerifier
+from juhacchu.contract.api_schemas import (
+    ApplyImportRequest,
+    ApproveRequest,
+    ApproveResponse,
+    BatchApproveRequest,
+    BatchApproveResponse,
+    CustomerOut,
+    DocumentUploadResponse,
+    ExportOut,
+    InventoryImportDraft,
+    InventoryItemOut,
+    InviteRequest,
+    OrderDetail,
+    OrderListResponse,
+    ProductOut,
+    RejectRequest,
+    TenantSettings,
+    UploadErrorResponse,
+    UserOut,
+)
+from juhacchu.db.engine import tenant_session
+from juhacchu.documents.ingest import ingest_document
+from juhacchu.documents.validate import UploadRejected
+from juhacchu.pipeline.outbox import dispatch_outbox
+from juhacchu.ports import BlobStore, Clock, IdentityAdmin, SummaryStore, TaskQueue
+from juhacchu.settings import Settings
+from juhacchu.users import service as users_service
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ApiDeps:
+    engine: Engine | None
+    blobs: BlobStore
+    tasks: TaskQueue
+    summaries: SummaryStore
+    identity: IdentityAdmin
+    clock: Clock
+    verifier: TokenVerifier
+    settings: Settings
+
+
+# 設計書9章の「権限」の列。会社と役割はトークンと users の行から決める（auth.dependencies）。
+Viewer = Annotated[Principal, Depends(require_role("viewer"))]
+Approver = Annotated[Principal, Depends(require_role("approver"))]
+Admin = Annotated[Principal, Depends(require_role("admin"))]
+
+
+def _not_implemented() -> NoReturn:
+    raise HTTPException(status_code=501, detail="not implemented")
+
+
+def _dispatch_new_order(deps: ApiDeps, tenant_id: UUID, order_id: UUID) -> None:
+    """取り込んだ注文の最初のタスクと表示をすぐ送る。失敗しても見回りが送り直す。"""
+    assert deps.engine is not None
+    try:
+        dispatch_outbox(
+            deps.engine,
+            deps.tasks,
+            deps.summaries,
+            tenant_id=tenant_id,
+            order_id=order_id,
+            now=deps.clock.now(),
+        )
+    except Exception:
+        logger.exception("outbox dispatch failed (order %s); the sweeper will retry", order_id)
+
+
+def create_api(deps: ApiDeps) -> FastAPI:
+    app = FastAPI(title="juhacchu api", version="1")
+    app.state.deps = deps
+
+    @app.get("/health")
+    def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
+        return {"status": "ok"}
+
+    @app.post(
+        "/documents",
+        response_model=DocumentUploadResponse,
+        status_code=201,
+        responses={200: {"model": DocumentUploadResponse}, 400: {"model": UploadErrorResponse}},
+    )
+    def upload_document(  # pyright: ignore[reportUnusedFunction]
+        principal: Approver, file: UploadFile, response: Response
+    ) -> DocumentUploadResponse | JSONResponse:
+        if deps.engine is None:
+            raise RuntimeError("ApiDeps.engine is not configured")
+        # 20MB を超えて読まない（超過は too_large で検証が落とす）
+        data = file.file.read(20 * 1024 * 1024 + 1)
+        try:
+            result = ingest_document(
+                deps.engine,
+                deps.blobs,
+                tenant_id=principal.tenant_id,
+                data=data,
+                filename=file.filename or "",
+                source="upload",
+                now=deps.clock.now(),
+            )
+        except UploadRejected as e:
+            return JSONResponse(status_code=400, content={"code": e.code})
+        if result.duplicate:
+            response.status_code = 200
+        else:
+            _dispatch_new_order(deps, principal.tenant_id, result.order_id)
+        return result
+
+    @app.get("/orders", response_model=OrderListResponse)
+    def list_orders(  # pyright: ignore[reportUnusedFunction]
+        principal: Viewer,
+        status: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        q: str | None = None,
+        page: int = Query(1, ge=1),
+    ) -> OrderListResponse:
+        _not_implemented()
+
+    # 固定パスは `{order_id}` より先に登録する
+    @app.post("/orders/approve-batch", response_model=BatchApproveResponse)
+    def approve_batch(principal: Approver, body: BatchApproveRequest) -> BatchApproveResponse:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.get("/orders/{order_id}", response_model=OrderDetail)
+    def get_order(principal: Viewer, order_id: UUID) -> OrderDetail:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.post("/orders/{order_id}/approve", response_model=ApproveResponse)
+    def approve_order(principal: Approver, order_id: UUID, body: ApproveRequest) -> ApproveResponse:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.post("/orders/{order_id}/reject", response_model=OrderDetail)
+    def reject_order(principal: Approver, order_id: UUID, body: RejectRequest) -> OrderDetail:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.post("/orders/{order_id}/retry", response_model=OrderDetail)
+    def retry_order(principal: Approver, order_id: UUID) -> OrderDetail:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.post("/exports", response_model=ExportOut)
+    def create_export(principal: Approver) -> ExportOut:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.get("/exports", response_model=list[ExportOut])
+    def list_exports(principal: Approver) -> list[ExportOut]:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.get("/exports/{export_id}.csv", response_class=PlainTextResponse)
+    def download_export(principal: Approver, export_id: UUID) -> PlainTextResponse:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.get("/products", response_model=list[ProductOut])
+    def list_products(principal: Viewer) -> list[ProductOut]:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.put("/products", response_model=list[ProductOut])
+    def put_products(principal: Admin, body: list[ProductOut]) -> list[ProductOut]:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.get("/inventory", response_model=list[InventoryItemOut])
+    def list_inventory(principal: Viewer) -> list[InventoryItemOut]:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.put("/inventory", response_model=list[InventoryItemOut])
+    def put_inventory(principal: Admin, body: list[InventoryItemOut]) -> list[InventoryItemOut]:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.get("/customers", response_model=list[CustomerOut])
+    def list_customers(principal: Viewer) -> list[CustomerOut]:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.put("/customers", response_model=list[CustomerOut])
+    def put_customers(principal: Admin, body: list[CustomerOut]) -> list[CustomerOut]:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.post("/inventory/imports", response_model=InventoryImportDraft)
+    def create_inventory_import(principal: Admin, file: UploadFile) -> InventoryImportDraft:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.get("/inventory/imports/{import_id}", response_model=InventoryImportDraft)
+    def get_inventory_import(principal: Admin, import_id: UUID) -> InventoryImportDraft:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.post("/inventory/imports/{import_id}/apply", response_model=InventoryImportDraft)
+    def apply_inventory_import(
+        principal: Admin, import_id: UUID, body: ApplyImportRequest
+    ) -> InventoryImportDraft:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.get("/settings", response_model=TenantSettings)
+    def get_settings(principal: Admin) -> TenantSettings:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.put("/settings", response_model=TenantSettings)
+    def put_settings(principal: Admin, body: TenantSettings) -> TenantSettings:  # pyright: ignore[reportUnusedFunction]
+        _not_implemented()
+
+    @app.post("/users/invite", response_model=UserOut, status_code=201)
+    def invite_user(principal: Admin, body: InviteRequest) -> UserOut:  # pyright: ignore[reportUnusedFunction]
+        if deps.engine is None:
+            raise RuntimeError("ApiDeps.engine is not configured")
+        try:
+            with tenant_session(deps.engine, principal.tenant_id) as session:
+                return users_service.invite_user(
+                    session,
+                    deps.identity,
+                    deps.summaries,
+                    tenant_id=principal.tenant_id,
+                    email=body.email,
+                    role=body.role,
+                    display_name=body.display_name,
+                )
+        except users_service.UserConflict:
+            raise HTTPException(status_code=409, detail="conflict") from None
+        except users_service.LastAdminError:
+            raise HTTPException(status_code=409, detail="last_admin") from None
+        except users_service.ExternalServiceError:
+            raise HTTPException(status_code=502, detail="upstream failure") from None
+
+    @app.post("/users/{uid}/deactivate", response_model=UserOut)
+    def deactivate_user(principal: Admin, uid: str) -> UserOut:  # pyright: ignore[reportUnusedFunction]
+        if deps.engine is None:
+            raise RuntimeError("ApiDeps.engine is not configured")
+        try:
+            return users_service.deactivate_user(
+                deps.engine, deps.identity, deps.summaries, tenant_id=principal.tenant_id, uid=uid
+            )
+        except users_service.UserNotFound:
+            raise HTTPException(status_code=404, detail="not found") from None
+        except users_service.LastAdminError:
+            raise HTTPException(status_code=409, detail="last_admin") from None
+        except users_service.ExternalServiceError:
+            raise HTTPException(status_code=502, detail="upstream failure") from None
+
+    return app

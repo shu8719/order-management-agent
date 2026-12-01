@@ -1,0 +1,58 @@
+[project]
+name = "juhacchu"
+version = "0.1.0"
+description = "受発注AI backend (api and worker)"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi",
+  "uvicorn",
+  "pydantic>=2",
+  "pydantic-settings",
+  "sqlalchemy>=2",
+  "psycopg[binary]>=3",
+  "alembic",
+  "firebase-admin",
+  "google-cloud-tasks",
+  "google-cloud-storage",
+  "google-cloud-firestore",
+  "pypdfium2",
+  "pillow",
+  "python-multipart",
+  "httpx>=0.28.1",
+]
+
+[dependency-groups]
+dev = [
+  "pytest",
+  "testcontainers[postgres]",
+  "ruff",
+  "pyright",
+  "httpx",
+  "pypdf>=7.2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/juhacchu"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pyright]
+include = ["src", "tests", "scripts", "migrations"]
+typeCheckingMode = "strict"
+pythonVersion = "3.13"
+extraPaths = ["src", "scripts", "tests"]
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

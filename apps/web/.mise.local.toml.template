@@ -1,0 +1,11 @@
+# ローカル環境変数テンプレート (.mise.local.toml は git 管理外)
+#
+# 使い方:
+#   1. cp .mise.local.toml.template .mise.local.toml
+#   2. 下の値に API キーを書く
+#   3. mise trust .mise.local.toml
+
+[env]
+# Google Developer Knowledge MCP (.mcp.json) 用 API キー
+# 発行手順: https://developers.google.com/knowledge/mcp (developerknowledge.googleapis.com を有効化)
+DEVELOPERKNOWLEDGE_API_KEY = ""
