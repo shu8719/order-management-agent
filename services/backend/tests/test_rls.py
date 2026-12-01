@@ -202,3 +202,88 @@ def test_models_match_migration(migrator_engine: Engine) -> None:
         db_columns = {c["name"] for c in insp.get_columns(table.name)}
         assert db_columns == {c.name for c in table.columns}, table.name
     assert {t.name for t in Base.metadata.sorted_tables} == set(TABLES)
+
+
+TENANT_COLUMN = {t: ("id" if t == "tenants" else "tenant_id") for t in TABLES}
+
+
+@pytest.fixture
+def two_populated_tenants(
+    operator_engine: Engine,
+    make_tenant: MakeTenant,
+    make_order: MakeOrder,
+    make_user: Callable[..., str],
+) -> tuple[UUID, UUID]:
+    """会社 A・B の両方に、6つのテーブルすべての行を作る（運営者のユーザーで）。"""
+    ids: list[UUID] = []
+    for name in ("A", "B"):
+        tenant = make_tenant(name)
+        make_user(tenant, "viewer")
+        order = make_order(tenant)  # documents と orders
+        with operator_engine.begin() as c:
+            c.execute(
+                text(
+                    "INSERT INTO stage_runs (tenant_id, order_id, stage, attempt)"
+                    " VALUES (:t, :o, 'intake', 1)"
+                ),
+                {"t": tenant, "o": order},
+            )
+            c.execute(
+                text("INSERT INTO outbox (tenant_id, kind, order_id) VALUES (:t, 'summary', :o)"),
+                {"t": tenant, "o": order},
+            )
+        ids.append(tenant)
+    return ids[0], ids[1]
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_app_in_tenant_sees_only_own_rows_in_every_table(
+    app_engine: Engine, two_populated_tenants: tuple[UUID, UUID], table: str
+) -> None:
+    a, _ = two_populated_tenants
+    with tenant_session(app_engine, a) as s:
+        owners = set(s.execute(text(f"select {TENANT_COLUMN[table]} from {table}")).scalars())
+    assert owners == {a}
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_app_without_tenant_sees_no_rows_in_every_table(
+    app_engine: Engine, two_populated_tenants: tuple[UUID, UUID], table: str
+) -> None:
+    with app_engine.begin() as c:
+        assert c.execute(text(f"select count(*) from {table}")).scalar() == 0
+
+
+def test_policy_set_is_exactly_tenant_isolation_plus_gated_list_tenant_ids(
+    migrator_engine: Engine,
+) -> None:
+    # ポリシーは OR で効くので、足したり役割を広げたりすると分離が崩れる。全体を固定する。
+    with migrator_engine.begin() as c:
+        rows = c.execute(
+            text(
+                "select tablename, policyname, permissive, roles::text[], cmd, qual, with_check"
+                " from pg_policies where schemaname = 'public'"
+            )
+        ).all()
+    policies = {(r[0], r[1]): r[2:] for r in rows}
+    expected_keys = {(t, "tenant_isolation") for t in TABLES} | {("tenants", "list_tenant_ids")}
+    assert set(policies) == expected_keys
+    for table in TABLES:
+        permissive, roles, cmd, qual, with_check = policies[(table, "tenant_isolation")]
+        current = "(NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid"
+        cond = f"({TENANT_COLUMN[table]} = {current})"
+        assert (permissive, roles, cmd, qual, with_check) == (
+            "PERMISSIVE",
+            ["public"],
+            "ALL",
+            cond,
+            cond,
+        ), table
+    permissive, roles, cmd, qual, with_check = policies[("tenants", "list_tenant_ids")]
+    assert (permissive, roles, cmd, qual, with_check) == (
+        "PERMISSIVE",
+        ["juhacchu_migrator"],
+        "SELECT",
+        "(SESSION_USER <> CURRENT_USER)",
+        None,
+    )
