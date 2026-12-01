@@ -222,24 +222,68 @@ def test_deactivate_order_db_then_member_then_identity(
     assert victim in ctx.identity.disabled
 
 
-def test_create_tenant_makes_company_and_first_admin(
-    operator_engine: Engine,
-) -> None:
+def test_create_tenant_makes_company_first_admin_and_member(operator_engine: Engine) -> None:
     identity = FakeIdentityAdmin()
-    tenant_id, uid = create_tenant(
-        operator_engine, identity, name="株式会社テスト", admin_email="boss@example.com"
+    summaries = RecordingSummaryStore()
+    created = create_tenant(
+        operator_engine,
+        identity,
+        summaries,
+        name="株式会社テスト",
+        admin_email="boss@example.com",
+        admin_display_name="社長",
     )
+    tenant_id, uid = created.tenant_id, created.admin_uid
     assert identity.claims[uid] == (tenant_id, "admin")
     assert identity.setup_mails == ["boss@example.com"]
+    member = summaries.members[(tenant_id, uid)]
+    assert member.active is True and member.role == "admin"
     with operator_engine.connect() as c:
         assert (
             c.execute(text("SELECT name FROM tenants WHERE id = :t"), {"t": tenant_id}).scalar_one()
             == "株式会社テスト"
         )
         row = c.execute(
-            text("SELECT tenant_id, role, active, email FROM users WHERE id = :u"), {"u": uid}
+            text("SELECT tenant_id, role, active, email, display_name FROM users WHERE id = :u"),
+            {"u": uid},
         ).one()
-    assert (row[0], row[1], row[2], row[3]) == (tenant_id, "admin", True, "boss@example.com")
+    assert tuple(row) == (tenant_id, "admin", True, "boss@example.com", "社長")
+
+
+def test_cannot_deactivate_last_active_admin(
+    api_client: httpx.Client, admin: tuple[str, dict[str, str]], ctx: Ctx, operator_engine: Engine
+) -> None:
+    uid, headers = admin
+    r = api_client.post(f"/users/{uid}/deactivate", headers=headers)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "last_admin"
+    assert uid not in ctx.identity.disabled
+    with operator_engine.connect() as c:
+        assert c.execute(text("SELECT active FROM users WHERE id = :i"), {"i": uid}).scalar_one()
+
+
+def test_admin_can_deactivate_self_when_another_admin_remains(
+    api_client: httpx.Client,
+    admin: tuple[str, dict[str, str]],
+    ctx: Ctx,
+    tenant_a: UUID,
+    make_user: MakeUser,
+) -> None:
+    make_user(tenant_a, "admin")
+    uid, headers = admin
+    r = api_client.post(f"/users/{uid}/deactivate", headers=headers)
+    assert r.status_code == 200
+    assert uid in ctx.identity.disabled
+
+
+def test_inactive_other_admin_does_not_count_as_remaining(
+    api_client: httpx.Client,
+    admin: tuple[str, dict[str, str]],
+    tenant_a: UUID,
+    make_user: MakeUser,
+) -> None:
+    make_user(tenant_a, "admin", active=False)
+    assert api_client.post(f"/users/{admin[0]}/deactivate", headers=admin[1]).status_code == 409
 
 
 def test_invite_request_role_is_validated(

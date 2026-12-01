@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,3 +14,5 @@ class Settings(BaseSettings):
     task_queue: str = ""
     worker_url: str = ""
     max_task_attempts: int = 5
+    # Firebase の Web API キー（パスワード設定メールの送信に使う）。環境変数 FIREBASE_WEB_API_KEY
+    firebase_web_api_key: str = Field(default="", validation_alias="FIREBASE_WEB_API_KEY")

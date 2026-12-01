@@ -26,6 +26,10 @@ class UserConflict(Exception):
     """招待できない（停止中の利用者、または別の会社が使っているアカウント）。"""
 
 
+class LastAdminError(Exception):
+    """会社に残る有効な admin が、停止する本人だけになる。"""
+
+
 class ExternalServiceError(Exception):
     """Firebase・Firestore への反映に失敗した。各操作は冪等なので再実行できる。"""
 
@@ -110,6 +114,15 @@ def deactivate_user(
         user = session.get(User, uid)
         if user is None:
             raise UserNotFound(uid)
+        if user.role == "admin" and user.active:
+            # 同時に別の admin を止める操作と競合しないよう、admin の行をロックして数える
+            others = session.scalars(
+                select(User.id)
+                .where(User.role == "admin", User.active.is_(True), User.id != uid)
+                .with_for_update()
+            ).all()
+            if not others:
+                raise LastAdminError(uid)
         user.active = False
         out = _out(user)
     try:
