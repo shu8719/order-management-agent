@@ -1,0 +1,181 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+  .tw { max-width: 1120px; margin: 0 auto; }
+  .tw h2 { margin-bottom: .25rem; }
+  .note { font-size: .88rem; color: var(--text-secondary); margin: .25rem 0 1.25rem; line-height: 1.6; }
+  .opt.option { display: block; padding: 1rem 1rem 1.1rem; cursor: pointer; margin-bottom: 1.5rem; }
+  .opt-head { display: flex; align-items: baseline; gap: .75rem; margin-bottom: .75rem; flex-wrap: wrap; }
+  .opt-head h3 { font-size: 1.08rem; margin: 0; }
+  .opt-head p { margin: 0; font-size: .86rem; color: var(--text-secondary); }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.5rem; margin-top: .9rem; font-size: .84rem; color: var(--text-secondary); }
+  .meta b { color: var(--text-primary); }
+
+  .stage { position: relative; border-radius: 16px; overflow: hidden; padding: 22px 22px 18px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 22px;
+           background: var(--bg); color: var(--ink); font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif; }
+  .desk { display: grid; justify-items: center; text-align: center; gap: 2px; }
+  .bubble { position: relative; width: 100%; max-width: 250px; text-align: start; min-height: 66px; background: var(--card); border: 2px solid var(--line); border-radius: 14px; padding: 8px 12px 9px; box-shadow: var(--shadow); }
+  .bubble::after { content: ""; position: absolute; inset-block-end: -10px; inset-inline-start: 50%; translate: -50% 0; width: 14px; height: 14px; background: var(--card); border-right: 2px solid var(--line); border-bottom: 2px solid var(--line); rotate: 45deg; margin-block-end: 3px; }
+  .bubble p { margin: 5px 0 0; line-height: 1.4; font-size: 14px; color: var(--ink); }
+  .wait-desk .bubble { border-color: var(--wait-line); box-shadow: var(--shadow), 0 0 0 5px var(--wait-glow); }
+  .wait-desk .bubble::after { border-color: var(--wait-line); }
+  .scene { width: 210px; height: 116px; display: block; }
+  .name { font-size: 17px; font-weight: 800; }
+  .role { font-size: 12.5px; color: var(--sub); font-weight: 500; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 800; font-size: 12.5px; padding: 2px 10px; border-radius: 999px; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .work { background: var(--work-bg); color: var(--work); }
+  .wait { background: var(--wait-bg); color: var(--wait-text); }
+  .done { background: var(--done-bg); color: var(--done); }
+  .idle { background: var(--idle-bg); color: var(--idle); }
+
+  .doc { position: absolute; z-index: 5; width: 34px; height: 42px; pointer-events: none;
+         animation: fly 8s infinite cubic-bezier(.5,0,.3,1), hop 8s infinite ease-in-out; }
+  @keyframes fly {
+    0% { left: -6%; top: 26%; opacity: 0; } 6% { left: calc(16.6% - 17px); opacity: 1; }
+    26% { left: calc(16.6% - 17px); } 36% { left: calc(50% - 17px); } 56% { left: calc(50% - 17px); }
+    66% { left: calc(83.3% - 17px); opacity: 1; } 96% { left: calc(83.3% - 17px); opacity: 1; top: 26%; } 100% { left: calc(83.3% - 17px); top: 26%; opacity: 0; } }
+  @keyframes hop { 0%,26% { translate: 0 0; rotate: 0deg } 31% { translate: 0 -40px; rotate: -10deg } 36%,56% { translate: 0 0; rotate: 0deg } 61% { translate: 0 -40px; rotate: 10deg } 66%,100% { translate: 0 0; rotate: 0deg } }
+  .typing { animation: type .45s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: bottom; }
+  @keyframes type { to { transform: translateY(2px) rotate(1deg); } }
+  .wait-mark { animation: show-bounce 8s infinite; }
+  @keyframes show-bounce { 0%, 64% { opacity: 0; translate: 0 0 } 67% { opacity: 1; translate: 0 -8px } 70% { translate: 0 0 } 73% { translate: 0 -5px } 76%, 97% { opacity: 1; translate: 0 0 } 100% { opacity: 0 } }
+
+  /* ---- A1 corporate navy ---- */
+  .V1 { --bg: linear-gradient(#f4f6fa, #e7ecf3); --ink: #1e2a3d; --line: #1e2a3d; --sub: #5a6780; --card: #fff; --shadow: 0 4px 12px -6px #1e2a3d55;
+        --shirt: #ffffff; --jacket: #2b3a55; --hair: #2a2f3a; --skin: #f6d9c0; --desk-top: #d9dee7; --desk-edge: #b9c1cf; --mon: #2b3a55; --scr: #cfe0ff; --plant: #6fae8a;
+        --work: #1d5fd1; --work-bg: #e1ebfd; --wait: #f2a33a; --wait-text: #9a5300; --wait-bg: #fff0d9; --wait-line: #e08a1a; --wait-glow: #f2a33a33; --wait-ink: #1e2a3d;
+        --done: #17803f; --done-bg: #dcf3e4; --idle: #566175; --idle-bg: #e8ebf0; }
+  /* ---- A2 wood office ---- */
+  .V2 { --bg: linear-gradient(#f7f3ec, #ece4d6); --ink: #33302b; --line: #33302b; --sub: #7a6d5a; --card: #fffdf9; --shadow: 2px 3px 0 #33302b33;
+        --shirt: #ffffff; --jacket: #5b6474; --hair: #3a2e2a; --skin: #f6d9c0; --desk-top: #d8b58a; --desk-edge: #b48d62; --mon: #3d4250; --scr: #dfe8f3; --plant: #7aa06a;
+        --work: #2a5db0; --work-bg: #e3ebf7; --wait: #e8912b; --wait-text: #8a4a00; --wait-bg: #fde9cf; --wait-line: #d57a12; --wait-glow: #e8912b40; --wait-ink: #33302b;
+        --done: #2b7a43; --done-bg: #e0f0e3; --idle: #6b6458; --idle-bg: #ebe6dc; }
+  /* ---- A3 mono + status ---- */
+  .V3 { --bg: #ffffff; --ink: #262a33; --line: #c9ced8; --sub: #727a8a; --card: #fff; --shadow: none;
+        --shirt: #ffffff; --jacket: #e9ecf1; --hair: #4a4f5a; --skin: #f3e1d3; --desk-top: #eef0f4; --desk-edge: #d8dce3; --mon: #4a4f5a; --scr: #f3f5f8; --plant: #b9c0cb;
+        --work: #1d5fd1; --work-bg: #e1ebfd; --wait: #f59e0b; --wait-text: #92400e; --wait-bg: #fef0d4; --wait-line: #f59e0b; --wait-glow: #f59e0b30; --wait-ink: #fff;
+        --done: #15803d; --done-bg: #dcf3e4; --idle: #6b7280; --idle-bg: #f0f1f4; }
+  .V3 .stage, .V3 { border: 1px solid #e3e6ec; }
+  .V3 .scene { --ink: #6b7280; }
+  .V3 .desk:has(.work) .scene { --scr: #cfe0ff; }
+  .V3 .wait-desk .scene { --scr: #ffe2b0; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="worker" viewBox="0 0 70 74">
+      <path d="M12 74 Q12 48 35 48 Q58 48 58 74 Z" fill="var(--jacket)" stroke="var(--ink)" stroke-width="2"/>
+      <path d="M26 49 L35 66 L44 49 Q35 47 26 49 Z" fill="var(--shirt)" stroke="var(--ink)" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M33 51 L35 64 L37 51 Z" fill="var(--tie)" stroke="var(--ink)" stroke-width="1.2" stroke-linejoin="round"/>
+      <rect x="44" y="58" width="8" height="10" rx="1.5" fill="#fff" stroke="var(--ink)" stroke-width="1.4"/><rect x="44" y="58" width="8" height="3" fill="var(--tie)"/>
+      <circle cx="35" cy="28" r="20" fill="var(--skin)" stroke="var(--ink)" stroke-width="2"/>
+      <path d="M15 27 Q14 7 35 7 Q56 7 55 27 Q50 16 38 17 Q33 22 22 21 Q17 23 15 27 Z" fill="var(--hair)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+      <ellipse cx="28" cy="31" rx="2.1" ry="2.8" fill="var(--ink)"/><ellipse cx="42" cy="31" rx="2.1" ry="2.8" fill="var(--ink)"/>
+      <circle cx="23" cy="37" r="2.8" fill="#f2a0a0" opacity=".45"/><circle cx="47" cy="37" r="2.8" fill="#f2a0a0" opacity=".45"/>
+      <path d="M31 38 Q35 41 39 38" stroke="var(--ink)" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="boss" viewBox="0 0 70 74">
+      <path d="M12 74 Q12 48 35 48 Q58 48 58 74 Z" fill="var(--jacket)" stroke="var(--ink)" stroke-width="2"/>
+      <path d="M26 49 L35 66 L44 49 Q35 47 26 49 Z" fill="var(--shirt)" stroke="var(--ink)" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M33 51 L35 64 L37 51 Z" fill="var(--tie)" stroke="var(--ink)" stroke-width="1.2" stroke-linejoin="round"/>
+      <circle cx="35" cy="28" r="20" fill="var(--skin)" stroke="var(--ink)" stroke-width="2"/>
+      <path d="M15 25 Q16 7 35 7 Q54 7 55 25 Q52 13 35 14 Q19 13 15 25 Z" fill="var(--hair)"/>
+      <rect x="22" y="26" width="10" height="8" rx="3" fill="#fff" stroke="var(--ink)" stroke-width="1.8"/><rect x="38" y="26" width="10" height="8" rx="3" fill="#fff" stroke="var(--ink)" stroke-width="1.8"/>
+      <path d="M32 30 H38" stroke="var(--ink)" stroke-width="1.8"/>
+      <path d="M30 40 Q35 43 40 40" stroke="var(--ink)" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <g id="desk">
+      <rect x="40" y="50" width="52" height="34" rx="6" fill="var(--mon)" stroke="var(--ink)" stroke-width="2"/>
+      <rect x="45" y="55" width="42" height="24" rx="3" fill="var(--scr)"/>
+      <path d="M50 62 H74 M50 68 H80 M50 74 H66" stroke="var(--tie)" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>
+      <rect x="8" y="78" width="194" height="26" rx="10" fill="var(--desk-top)" stroke="var(--ink)" stroke-width="2"/>
+      <rect x="10" y="96" width="190" height="6" rx="3" fill="var(--desk-edge)"/>
+      <rect x="140" y="64" width="34" height="16" rx="3" fill="#fff" stroke="var(--ink)" stroke-width="1.6"/>
+      <path d="M145 69 H168 M145 74 H160" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M186 78 Q180 66 186 60 Q192 66 186 78 Z" fill="var(--plant)" stroke="var(--ink)" stroke-width="1.6"/>
+    </g>
+    <symbol id="doc" viewBox="0 0 34 42"><path d="M2 2 H24 L32 10 V40 H2 Z" fill="#fff" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/><path d="M24 2 V10 H32" fill="#e6e9ef" stroke="var(--ink)" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 18 H26 M8 24 H26 M8 30 H20" stroke="#9aa6b8" stroke-width="2.4" stroke-linecap="round"/><text x="16" y="14" font-size="7" font-weight="800" text-anchor="middle" fill="var(--ink)">FAX</text></symbol>
+  </defs>
+</svg>
+
+<div class="tw">
+  <h2>Aの絵柄のまま、業務らしい色にすると？</h2>
+  <p class="note">変えたところ：<b>派手なパステルをやめ、服を「スーツ＋ワイシャツ」に</b>しました。係ごとの色は<b>ネクタイと社員証だけ</b>に残し、太い線と硬い影は少し細く・柔らかくしています。<br>
+  状態の色（<b>作業中＝青、確認待ち＝橙、完了＝緑、待機＝灰</b>）は3案で共通です。違うのは背景と全体の色合いです。クリックで選べます。</p>
+  <div class="opt option" data-choice="a1" onclick="toggleSelect(this)">
+    <div class="opt-head"><div class="letter">A1</div><h3>コーポレート・ネイビー</h3><p>白とグレーの事務所に、紺を基調。係の色はネクタイと社員証だけに入れる</p></div>
+    <div class="stage V1" style="--t0:#2f6fd6;--t1:#0f8f86;--t2:#6d5bd0;--t3:#d9822b;--t4:#c2508a;--t5:#b4232c">
+      <svg class="doc"><use href="#doc"/></svg>
+      <div class="desk" style="--tie:var(--t0)"><div class="bubble"><span class="pill work">作業中</span><p>FAXを1件受け取りました</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use class="typing" href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">受付係</div><div class="role">書類の種類を見分ける</div></div>
+      <div class="desk" style="--tie:var(--t1)"><div class="bubble"><span class="pill work">作業中</span><p>#1043 を読取中（2/3枚）</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use class="typing" href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">読取係</div><div class="role">注文の中身を読む</div></div>
+      <div class="desk wait-desk" style="--tie:var(--t2)"><div class="bubble"><span class="pill wait">確認待ち</span><p>#1042「六角ボルト M8」の候補が2件</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/><g class="wait-mark"><circle cx="162" cy="20" r="15" fill="var(--wait)" stroke="var(--ink)" stroke-width="2"/><text x="162" y="27" text-anchor="middle" font-size="20" font-weight="800" fill="var(--wait-ink)">!</text></g></svg>
+        <div class="name">照合係</div><div class="role">品番を探して当てる</div></div>
+      <div class="desk" style="--tie:var(--t3)"><div class="bubble"><span class="pill done">完了</span><p>#1041 の在庫を確保しました</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">在庫係</div><div class="role">在庫を確かめて確保</div></div>
+      <div class="desk" style="--tie:var(--t4)"><div class="bubble"><span class="pill idle">待機</span><p>次の注文を待っています</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">回答係</div><div class="role">納期の回答を書く</div></div>
+      <div class="desk wait-desk" style="--tie:var(--t5)"><div class="bubble"><span class="pill wait">確認待ち 3件</span><p>いちばん古いもの：12分前</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#boss" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">課長（あなた）</div><div class="role">最後に確認して承認</div></div>
+    </div>
+    <div class="meta"><div><b>良い点：</b>銀行や役所の業務システムに近い落ち着き。状態の色（青・橙・緑・灰）がいちばん目立つ</div><div><b>気になる点：</b>3案の中では楽しさが控えめ。キャラの表情と動きで楽しさを出す</div></div>
+  </div>
+  <div class="opt option" data-choice="a2" onclick="toggleSelect(this)">
+    <div class="opt-head"><div class="letter">A2</div><h3>木目のオフィス（落ち着いた暖色）</h3><p>明るい木の机と生成りの壁。日本の事務所らしい制服（ベスト）で、色は彩度を落とす</p></div>
+    <div class="stage V2" style="--t0:#4a74b8;--t1:#3c8f86;--t2:#7d6bb8;--t3:#c98a3e;--t4:#b86a8c;--t5:#8c3a3a">
+      <svg class="doc"><use href="#doc"/></svg>
+      <div class="desk" style="--tie:var(--t0)"><div class="bubble"><span class="pill work">作業中</span><p>FAXを1件受け取りました</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use class="typing" href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">受付係</div><div class="role">書類の種類を見分ける</div></div>
+      <div class="desk" style="--tie:var(--t1)"><div class="bubble"><span class="pill work">作業中</span><p>#1043 を読取中（2/3枚）</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use class="typing" href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">読取係</div><div class="role">注文の中身を読む</div></div>
+      <div class="desk wait-desk" style="--tie:var(--t2)"><div class="bubble"><span class="pill wait">確認待ち</span><p>#1042「六角ボルト M8」の候補が2件</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/><g class="wait-mark"><circle cx="162" cy="20" r="15" fill="var(--wait)" stroke="var(--ink)" stroke-width="2"/><text x="162" y="27" text-anchor="middle" font-size="20" font-weight="800" fill="var(--wait-ink)">!</text></g></svg>
+        <div class="name">照合係</div><div class="role">品番を探して当てる</div></div>
+      <div class="desk" style="--tie:var(--t3)"><div class="bubble"><span class="pill done">完了</span><p>#1041 の在庫を確保しました</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">在庫係</div><div class="role">在庫を確かめて確保</div></div>
+      <div class="desk" style="--tie:var(--t4)"><div class="bubble"><span class="pill idle">待機</span><p>次の注文を待っています</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">回答係</div><div class="role">納期の回答を書く</div></div>
+      <div class="desk wait-desk" style="--tie:var(--t5)"><div class="bubble"><span class="pill wait">確認待ち 3件</span><p>いちばん古いもの：12分前</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#boss" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">課長（あなた）</div><div class="role">最後に確認して承認</div></div>
+    </div>
+    <div class="meta"><div><b>良い点：</b>Aの暖かさを残しつつ、中小企業の事務所の雰囲気。経営者にも身近に感じてもらいやすい</div><div><b>気になる点：</b>暖色の背景の上だと、橙の「確認待ち」が少し目立ちにくい（枠と「!」で補う）</div></div>
+  </div>
+  <div class="opt option" data-choice="a3" onclick="toggleSelect(this)">
+    <div class="opt-head"><div class="letter">A3</div><h3>白ベース＋状態の色だけ</h3><p>背景も人もほぼ白黒。色を付けるのは状態（作業中・確認待ちなど）だけ</p></div>
+    <div class="stage V3" style="--t0:#5b6475;--t1:#5b6475;--t2:#5b6475;--t3:#5b6475;--t4:#5b6475;--t5:#5b6475">
+      <svg class="doc"><use href="#doc"/></svg>
+      <div class="desk" style="--tie:var(--t0)"><div class="bubble"><span class="pill work">作業中</span><p>FAXを1件受け取りました</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use class="typing" href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">受付係</div><div class="role">書類の種類を見分ける</div></div>
+      <div class="desk" style="--tie:var(--t1)"><div class="bubble"><span class="pill work">作業中</span><p>#1043 を読取中（2/3枚）</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use class="typing" href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">読取係</div><div class="role">注文の中身を読む</div></div>
+      <div class="desk wait-desk" style="--tie:var(--t2)"><div class="bubble"><span class="pill wait">確認待ち</span><p>#1042「六角ボルト M8」の候補が2件</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/><g class="wait-mark"><circle cx="162" cy="20" r="15" fill="var(--wait)" stroke="var(--ink)" stroke-width="2"/><text x="162" y="27" text-anchor="middle" font-size="20" font-weight="800" fill="var(--wait-ink)">!</text></g></svg>
+        <div class="name">照合係</div><div class="role">品番を探して当てる</div></div>
+      <div class="desk" style="--tie:var(--t3)"><div class="bubble"><span class="pill done">完了</span><p>#1041 の在庫を確保しました</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">在庫係</div><div class="role">在庫を確かめて確保</div></div>
+      <div class="desk" style="--tie:var(--t4)"><div class="bubble"><span class="pill idle">待機</span><p>次の注文を待っています</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#worker" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">回答係</div><div class="role">納期の回答を書く</div></div>
+      <div class="desk wait-desk" style="--tie:var(--t5)"><div class="bubble"><span class="pill wait">確認待ち 3件</span><p>いちばん古いもの：12分前</p></div>
+        <svg class="scene" viewBox="0 0 210 116"><use href="#boss" x="68" y="0" width="74" height="78"/><use href="#desk"/></svg>
+        <div class="name">課長（あなた）</div><div class="role">最後に確認して承認</div></div>
+    </div>
+    <div class="meta"><div><b>良い点：</b>どこで止まっているかが一瞬で分かる。プロジェクターで色が変わっても伝わりやすい</div><div><b>気になる点：</b>係の見分けが名前頼みになる。全体がやや寂しく、「おっ」は動きにかかる</div></div>
+  </div>
+</div>
