@@ -1,0 +1,123 @@
+"""ポートの fake。テストと架空データ版で使う。本物の外部サービスは呼ばない。"""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+from juhacchu.auth.principal import Role
+from juhacchu.auth.verifier import Claims, InvalidToken
+from juhacchu.contract.firestore_docs import ActivityDoc, MemberDoc, OrderSummaryDoc, StatsDoc
+
+
+class InMemoryBlobStore:
+    def __init__(self) -> None:
+        self.objects: dict[str, tuple[bytes, str]] = {}
+
+    def put(self, path: str, data: bytes, content_type: str) -> None:
+        self.objects[path] = (data, content_type)
+
+    def signed_url(self, path: str, ttl_seconds: int) -> str:
+        return f"memory://{path}?ttl={ttl_seconds}"
+
+
+@dataclass(frozen=True)
+class RecordedTask:
+    task_name: str
+    url_path: str
+    payload: dict[str, object]
+
+
+class RecordingTaskQueue:
+    def __init__(self) -> None:
+        self.tasks: list[RecordedTask] = []
+        self.fail_next = False
+
+    def enqueue(self, *, task_name: str, url_path: str, payload: dict[str, object]) -> None:
+        if self.fail_next:
+            self.fail_next = False
+            raise RuntimeError("enqueue failed (fail_next)")
+        if any(t.task_name == task_name for t in self.tasks):
+            return
+        self.tasks.append(RecordedTask(task_name, url_path, payload))
+
+
+class RecordingSummaryStore:
+    def __init__(self) -> None:
+        self.summaries: dict[tuple[UUID, UUID], OrderSummaryDoc] = {}
+        self.activities: dict[tuple[UUID, UUID], ActivityDoc] = {}
+        self.members: dict[tuple[UUID, str], MemberDoc] = {}
+        self.stats: dict[UUID, StatsDoc] = {}
+        self.fail = False
+
+    def _check(self) -> None:
+        if self.fail:
+            raise RuntimeError("summary store down (fail)")
+
+    def put_order_summary(self, tenant_id: UUID, order_id: UUID, doc: OrderSummaryDoc) -> None:
+        self._check()
+        self.summaries[(tenant_id, order_id)] = doc
+
+    def add_activity(self, tenant_id: UUID, event_id: UUID, doc: ActivityDoc) -> None:
+        self._check()
+        self.activities[(tenant_id, event_id)] = doc
+
+    def put_member(self, tenant_id: UUID, uid: str, doc: MemberDoc) -> None:
+        self._check()
+        self.members[(tenant_id, uid)] = doc
+
+    def put_stats(self, tenant_id: UUID, doc: StatsDoc) -> None:
+        self._check()
+        self.stats[tenant_id] = doc
+
+
+class FakeIdentityAdmin:
+    def __init__(self) -> None:
+        self.users: dict[str, str] = {}  # email -> uid
+        self.claims: dict[str, tuple[UUID, Role]] = {}
+        self.setup_mails: list[str] = []
+        self.disabled: set[str] = set()
+
+    def create_or_get_user(self, email: str, display_name: str) -> str:
+        if email not in self.users:
+            self.users[email] = f"uid-{uuid4().hex[:12]}"
+        return self.users[email]
+
+    def set_claims(self, uid: str, tenant_id: UUID, role: Role) -> None:
+        self.claims[uid] = (tenant_id, role)
+
+    def send_password_setup(self, email: str) -> None:
+        self.setup_mails.append(email)
+
+    def disable_and_revoke(self, uid: str) -> None:
+        self.disabled.add(uid)
+
+
+class FixedClock:
+    def __init__(self, start: datetime | None = None) -> None:
+        self._now = start or datetime(2026, 12, 1, 0, 0, 0, tzinfo=UTC)
+
+    def now(self) -> datetime:
+        return self._now
+
+    def advance(self, seconds: float) -> None:
+        self._now += timedelta(seconds=seconds)
+
+
+@dataclass
+class FakeTokenVerifier:
+    tokens: dict[str, Claims] = field(default_factory=lambda: {})
+
+    def issue(self, uid: str, tenant_id: UUID | None, role: Role | str | None) -> str:
+        token = f"fake-token-{uuid4().hex}"
+        self.tokens[token] = {
+            "uid": uid,
+            "tenantId": str(tenant_id) if tenant_id is not None else None,
+            "role": role,
+        }
+        return token
+
+    def verify(self, token: str) -> Claims:
+        try:
+            return self.tokens[token]
+        except KeyError:
+            raise InvalidToken(token) from None

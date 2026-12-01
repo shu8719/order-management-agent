@@ -8,7 +8,14 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
-  globalIgnores(['dist', 'playwright-report', 'test-results', 'coverage', '.claude']),
+  globalIgnores([
+    'dist',
+    'playwright-report',
+    'test-results',
+    'coverage',
+    '.claude',
+    'src/app/shared/contract',
+  ]),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [eslint.configs.recommended, tseslint.configs.recommended, tseslint.configs.stylistic],

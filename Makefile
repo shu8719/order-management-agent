@@ -7,7 +7,7 @@ check:
 	$(MAKE) contract-check
 
 backend-check:
-	@echo skip
+	$(MAKE) -C services/backend check
 
 web-check:
 	cd apps/web && pnpm check && pnpm test && pnpm test:e2e
@@ -16,5 +16,6 @@ rules-check:
 	@echo skip
 
 contract-check:
-	@echo skip
+	$(MAKE) -C services/backend contract
+	cd apps/web && pnpm contract:check
 

@@ -1,0 +1,252 @@
+{
+  "$defs": {
+    "ActivityDoc": {
+      "properties": {
+        "agentId": {
+          "title": "Agentid",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "orderId": {
+          "title": "Orderid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "agentId",
+        "orderId",
+        "message"
+      ],
+      "title": "ActivityDoc",
+      "type": "object"
+    },
+    "MemberDoc": {
+      "properties": {
+        "active": {
+          "title": "Active",
+          "type": "boolean"
+        },
+        "role": {
+          "enum": [
+            "admin",
+            "approver",
+            "viewer"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "active",
+        "role"
+      ],
+      "title": "MemberDoc",
+      "type": "object"
+    },
+    "OrderSummaryDoc": {
+      "properties": {
+        "amount": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Amount"
+        },
+        "batchApprovable": {
+          "title": "Batchapprovable",
+          "type": "boolean"
+        },
+        "customerName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Customername"
+        },
+        "lineCount": {
+          "title": "Linecount",
+          "type": "integer"
+        },
+        "progressText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Progresstext"
+        },
+        "receiptNo": {
+          "title": "Receiptno",
+          "type": "integer"
+        },
+        "receivedAt": {
+          "format": "date-time",
+          "title": "Receivedat",
+          "type": "string"
+        },
+        "reviewReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reviewreason"
+        },
+        "source": {
+          "enum": [
+            "upload",
+            "email"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "intake",
+            "extraction",
+            "matching",
+            "allocation",
+            "reply",
+            "done"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "processing",
+            "needs_review",
+            "awaiting_approval",
+            "confirmed",
+            "rejected",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "title": "Updatedat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "receiptNo",
+        "customerName",
+        "receivedAt",
+        "source",
+        "lineCount",
+        "amount",
+        "stage",
+        "status",
+        "progressText",
+        "reviewReason",
+        "updatedAt",
+        "batchApprovable"
+      ],
+      "title": "OrderSummaryDoc",
+      "type": "object"
+    },
+    "StatsDoc": {
+      "description": "`tenants/{t}/stats/today`。",
+      "properties": {
+        "avgSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avgseconds"
+        },
+        "date": {
+          "title": "Date",
+          "type": "string"
+        },
+        "noEditApprovalRate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Noeditapprovalrate"
+        },
+        "received": {
+          "title": "Received",
+          "type": "integer"
+        },
+        "receivedEmail": {
+          "title": "Receivedemail",
+          "type": "integer"
+        },
+        "receivedUpload": {
+          "title": "Receivedupload",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "date",
+        "received",
+        "receivedUpload",
+        "receivedEmail",
+        "noEditApprovalRate",
+        "avgSeconds"
+      ],
+      "title": "StatsDoc",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "ActivityDoc": {
+      "$ref": "#/$defs/ActivityDoc"
+    },
+    "MemberDoc": {
+      "$ref": "#/$defs/MemberDoc"
+    },
+    "OrderSummaryDoc": {
+      "$ref": "#/$defs/OrderSummaryDoc"
+    },
+    "StatsDoc": {
+      "$ref": "#/$defs/StatsDoc"
+    }
+  },
+  "required": [
+    "ActivityDoc",
+    "MemberDoc",
+    "OrderSummaryDoc",
+    "StatsDoc"
+  ],
+  "title": "FirestoreDocs",
+  "type": "object"
+}

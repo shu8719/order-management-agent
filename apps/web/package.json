@@ -14,6 +14,8 @@
     "typecheck": "tsc -b",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "contract:gen": "openapi-typescript ../../contract/openapi.json -o src/app/shared/contract/api.d.ts && json2ts -i ../../contract/firestore.schema.json -o src/app/shared/contract/firestore.d.ts",
+    "contract:check": "pnpm contract:gen && git diff --exit-code -- src/app/shared/contract",
     "check": "pnpm format:check && pnpm typecheck && pnpm lint",
     "test:e2e": "playwright test",
     "test:contract": "playwright test --grep @contract",
@@ -27,6 +29,7 @@
     "node": ">=26"
   },
   "dependencies": {
+    "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^8.5.3"
@@ -49,6 +52,8 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.14.0",
     "jsdom": "^30.0.0",
+    "json-schema-to-typescript": "^16.0.0",
+    "openapi-typescript": "^7.13.0",
     "prettier": "^3.8.1",
     "stylelint": "^17.16.0",
     "stylelint-config-standard": "^40.0.0",
