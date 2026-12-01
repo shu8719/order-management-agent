@@ -38,7 +38,10 @@ SECRET_OPERATOR_PW=db-operator-password
 SECRET_APP_DB_URL=app-database-url
 SECRET_WEB_API_KEY=firebase-web-api-key
 SECRET_SMOKE_PW=smoke-admin-password
-API_KEY_DISPLAY_NAME=juhacchu-server-identitytoolkit
+# Firebase の Web アプリ。その API キー（Browser key）を FIREBASE_WEB_API_KEY に使い、使える API を絞る
+WEB_APP_NAME=juhacchu-web
+BROWSER_KEY_APIS=(identitytoolkit.googleapis.com securetoken.googleapis.com
+  firestore.googleapis.com firebaseinstallations.googleapis.com)
 
 SMOKE_ADMIN_EMAIL="${SMOKE_ADMIN_EMAIL:-smoke-admin@example.com}"
 

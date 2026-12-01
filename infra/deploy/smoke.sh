@@ -75,7 +75,7 @@ while :; do
   fi
   if [[ "$status" == "awaiting_approval" ]]; then
     echo "OK awaiting_approval in ${elapsed}s (order ${ORDER_ID})"
-    exit 0
+    break
   fi
   if ((elapsed >= TIMEOUT)); then
     echo "FAIL timeout after ${elapsed}s: status=${status} (order ${ORDER_ID})" >&2
@@ -83,3 +83,15 @@ while :; do
   fi
   sleep 2
 done
+
+# ---- パスワード設定のリンクの形（apiKey が空でなく、いまある API キーを指すこと） --------------
+# Admin SDK でリンクを作るだけで送らない。リンク・oobCode・キーは表示しない。
+log "password-setup link check"
+VALID_API_KEYS="$(for k in $(gcloud services api-keys list --format='value(name)'); do
+  gcloud services api-keys get-key-string "$k" --format='value(keyString)'
+done)"
+(
+  cd "$BACKEND_DIR"
+  GOOGLE_CLOUD_PROJECT="$PROJECT_ID" LINK_EMAIL="$SMOKE_ADMIN_EMAIL" VALID_API_KEYS="$VALID_API_KEYS" \
+    uv run python "${REPO_ROOT}/infra/deploy/check_action_link.py"
+)

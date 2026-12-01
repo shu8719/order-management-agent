@@ -196,20 +196,41 @@ gapi PATCH "${CONFIG_URL}?updateMask=signIn.email.enabled,signIn.email.passwordR
   -d '{"signIn":{"email":{"enabled":true,"passwordRequired":true}},"client":{"permissions":{"disabledUserSignup":true}}}' |
   jq -c '{email: .signIn.email, permissions: .client.permissions, error: .error}'
 
-# サーバー（api・CLI）が sendOobCode・smoke が signInWithPassword に使う API キー。
-# HTTP リファラーの制限は付けない（サーバーからの呼び出しが 403 になるため）。
-# 代わりに使える API を Identity Toolkit だけに絞る。
-log "server API key (identitytoolkit only)"
-KEY_NAME="$(gcloud services api-keys list --filter="displayName=${API_KEY_DISPLAY_NAME}" --format='value(name)' | head -1)"
-if [[ -z "$KEY_NAME" ]]; then
-  gcloud services api-keys create --display-name="$API_KEY_DISPLAY_NAME" \
-    --api-target=service=identitytoolkit.googleapis.com >/dev/null 2>&1 # 結果にキーが入るので出さない
-  KEY_NAME="$(gcloud services api-keys list --filter="displayName=${API_KEY_DISPLAY_NAME}" --format='value(name)' | head -1)"
+# FIREBASE_WEB_API_KEY は Firebase の Web アプリの API キー（"Browser key (auto created by
+# Firebase)"。Web アプリの設定に入る公開前提のキー）にする。sendOobCode のメールのリンク
+# （/__/auth/action?...&apiKey=）には Web アプリのキーが入り、ほかのキーで送ると apiKey が空になって
+# 既定の処理画面が "The selected page mode is invalid" になるため。
+# api（サーバー）からも使うので HTTP リファラーの制限はまだ付けない。代わりに API を絞る。
+log "firebase web app $WEB_APP_NAME and its API key"
+web_app_id() {
+  firebase apps:list WEB --project "$PROJECT_ID" --json 2>/dev/null |
+    jq -r --arg n "$WEB_APP_NAME" '.result[]? | select(.displayName == $n) | .appId' | head -1
+}
+APP_ID="$(web_app_id)"
+if [[ -z "$APP_ID" ]]; then
+  firebase apps:create WEB "$WEB_APP_NAME" --project "$PROJECT_ID" >/dev/null
+  APP_ID="$(web_app_id)"
 else
-  skip "api key $API_KEY_DISPLAY_NAME"
+  skip "web app $WEB_APP_NAME ($APP_ID)"
 fi
-gcloud services api-keys get-key-string "$KEY_NAME" --format='value(keyString)' | tr -d '\n' |
-  put_secret_once "$SECRET_WEB_API_KEY"
+KEY_ID="$(gapi GET "https://firebase.googleapis.com/v1beta1/projects/-/webApps/${APP_ID}" | jq -r '.apiKeyId // empty')"
+: "${KEY_ID:?could not read the web app apiKeyId}"
+KEY_NAME="projects/$(project_number)/locations/global/keys/${KEY_ID}"
+BROWSER_KEY_TARGETS=()
+for svc in "${BROWSER_KEY_APIS[@]}"; do BROWSER_KEY_TARGETS+=(--api-target="service=${svc}"); done
+gcloud services api-keys update "$KEY_NAME" "${BROWSER_KEY_TARGETS[@]}" >/dev/null 2>&1
+echo "    restricted $(gcloud services api-keys describe "$KEY_NAME" --format='value(displayName)') to: ${BROWSER_KEY_APIS[*]}" >&2
+# シークレットの値が Web アプリのキーと違えば（前の版のサーバー用キー等）新しい版にする
+key_hash() { gcloud services api-keys get-key-string "$KEY_NAME" --format='value(keyString)' | tr -d '\n' | shasum -a 256; }
+if secret_exists "$SECRET_WEB_API_KEY" && secret_has_version "$SECRET_WEB_API_KEY" &&
+  [[ "$(secret_value "$SECRET_WEB_API_KEY" | shasum -a 256)" == "$(key_hash)" ]]; then
+  skip "secret $SECRET_WEB_API_KEY (already the web app key)"
+else
+  secret_exists "$SECRET_WEB_API_KEY" || gcloud secrets create "$SECRET_WEB_API_KEY" --replication-policy=automatic >/dev/null
+  gcloud services api-keys get-key-string "$KEY_NAME" --format='value(keyString)' | tr -d '\n' |
+    gcloud secrets versions add "$SECRET_WEB_API_KEY" --data-file=- >/dev/null
+  echo "    secret $SECRET_WEB_API_KEY now holds the web app key (redeploy api to pick it up)" >&2
+fi
 
 # Cloud Run のサービスアカウントは、自分の使うシークレットだけ読める
 log "secret access"

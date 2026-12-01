@@ -10,7 +10,8 @@
 | `bootstrap_db.py` | `setup.sh` から呼ぶ。DB ユーザー3つ・`vector` 拡張・権限を整え、確かめる |
 | `deploy.sh` | イメージの作成 → マイグレーション → worker → api → 見回り → Firebase |
 | `create_tenant.sh` | 会社と最初の admin を作る（`juhacchu.tenants.cli` を operator で実行） |
-| `smoke.sh` / `smoke_user.py` | 本物の通しの確認（アップロード → Firestore で `awaiting_approval`） |
+| `smoke.sh` / `smoke_user.py` | 本物の通しの確認（アップロード → Firestore で `awaiting_approval`、最後にパスワード設定のリンクの形） |
+| `check_action_link.py` | パスワード設定のリンクの `apiKey` が空でなく、いまある API キーを指すかを確かめる（送らない・表示しない） |
 
 ## 前提
 
@@ -48,7 +49,9 @@ build を飛ばすと Artifact Registry の最新のイメージを使う。
 | Firebase Auth | Identity Platform | メール/パスワードのみ、自分での登録は無効（`client.permissions.disabledUserSignup=true`） |
 | Firebase Hosting | `<project>.web.app` | `apps/web/dist`（fixture 版） |
 | Secret Manager | `db-*-password`、`app-database-url`、`firebase-web-api-key`、`smoke-admin-password` | 値は画面にもリポジトリにも出さない |
-| API キー | `juhacchu-server-identitytoolkit` | HTTP リファラーの制限なし（サーバーからの `sendOobCode` が 403 になるため）、API を Identity Toolkit だけに制限 |
+| Firebase Web アプリ | `juhacchu-web` | その API キー（"Browser key (auto created by Firebase)"）を `firebase-web-api-key` に入れる |
+| API キー | Browser key (auto created by Firebase) | `FIREBASE_WEB_API_KEY`（api の `sendOobCode`、smoke の `signInWithPassword`）。Web アプリの設定に入る公開前提のキー。使える API を identitytoolkit・securetoken・firestore・firebaseinstallations に制限。**HTTP リファラーの制限はまだ付けない**（api＝サーバーからも呼ぶため。付けると 403）。画面とサーバーでキーを分けるときに付ける |
+| API キー | `juhacchu-server-identitytoolkit`（このプロジェクトだけ。新しい setup では作らない） | アプリからは使わない。ただし Identity Toolkit の設定 `client.apiKey`（読み取り専用）がこのキーを指しており、パスワード設定のリンクの `apiKey` に入る。**消さない**（消すとリンクの `apiKey` が空になり、「The selected page mode is invalid」になる。初回の配置で実際に起きた） |
 
 サービスアカウントの権限（最小）:
 
@@ -75,6 +78,10 @@ build を飛ばすと Artifact Registry の最新のイメージを使う。
 - `juhacchu_operator`: `BYPASSRLS`。手元の CLI（`create_tenant.sh`・`smoke.sh --prepare`）だけで使う。
 
 ## 注意
+
+- パスワード設定のメールのリンク（`https://<project>.firebaseapp.com/__/auth/action?mode=resetPassword&...&apiKey=...`）
+  の `apiKey` は、プロジェクトの API キーのうち Identity Toolkit が選んだもの（設定の `client.apiKey`）。
+  API キーを消す前に `smoke.sh` の最後の確認（`check_action_link.py`）が通ることを確かめる。
 
 - Cloud Run のリクエストの大きさの上限は HTTP/1 で 32MB。アップロードの上限 20MB は通る。
 - `db-f1-micro` の接続数は約25。api・worker とも `--max-instances=2 --concurrency=5` にして、
@@ -138,3 +145,18 @@ OK awaiting_approval in 6s (order 4d4c8e11-816d-4ebf-8b9d-c30f99932f7b)
 間に当たった。「処理の途中（引継ぎの期限が残っている間）に止まる」場合の回復（期限切れを見回りが
 試行番号 +1 で登録し直す）は、手元の `tests/test_crash_recovery.py` で確かめている。本物の
 読取（段2）が入ったら、処理中の停止をもう一度ここで確かめる。
+
+### 2026-12-01 パスワード設定のリンクの apiKey が空だった
+
+- 届いたメールのリンクが `...&apiKey=&lang=en` で、Firebase の既定の処理画面が
+  「The selected page mode is invalid」になった。
+- 原因（推定）: リンクの `apiKey` は Identity Toolkit の設定 `client.apiKey` から入る。初回の配置で
+  最初に作ったサーバー用キーを（ログに値が出たため）すぐ消して作り直しており、メールを送った時点で
+  `client.apiKey` が消えたキーを指していた。いまは作り直したキー（`juhacchu-server-identitytoolkit`）を
+  指している（値のハッシュで確認）。
+- 対応: Firebase の Web アプリ `juhacchu-web` を作り、`FIREBASE_WEB_API_KEY` をその Browser key に
+  した（API を4つに制限、リファラー制限なし）。サーバー用キーは `client.apiKey` が指すので消さずに残す。
+- 確認: Admin SDK で smoke 用 admin のリンクを作り（送らない）、`apiKey` が空でなく、いまある
+  キーを指すことを確かめた。本物の admin には、デプロイ済みの api の招待（`POST /users/invite`）で
+  パスワード設定のメールを送り直した（HTTP 201 ＝ `sendOobCode` 成功）。
+
