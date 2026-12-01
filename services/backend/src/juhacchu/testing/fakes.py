@@ -121,3 +121,7 @@ class FakeTokenVerifier:
             return self.tokens[token]
         except KeyError:
             raise InvalidToken(token) from None
+
+
+class SimulatedCrash(Exception):
+    """`CrashHook` から投げて、worker がその場で落ちた状態を作る。"""
