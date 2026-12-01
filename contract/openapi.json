@@ -1289,7 +1289,8 @@
               "too_many_pages",
               "unsupported_type",
               "unreadable_pdf",
-              "empty"
+              "empty",
+              "image_too_large"
             ],
             "title": "Code",
             "type": "string"

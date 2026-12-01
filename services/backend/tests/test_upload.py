@@ -1,3 +1,5 @@
+import io
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -5,12 +7,15 @@ from typing import Any, cast
 from uuid import UUID
 
 import httpx
+import pypdfium2 as pdfium  # pyright: ignore[reportMissingTypeStubs]
 import pytest
 from fastapi import FastAPI
+from PIL import Image
 from sqlalchemy import Engine, text
 
 from juhacchu.api.app import ApiDeps
 from juhacchu.auth.principal import Role
+from juhacchu.documents import ingest
 from juhacchu.documents.validate import UploadRejected, render_pages, validate_upload
 from juhacchu.testing.fakes import FakeTokenVerifier, InMemoryBlobStore
 
@@ -129,12 +134,33 @@ def test_same_file_twice_returns_existing_order(
 
 
 def test_concurrent_duplicate_upload_creates_one_order(
-    api_client: httpx.Client, ha: dict[str, str], tenant_a: UUID, operator_engine: Engine
+    api_client: httpx.Client,
+    ha: dict[str, str],
+    tenant_a: UUID,
+    operator_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with ThreadPoolExecutor(4) as ex:
-        futures = [ex.submit(post, api_client, ha, PDF) for _ in range(4)]
+    """2つの送信を、どちらも「まだ無い」と判定した状態でそろえて競合させる（決定的）。"""
+    real = ingest._existing  # pyright: ignore[reportPrivateUsage]
+    barrier = threading.Barrier(2, timeout=10)
+    lock = threading.Lock()
+    calls: list[str] = []
+
+    def existing(*args: Any, **kwargs: Any) -> Any:
+        with lock:
+            calls.append("x")
+            n = len(calls)
+        if n <= 2:  # 事前確認。両方が外れてから先へ進む
+            barrier.wait()
+            return None
+        return real(*args, **kwargs)  # IntegrityError 後の読み直し
+
+    monkeypatch.setattr(ingest, "_existing", existing)
+    with ThreadPoolExecutor(2) as ex:
+        futures = [ex.submit(post, api_client, ha, PDF) for _ in range(2)]
         results = [f.result() for f in futures]
-    assert sorted(r.status_code for r in results) == [200, 200, 200, 201]
+    assert len(calls) == 3  # 3回目 = 負けた側が IntegrityError の分岐で読み直した
+    assert sorted(r.status_code for r in results) == [200, 201]
     assert len({r.json()["order_id"] for r in results}) == 1
     assert count(operator_engine, "orders", tenant_a) == 1
     assert count(operator_engine, "documents", tenant_a) == 1
@@ -223,3 +249,73 @@ def test_viewer_cannot_upload(
 ) -> None:
     r = post(api_client, make_headers(tenant_a, "viewer"), PDF)
     assert r.status_code == 403
+
+
+def _png_bytes(size: tuple[int, int]) -> bytes:
+    buf = io.BytesIO()
+    Image.new("L", size).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_huge_mediabox_pdf_renders_within_pixel_cap(
+    api_client: httpx.Client, ha: dict[str, str], tenant_a: UUID, blobs: InMemoryBlobStore
+) -> None:
+    doc: Any = pdfium.PdfDocument.new()
+    doc.new_page(14400, 14400)
+    buf = io.BytesIO()
+    doc.save(buf)
+    r = post(api_client, ha, buf.getvalue())
+    assert r.status_code == 201
+    key = f"tenants/{tenant_a}/documents/{r.json()['document_id']}/pages/1.png"
+    with Image.open(io.BytesIO(blobs.objects[key][0])) as im:
+        assert 0 < im.width * im.height <= 25_000_000
+
+
+def test_rejects_over_25mp_image(
+    api_client: httpx.Client, ha: dict[str, str], blobs: InMemoryBlobStore
+) -> None:
+    r = post(api_client, ha, _png_bytes((6000, 4200)), "o.png", "image/png")
+    assert r.status_code == 400 and r.json() == {"code": "image_too_large"}
+    assert blobs.objects == {}
+
+
+def test_rejects_over_25mp_later_tiff_frame(api_client: httpx.Client, ha: dict[str, str]) -> None:
+    buf = io.BytesIO()
+    Image.new("1", (10, 10)).save(
+        buf, format="TIFF", save_all=True, append_images=[Image.new("1", (6000, 4200))]
+    )
+    r = post(api_client, ha, buf.getvalue(), "o.tiff", "image/tiff")
+    assert r.status_code == 400 and r.json()["code"] == "image_too_large"
+
+
+def test_corrupt_second_tiff_frame_is_400_and_stores_nothing(
+    api_client: httpx.Client,
+    ha: dict[str, str],
+    tenant_a: UUID,
+    blobs: InMemoryBlobStore,
+    operator_engine: Engine,
+) -> None:
+    buf = io.BytesIO()
+    frames = [Image.new("RGB", (200, 200), c) for c in ("red", "blue")]
+    frames[0].save(buf, format="TIFF", save_all=True, append_images=frames[1:])
+    broken = buf.getvalue()[:-20000]  # 2枚目の画素データを途中で切る
+    r = post(api_client, ha, broken, "o.tiff", "image/tiff")
+    assert r.status_code == 400
+    assert r.json()["code"] in {"unsupported_type", "unreadable_pdf"}
+    assert blobs.objects == {}
+    assert count(operator_engine, "documents", tenant_a) == 0
+
+
+def test_exif_rotated_jpeg_page_is_upright(
+    api_client: httpx.Client, ha: dict[str, str], tenant_a: UUID, blobs: InMemoryBlobStore
+) -> None:
+    im = Image.new("RGB", (40, 20), "white")
+    exif = Image.Exif()
+    exif[0x0112] = 6  # 時計回りに90度回して見る
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", exif=exif.tobytes())
+    r = post(api_client, ha, buf.getvalue(), "o.jpg", "image/jpeg")
+    assert r.status_code == 201
+    key = f"tenants/{tenant_a}/documents/{r.json()['document_id']}/pages/1.png"
+    with Image.open(io.BytesIO(blobs.objects[key][0])) as page:
+        assert page.size == (20, 40)

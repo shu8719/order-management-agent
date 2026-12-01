@@ -816,7 +816,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "too_large" | "too_many_pages" | "unsupported_type" | "unreadable_pdf" | "empty";
+            code: "too_large" | "too_many_pages" | "unsupported_type" | "unreadable_pdf" | "empty" | "image_too_large";
         };
         /** UserOut */
         UserOut: {

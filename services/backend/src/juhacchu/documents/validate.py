@@ -1,14 +1,19 @@
 """アップロードの検証とページの画像化。形式はファイルの中身で判定し、拡張子は見ない。"""
 
 import io
+import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import pypdfium2 as pdfium  # pyright: ignore[reportMissingTypeStubs]
-from PIL import Image, ImageSequence
+from PIL import Image, ImageOps, ImageSequence
 
 Kind = Literal["pdf", "png", "jpeg", "tiff"]
 RenderDpi = 200
+# 1ページの画素数の上限。これを超える画像は断り、大きなPDFのページは縮めて描く。
+MAX_PAGE_PIXELS = 25_000_000
+MAX_FRAMES_PROBE = 30
+Image.MAX_IMAGE_PIXELS = MAX_PAGE_PIXELS
 
 
 class UploadRejected(Exception):  # noqa: N818
@@ -43,10 +48,21 @@ def _pdf_page_count(data: bytes) -> int:
 
 
 def _image_page_count(data: bytes) -> int:
+    """全フレームの大きさをヘッダだけで確かめる（画素の読み込みは render_pages で行う）。"""
     try:
         with Image.open(io.BytesIO(data)) as im:
-            im.load()
-            return getattr(im, "n_frames", 1)
+            frames = getattr(im, "n_frames", 1)
+            if frames > MAX_FRAMES_PROBE:
+                return frames  # ページ数超過で弾かれるので、大きさは見なくてよい
+            for i in range(frames):
+                im.seek(i)
+                if im.width * im.height > MAX_PAGE_PIXELS:
+                    raise UploadRejected("image_too_large")
+            return frames
+    except UploadRejected:
+        raise
+    except Image.DecompressionBombError:
+        raise UploadRejected("image_too_large") from None
     except Exception:
         raise UploadRejected("unsupported_type") from None
 
@@ -71,15 +87,30 @@ def validate_upload(
 
 def _png(im: Image.Image) -> bytes:
     buf = io.BytesIO()
-    im.convert("RGB").save(buf, format="PNG")
+    ImageOps.exif_transpose(im).convert("RGB").save(buf, format="PNG")
     return buf.getvalue()
 
 
+def _render_pdf_page(page: Any) -> bytes:
+    width_pt, height_pt = page.get_size()
+    scale: Any = min(RenderDpi / 72, math.sqrt(MAX_PAGE_PIXELS / max(width_pt * height_pt, 1.0)))
+    return _png(page.render(scale=scale).to_pil())
+
+
 def render_pages(data: bytes, kind: str) -> list[bytes]:
-    """各ページの PNG。PDF は 200dpi 相当、TIFF は全フレーム。"""
-    if kind == "pdf":
-        doc = pdfium.PdfDocument(data)
-        scale: Any = RenderDpi / 72
-        return [_png(page.render(scale=scale).to_pil()) for page in doc]  # pyright: ignore
-    with Image.open(io.BytesIO(data)) as im:
-        return [_png(frame) for frame in ImageSequence.Iterator(im)]
+    """各ページの PNG。PDF は 200dpi 相当（大きすぎるページは 25MP に収める）、TIFF は全フレーム。
+
+    読めないページは UploadRejected にする（500 にしない）。
+    """
+    try:
+        if kind == "pdf":
+            doc = pdfium.PdfDocument(data)
+            return [_render_pdf_page(page) for page in doc]  # pyright: ignore
+        with Image.open(io.BytesIO(data)) as im:
+            return [_png(frame) for frame in ImageSequence.Iterator(im)]
+    except UploadRejected:
+        raise
+    except Image.DecompressionBombError:
+        raise UploadRejected("image_too_large") from None
+    except Exception:
+        raise UploadRejected("unreadable_pdf" if kind == "pdf" else "unsupported_type") from None

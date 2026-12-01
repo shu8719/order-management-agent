@@ -26,7 +26,14 @@ class DocumentUploadResponse(BaseModel):
 
 
 class UploadErrorResponse(BaseModel):
-    code: Literal["too_large", "too_many_pages", "unsupported_type", "unreadable_pdf", "empty"]
+    code: Literal[
+        "too_large",
+        "too_many_pages",
+        "unsupported_type",
+        "unreadable_pdf",
+        "empty",
+        "image_too_large",
+    ]
 
 
 class OrderSummaryOut(BaseModel):
