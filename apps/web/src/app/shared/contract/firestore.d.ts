@@ -5,32 +5,6 @@
  * and run json-schema-to-typescript to regenerate this file.
  */
 
-export type Agentid = string;
-export type At = string;
-export type Message = string;
-export type Orderid = string;
-export type Active = boolean;
-export type Role = "admin" | "approver" | "viewer";
-export type Amount = number | null;
-export type Batchapprovable = boolean;
-export type Customername = string | null;
-export type Linecount = number;
-export type Progresstext = string | null;
-export type Receiptno = number;
-export type Receivedat = string;
-export type Reviewreason = string | null;
-export type Source = "upload" | "email";
-export type Stage = "intake" | "extraction" | "matching" | "allocation" | "reply" | "done";
-export type Status =
-  "queued" | "processing" | "needs_review" | "awaiting_approval" | "confirmed" | "rejected" | "failed";
-export type Updatedat = string;
-export type Avgseconds = number | null;
-export type Date = string;
-export type Noeditapprovalrate = number | null;
-export type Received = number;
-export type Receivedemail = number;
-export type Receivedupload = number;
-
 export interface FirestoreDocs {
   ActivityDoc: ActivityDoc;
   MemberDoc: MemberDoc;
@@ -38,41 +12,37 @@ export interface FirestoreDocs {
   StatsDoc: StatsDoc;
 }
 export interface ActivityDoc {
-  agentId: Agentid;
-  at: At;
-  message: Message;
-  orderId: Orderid;
-  [k: string]: unknown;
+  agentId: string;
+  at: string;
+  message: string;
+  orderId: string;
 }
 export interface MemberDoc {
-  active: Active;
-  role: Role;
-  [k: string]: unknown;
+  active: boolean;
+  role: "admin" | "approver" | "viewer";
 }
 export interface OrderSummaryDoc {
-  amount: Amount;
-  batchApprovable: Batchapprovable;
-  customerName: Customername;
-  lineCount: Linecount;
-  progressText: Progresstext;
-  receiptNo: Receiptno;
-  receivedAt: Receivedat;
-  reviewReason: Reviewreason;
-  source: Source;
-  stage: Stage;
-  status: Status;
-  updatedAt: Updatedat;
-  [k: string]: unknown;
+  amount: number | null;
+  batchApprovable: boolean;
+  customerName: string | null;
+  lineCount: number;
+  progressText: string | null;
+  receiptNo: number;
+  receivedAt: string;
+  reviewReason: string | null;
+  source: "upload" | "email";
+  stage: "intake" | "extraction" | "matching" | "allocation" | "reply" | "done";
+  status: "queued" | "processing" | "needs_review" | "awaiting_approval" | "confirmed" | "rejected" | "failed";
+  updatedAt: string;
 }
 /**
  * `tenants/{t}/stats/today`。
  */
 export interface StatsDoc {
-  avgSeconds: Avgseconds;
-  date: Date;
-  noEditApprovalRate: Noeditapprovalrate;
-  received: Received;
-  receivedEmail: Receivedemail;
-  receivedUpload: Receivedupload;
-  [k: string]: unknown;
+  avgSeconds: number | null;
+  date: string;
+  noEditApprovalRate: number | null;
+  received: number;
+  receivedEmail: number;
+  receivedUpload: number;
 }

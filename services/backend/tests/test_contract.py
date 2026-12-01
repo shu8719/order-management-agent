@@ -58,6 +58,14 @@ def test_firestore_schema_has_all_docs(tmp_path: Path) -> None:
     assert "batchApprovable" in defs["OrderSummaryDoc"]["properties"]
 
 
+def test_firestore_docs_forbid_extra_fields_and_have_no_property_titles(tmp_path: Path) -> None:
+    write_contract(tmp_path)
+    defs = json.loads((tmp_path / "firestore.schema.json").read_text())["$defs"]
+    for name, d in defs.items():
+        assert d["additionalProperties"] is False, name
+        assert all("title" not in p for p in d["properties"].values()), name
+
+
 def test_exported_contract_is_up_to_date(tmp_path: Path) -> None:
     write_contract(tmp_path)
     for name in ("openapi.json", "firestore.schema.json"):

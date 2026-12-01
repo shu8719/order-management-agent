@@ -45,6 +45,10 @@ def build_firestore_schema() -> dict[str, object]:
         schema = model.model_json_schema(ref_template="#/$defs/{model}")
         for name, sub in schema.pop("$defs", {}).items():
             defs[name] = sub
+        # 項目ごとの title を消す。json2ts が title から汎用名の型（Date, Status 等）を作るため。
+        props: dict[str, dict[str, object]] = schema.get("properties", {})
+        for prop in props.values():
+            prop.pop("title", None)
         defs[model.__name__] = schema
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -7,7 +7,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 Stage = Literal["intake", "extraction", "matching", "allocation", "reply", "done"]
 Status = Literal[
@@ -23,7 +23,11 @@ Source = Literal["upload", "email"]
 MemberRole = Literal["admin", "approver", "viewer"]
 
 
-class OrderSummaryDoc(BaseModel):
+class _Doc(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class OrderSummaryDoc(_Doc):
     receiptNo: int
     customerName: str | None
     receivedAt: datetime
@@ -38,19 +42,19 @@ class OrderSummaryDoc(BaseModel):
     batchApprovable: bool
 
 
-class ActivityDoc(BaseModel):
+class ActivityDoc(_Doc):
     at: datetime
     agentId: str
     orderId: str
     message: str
 
 
-class MemberDoc(BaseModel):
+class MemberDoc(_Doc):
     active: bool
     role: MemberRole
 
 
-class StatsDoc(BaseModel):
+class StatsDoc(_Doc):
     """`tenants/{t}/stats/today`。"""
 
     date: str  # YYYY-MM-DD
