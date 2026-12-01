@@ -8,11 +8,13 @@
 - ルーターが次の URL を開く。存在しない URL は `AIオフィス` (`/`) へ戻る。
   - `/` AIオフィス、`/reviews` 確認待ち、`/orders` 注文一覧、`/orders/:id/review` 注文の確認、`/master` 品番マスタ・在庫、`/settings` 設定、`/login` ログイン
   - 各画面は画面名の見出しだけを持つ枠でよい。
+- ナビ下部の利用者名と役割、上部の会社名は `getCurrentUser()` から出す。上部の最終更新時刻は、購読した `orderSummaries` の `updatedAt` の最新値にする (注文がなければ出さない)。
 - 利用者がテーマ (Light / Dark) を切り替えられ、どちらでも画面が読める。
 - ログイン画面が `docs/spec/ui-spec.md` の表記 (`メールアドレス` / `パスワード` / `ログイン`、「新規登録」は置かない) で見た目だけ出来ている。送信しても何も起きなくてよい。
 - 「データの入口」の型と空の実装がある。
   - `src/app/shared/data/data-source.ts` に `DataSource` インターフェースを置く (`orderSummaries` と活動ログの購読、注文の操作など、後のステップで必要になるものを型だけで定める。型は `src/app/shared/contract/api.d.ts` と `firestore.d.ts` の生成型から作る)。
-  - `src/app/shared/data/fixture-data-source.ts` は架空データ版。このステップでは空の配列を返す実装でよい。
+  - `DataSource` は次を持つ: `getCurrentUser(): CurrentUser` (`{ uid, displayName, role: 'admin' | 'approver' | 'viewer', tenantName }`。`docs/prd.md` 「CurrentUser」)、`subscribeOrderSummaries`、`subscribeStats`、`subscribeActivity`、`uploadDocument(file: File): Promise<DocumentUploadResponse>`。
+  - `src/app/shared/data/fixture-data-source.ts` は架空データ版。このステップでは空の配列を返す実装でよい。ファクトリ関数が `{ role }` (既定は `approver`) を受け取って作る。テストは、このファクトリか Provider で役割を選ぶ。手元の確認では環境変数 `VITE_FIXTURE_ROLE` (`admin` / `approver` / `viewer`) で選ぶ。
   - `src/app/shared/data/live-data-source.ts` は本物版。未実装で、呼ぶと throw する。
   - 環境変数 `VITE_DATA_SOURCE` (`fixture` / `live`) で入口を選ぶ。未指定は `fixture`。
 - デザイントークンの色を、モック (`docs/design/mock-office.png` など) のトーンに合わせる。主色は青。
@@ -38,6 +40,7 @@
 - `docs/css-ui/features.md` の「使う場所」に当たる機能を、その一覧の方針どおりに使っている。
 - 存在しない URL を開くと、`AIオフィス` (`/`) へ戻る。
 - ナビで今いる画面のリンクに `aria-current="page"` が付く (`/orders/:id/review` では `注文一覧` に付く)。
+- 役割を `{ role }` で選んだ入口から、ナビ下部の利用者名・役割と上部の会社名が出ることと、`VITE_FIXTURE_ROLE` の選択を、単体テストで確かめている。
 - `DataSource` インターフェースが `src/app/shared/data/data-source.ts` にあり、`live-data-source.ts` は呼ぶと throw する。`VITE_DATA_SOURCE` で入口を選ぶ単体テストがある。
 - E2E の a11y 検査 (`e2e/a11y/home.spec.ts`) を、ルートの一覧で回す形に直し、全ルート (`/login` を含む) で違反が 0 件である。
 - ナビ・上部・ログイン画面の表記が `docs/spec/ui-spec.md` どおりである。
