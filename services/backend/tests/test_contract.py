@@ -3,7 +3,6 @@ import sys
 from pathlib import Path
 
 import httpx
-import pytest
 from fastapi import FastAPI
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +38,6 @@ def test_openapi_lists_every_spec_endpoint(api_app: FastAPI) -> None:
         assert p in paths, p
 
 
-@pytest.mark.skip(reason="Task 6")
 def test_unimplemented_endpoints_return_501(
     api_client: httpx.Client, auth_headers_approver: dict[str, str]
 ) -> None:

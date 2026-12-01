@@ -20,7 +20,7 @@
 
 - 会社IDはリクエストのパラメータで受け取らない。トークンのカスタムクレーム `tenantId`・`role` と `users` の行から決める（設計書9章・11章）。
 - 役割は `admin` / `approver` / `viewer` の3つ。`admin` は `approver` の操作もできる。
-- すべての業務テーブルに `tenant_id` を持たせ、`ENABLE` と `FORCE ROW LEVEL SECURITY` の両方を付ける。ポリシーは `tenant_id = current_setting('app.tenant_id', true)::uuid`。トランザクションごとに `SET LOCAL app.tenant_id` を実行する（設計書8.1）。
+- すべての業務テーブルに `tenant_id` を持たせ、`ENABLE` と `FORCE ROW LEVEL SECURITY` の両方を付ける。ポリシーは `tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`（USING と WITH CHECK の両方。NULLIF は、同じ接続で一度 SET LOCAL した後に値が '' になるため）。DB には必ず `juhacchu.db.engine.tenant_session` を通して触る（トランザクションごとに `SET LOCAL app.tenant_id` 相当を実行する。設計書8.1）。会社をまたぐ処理は `list_tenant_ids` で会社を列挙し、会社ごとに `tenant_session` を開く。
 - DB ユーザーは `juhacchu_migrator`（テーブルの持ち主）、`juhacchu_app`（api・worker。`BYPASSRLS` なし）、`juhacchu_operator`（`BYPASSRLS`。手元のスクリプトのみ）の3つ。
 - AIの呼び出し・外部への送信の間、DB のロックやトランザクションを握り続けない。段階は「受け取り（短いトランザクション）→ 処理（トランザクションの外）→ 書き込み（短いトランザクション）」の3つに分ける（設計書7.4）。
 - Cloud Tasks・Firestore への送信は、必ず同じトランザクションで `outbox` に書いてから送る。タスク名は「注文ID・段階・試行番号」から決める。
