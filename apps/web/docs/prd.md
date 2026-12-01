@@ -41,7 +41,7 @@
 | receiptNo    | 注文番号 (受付番号)。                                   |
 | customerName | 取引先名。                                              |
 | receivedAt   | 受信日時。                                              |
-| source       | 受信方法 (FAX・メールなど)。                            |
+| source       | 受信方法 (`upload` か `email`)。                            |
 | lineCount    | 明細数。                                                |
 | amount       | 金額。                                                  |
 | stage        | 注文がいる段階。下記。                                  |
