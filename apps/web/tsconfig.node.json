@@ -1,0 +1,18 @@
+/* 設定ファイルと E2E テストの型検査 */
+{
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "noEmit": true,
+    "strict": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noPropertyAccessFromIndexSignature": true
+  },
+  "include": ["vite.config.ts", "playwright.config.ts", "e2e"]
+}

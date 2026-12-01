@@ -1,3 +1,9 @@
 packages:
   - apps/web
   - infra/firestore
+allowBuilds:
+  '@parcel/watcher': false
+  esbuild: false
+  lmdb: false
+  msgpackr-extract: false
+engineStrict: true

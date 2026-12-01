@@ -1,0 +1,51 @@
+@layer global.styles {
+  html {
+    font-family: var(--s-font-family-sans);
+    font-size: var(--s-font-size-base);
+    line-height: var(--s-line-height-base);
+  }
+
+  :where(h1, h2, h3, h4, h5, h6) {
+    font-weight: var(--s-font-weight-bold);
+    line-height: var(--s-line-height-tight);
+    text-wrap: balance;
+
+    @supports (text-wrap: pretty) {
+      text-wrap: pretty;
+    }
+  }
+
+  :where(h1) {
+    font-size: var(--s-font-size-2xl);
+  }
+
+  :where(h2) {
+    font-size: var(--s-font-size-xl);
+  }
+
+  :where(h3) {
+    font-size: var(--s-font-size-lg);
+  }
+
+  :where(p, li, dd) {
+    max-inline-size: var(--base-measure);
+
+    @supports (text-wrap: pretty) {
+      text-wrap: pretty;
+    }
+  }
+
+  :where(p + p) {
+    margin-block-start: var(--s-space-gutter-sm);
+  }
+
+  :where(code, kbd, samp, pre, time) {
+    font-family: var(--s-font-family-mono);
+  }
+
+  :where(article, section, aside) {
+    @supports (margin-trim: block) {
+      margin-trim: block;
+    }
+  }
+}

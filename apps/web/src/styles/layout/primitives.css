@@ -1,0 +1,73 @@
+/* Every Layout パターンに基づく汎用コンポジションプリミティブ */
+
+@layer layout {
+  .l-stack {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--stack-space, var(--s-space-gap-md));
+  }
+
+  .l-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: var(--cluster-align, center);
+    justify-content: var(--cluster-justify, flex-start);
+    gap: var(--cluster-space, var(--s-space-layout-xs));
+  }
+
+  .l-sidebar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: var(--sidebar-align, flex-start);
+    gap: var(--sidebar-space, var(--s-space-layout-md));
+
+    > :first-child {
+      flex-basis: var(--sidebar-main-min, 60%);
+      flex-grow: 999;
+      min-inline-size: min(100%, var(--sidebar-content-min, var(--s-container-md)));
+    }
+
+    > :last-child {
+      flex-basis: var(--sidebar-side-width, var(--s-container-sm));
+      flex-grow: 1;
+      min-inline-size: min(100%, var(--sidebar-side-min, var(--s-container-sm)));
+    }
+  }
+
+  .l-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--switcher-space, var(--s-space-layout-md));
+
+    > * {
+      flex-grow: 1;
+      flex-basis: calc((var(--switcher-threshold, var(--s-container-lg)) - 100%) * 999);
+      min-inline-size: 0;
+    }
+  }
+
+  .l-center {
+    box-sizing: content-box;
+    max-inline-size: var(--center-max, var(--base-page-max-inline-size));
+    margin-inline: auto;
+    padding-inline: var(--center-gutter, var(--s-space-layout-md));
+  }
+
+  .l-box {
+    padding: var(--box-padding, var(--s-space-layout-md));
+    background-color: var(--box-bg, var(--s-color-surface-raised));
+    border: var(--s-border-width-thin) solid var(--box-border, var(--s-color-border-subtle));
+    border-radius: var(--box-radius, var(--s-radius-lg));
+  }
+
+  .l-reel {
+    display: block;
+    overflow-inline: auto;
+    max-inline-size: 100%;
+
+    @supports (overscroll-behavior-inline: contain) {
+      overscroll-behavior-inline: contain;
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@1.11.0", "--isolated", "--viewport=1440x900"]
+    },
+    "mdn": {
+      "type": "http",
+      "url": "https://mcp.mdn.mozilla.net/"
+    },
+    "google-developer-knowledge": {
+      "type": "http",
+      "url": "https://developerknowledge.googleapis.com/mcp",
+      "headers": {
+        "X-Goog-Api-Key": "${DEVELOPERKNOWLEDGE_API_KEY}"
+      }
+    },
+    "axe": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@deque/axe-auth@1.9.1", "run", "--", "npx", "-y", "axe-mcp-server@1.9.1"],
+      "env": {
+        "AXE_SERVER_URL": "https://axe.deque.com",
+        "AXE_TOKEN_REFRESH_PORT": "9223"
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+@layer base.settings {
+  :where(html) {
+    --base-page-max-inline-size: var(--s-container-wide);
+    --base-scroll-margin-block: var(--s-space-layout-md);
+    --base-measure: 65ch;
+  }
+
+  :where(html:lang(en)) {
+    --base-measure: 34em;
+  }
+
+  :where(html:lang(ja)) {
+    --base-measure: 40em;
+  }
+}

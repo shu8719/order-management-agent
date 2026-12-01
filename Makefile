@@ -10,7 +10,7 @@ backend-check:
 	@echo skip
 
 web-check:
-	@echo skip
+	cd apps/web && pnpm check && pnpm test && pnpm test:e2e
 
 rules-check:
 	@echo skip
