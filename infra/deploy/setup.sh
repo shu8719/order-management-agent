@@ -110,8 +110,10 @@ done
 
 # ---- Cloud Tasks -----------------------------------------------------------
 log "cloud tasks queue $QUEUE"
+# 同時配信は worker の受け口（max-instances 2 × concurrency 5 = 10）に合わせる。超えると 429 が
+# 失敗した試行に数えられ、受け取られないまま再試行を使い切りやすくなる。
 QUEUE_FLAGS=(--location="$REGION" --max-attempts="$MAX_TASK_ATTEMPTS"
-  --min-backoff=10s --max-backoff=300s --max-doublings=4)
+  --min-backoff=10s --max-backoff=300s --max-doublings=4 --max-concurrent-dispatches=10)
 if gcloud tasks queues describe "$QUEUE" --location="$REGION" >/dev/null 2>&1; then
   gcloud tasks queues update "$QUEUE" "${QUEUE_FLAGS[@]}" >/dev/null
   skip "queue $QUEUE exists (retry settings re-applied)"

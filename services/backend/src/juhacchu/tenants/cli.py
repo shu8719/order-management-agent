@@ -84,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
         admin_display_name=args.admin_display_name or args.admin_email,
     )
     print(f"tenant_id={created.tenant_id} admin_uid={created.admin_uid}")
+    # create_tenant は送信に失敗すると例外にするので、ここまで来れば送れている
+    print(f"password-setup mail sent to {args.admin_email.strip().lower()}")
     return 0
 
 

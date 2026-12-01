@@ -1,7 +1,6 @@
 """outbox の送信（dispatch_outbox）と見回り（sweep）、Cloud Tasks の差し替え。"""
 
 from collections.abc import Callable
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -16,9 +15,9 @@ from juhacchu.contract.firestore_docs import OrderSummaryDoc
 from juhacchu.documents.ingest import ingest_document
 from juhacchu.pipeline import sweeper as sweeper_module
 from juhacchu.pipeline.outbox import dispatch_outbox
-from juhacchu.pipeline.runner import MAX_STAGE_ATTEMPTS, claim
+from juhacchu.pipeline.runner import MAX_STAGE_ATTEMPTS, Claimed, claim
 from juhacchu.pipeline.stages import LEASE_SECONDS, Stage
-from juhacchu.pipeline.sweeper import sweep
+from juhacchu.pipeline.sweeper import STALE_QUEUED_SECONDS, sweep
 from juhacchu.settings import Settings
 from juhacchu.testing.fakes import (
     FixedClock,
@@ -424,15 +423,110 @@ def test_sweep_endpoint(deps: WorkerDeps, app_engine: Engine, tenant: UUID) -> N
     assert f"{order_id}-intake-1" in {t.task_name for t in queue.tasks}
 
 
-def test_sweep_skips_orders_whose_lease_is_unset_or_not_processing(
+def task_names(queue: RecordingTaskQueue, order_id: UUID) -> list[str]:
+    return [t.task_name for t in queue.tasks if t.task_name.startswith(str(order_id))]
+
+
+def test_sweep_does_not_requeue_queued_order_until_it_is_stale(
     deps: WorkerDeps, app_engine: Engine, tenant: UUID, queue: RecordingTaskQueue, clock: FixedClock
 ) -> None:
-    order_id = ingest(app_engine, tenant)  # queued のまま
-    clock.advance(timedelta(days=1).total_seconds())
+    order_id = ingest(app_engine, tenant)  # queued のまま（配信は Cloud Tasks の再試行に任せる）
+    sweep(deps, clock.now())  # 送り残しの intake-1 を送る
+    clock.advance(STALE_QUEUED_SECONDS)  # ちょうど600秒: まだ古くない
     sweep(deps, clock.now())
-    assert [t.task_name for t in queue.tasks if str(order_id) in t.task_name] == [
-        f"{order_id}-intake-1"
-    ]
+    assert task_names(queue, order_id) == [f"{order_id}-intake-1"]
+
+
+def test_sweep_requeues_stale_queued_order_with_a_new_task_name(
+    deps: WorkerDeps,
+    app_engine: Engine,
+    operator_engine: Engine,
+    tenant: UUID,
+    queue: RecordingTaskQueue,
+    clock: FixedClock,
+) -> None:
+    """Cloud Tasks が再試行を使い切って捨てたタスクの名前は、しばらく使えない（AlreadyExists は
+    成功扱い）。そこで、試行番号を進めた新しい名前で登録し直す。"""
+    order_id = ingest(app_engine, tenant)
+    sweep(deps, clock.now())
+    clock.advance(STALE_QUEUED_SECONDS + 1)
+
+    report = sweep(deps, clock.now())
+
+    assert report.requeued >= 1
+    assert task_names(queue, order_id) == [f"{order_id}-intake-1", f"{order_id}-intake-2"]
+    row = outbox(operator_engine, order_id, "task")[-1]
+    assert (row.stage, row.attempt, row.sent_at is not None) == ("intake", 2, True)
+    o = order_row(operator_engine, order_id)
+    assert (o.stage, o.status) == ("intake", "queued")
+
+
+def test_stale_queued_requeue_waits_another_period_before_the_next(
+    deps: WorkerDeps, app_engine: Engine, tenant: UUID, queue: RecordingTaskQueue, clock: FixedClock
+) -> None:
+    order_id = ingest(app_engine, tenant)
+    sweep(deps, clock.now())
+    clock.advance(STALE_QUEUED_SECONDS + 1)
+    sweep(deps, clock.now())  # intake-2
+    clock.advance(60)  # 次の見回り（毎分）
+    sweep(deps, clock.now())
+    assert task_names(queue, order_id) == [f"{order_id}-intake-1", f"{order_id}-intake-2"]
+
+    clock.advance(STALE_QUEUED_SECONDS)
+    sweep(deps, clock.now())
+    assert task_names(queue, order_id)[-1] == f"{order_id}-intake-3"
+
+
+def test_stale_queued_order_at_attempt_cap_is_marked_failed(
+    deps: WorkerDeps,
+    app_engine: Engine,
+    operator_engine: Engine,
+    tenant: UUID,
+    queue: RecordingTaskQueue,
+    summaries: RecordingSummaryStore,
+    clock: FixedClock,
+) -> None:
+    order_id = ingest(app_engine, tenant)
+    sweep(deps, clock.now())
+    for _ in range(MAX_STAGE_ATTEMPTS - 1):  # intake-2 .. intake-5
+        clock.advance(STALE_QUEUED_SECONDS + 1)
+        sweep(deps, clock.now())
+    assert task_names(queue, order_id)[-1] == f"{order_id}-intake-{MAX_STAGE_ATTEMPTS}"
+    version = order_row(operator_engine, order_id).version
+
+    clock.advance(STALE_QUEUED_SECONDS + 1)
+    sweep(deps, clock.now())
+
+    assert len(task_names(queue, order_id)) == MAX_STAGE_ATTEMPTS
+    o = order_row(operator_engine, order_id)
+    assert (o.stage, o.status, o.lease_until, o.version) == ("intake", "failed", None, version + 1)
+    assert runs(operator_engine, order_id) == []
+    assert summaries.summaries[(tenant, order_id)].status == "failed"
+    assert all(r.sent_at is not None for r in outbox(operator_engine, order_id))
+
+
+def test_claim_after_stale_requeue_takes_the_issued_attempt_number(
+    deps: WorkerDeps,
+    app_engine: Engine,
+    operator_engine: Engine,
+    tenant: UUID,
+    queue: RecordingTaskQueue,
+    clock: FixedClock,
+) -> None:
+    """登録し直した intake-2 で受け取った試行は 2 番。落ちて期限が切れたときの登録し直しは
+    intake-3 になり、使い済みの intake-2 と重ならない。"""
+    order_id = ingest(app_engine, tenant)
+    sweep(deps, clock.now())
+    clock.advance(STALE_QUEUED_SECONDS + 1)
+    sweep(deps, clock.now())  # intake-2
+
+    claimed = claim(app_engine, tenant, order_id, Stage.intake, clock.now())
+    assert claimed == Claimed(2)
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    sweep(deps, clock.now())
+
+    assert task_names(queue, order_id)[-1] == f"{order_id}-intake-3"
+    assert runs(operator_engine, order_id) == [(2, None, None)]
 
 
 def break_summary_payload(operator_engine: Engine, order_id: UUID) -> None:

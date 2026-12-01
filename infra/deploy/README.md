@@ -39,7 +39,7 @@ build を飛ばすと Artifact Registry の最新のイメージを使う。
 | --- | --- | --- |
 | Cloud Run | `api` | `--allow-unauthenticated`（認証はアプリで Firebase の ID トークン）。SA `api-sa` |
 | Cloud Run | `worker` | `--no-allow-unauthenticated`。`run.invoker` は `tasks-invoker-sa` と `scheduler-sa` だけ。SA `worker-sa` |
-| Cloud Tasks | `pipeline` | maxAttempts=5（= `Settings.max_task_attempts`）、minBackoff=10s、maxBackoff=300s、maxDoublings=4。queue.yaml は使わない |
+| Cloud Tasks | `pipeline` | maxAttempts=5（= `Settings.max_task_attempts`）、minBackoff=10s、maxBackoff=300s、maxDoublings=4、maxConcurrentDispatches=10（worker の 2台 × 同時5）。queue.yaml は使わない |
 | Cloud Scheduler | `sweep` | 毎分 `POST /internal/sweep`、OIDC（`scheduler-sa`、audience = worker の URL） |
 | Cloud SQL | `juhacchu-db` / DB `juhacchu` | PostgreSQL 17、Enterprise、`db-f1-micro`、SSD 10GB。承認済みネットワークなし・クライアント証明書必須（コネクタ経由のみ） |
 | Cloud Storage | `<project>-documents` | 均一アクセス・公開アクセス防止。`api-sa`・`worker-sa` に objectAdmin |

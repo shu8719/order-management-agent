@@ -21,7 +21,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from juhacchu.db.engine import tenant_session
-from juhacchu.db.models import Document, Order, StageRun
+from juhacchu.db.models import Document, Order, Outbox, StageRun
 from juhacchu.pipeline.handlers import StageContext, StageResult
 from juhacchu.pipeline.outbox import add_outbox, dispatch_outbox
 from juhacchu.pipeline.stages import LEASE_SECONDS, NEXT_STAGE, Stage
@@ -90,6 +90,29 @@ def max_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
     return found or 0
 
 
+def max_task_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
+    """その段階で、これまでに outbox に書いたタスクの最大の試行番号（タスク名に使った番号）。"""
+    found = session.execute(
+        select(func.max(Outbox.attempt)).where(
+            Outbox.order_id == order_id, Outbox.kind == "task", Outbox.stage == stage
+        )
+    ).scalar_one()
+    return found or 0
+
+
+def next_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
+    """次に使う試行番号。試行（stage_runs）とタスク名のどちらとも重ならない番号にする。
+
+    受け取り（`claim`）・次の段階のタスク・期限切れの登録し直しがこの番号を使う。まだ受け取られて
+    いないタスク（番号 = 最新の試行 + 1 以上）があれば、その番号をもう一度返す（同じタスク名に
+    なり、Cloud Tasks 側で1つにまとまる）。受け取りもこの番号を試行番号にするので、見回りが
+    古い `queued` のために進めた番号（`sweeper`）より後の登録し直しが、使い済みの名前と重ならない。
+    """
+    return max(
+        max_attempt(session, order_id, stage) + 1, max_task_attempt(session, order_id, stage)
+    )
+
+
 def _add_transition(
     session: Session, order: Order, stage: Stage, event: Event, now: datetime, attempt: int
 ) -> None:
@@ -135,10 +158,13 @@ def _close_open_runs(runs: list[StageRun], now: datetime) -> None:
             run.finished_at = run.finished_at or now
 
 
-def fail_over_cap(session: Session, order: Order, now: datetime) -> None:
+def fail_over_cap(
+    session: Session, order: Order, now: datetime, *, attempt: int | None = None
+) -> None:
     """試行が上限に達した注文を `failed` にする。
 
-    呼び出し元は注文をロックし、その段階に試行が1つ以上あることを確かめておくこと。
+    呼び出し元は注文をロックしておくこと。その段階の試行（stage_runs）が1つもない場合
+    （タスクが一度も届かなかった `queued`）は、表示に使う試行番号を `attempt` で渡す。
 
     最新の結果が決まっていない試行を `failed`（error 'attempt cap exceeded'）にし、
     それより前の決まっていない試行は discarded にする。
@@ -156,7 +182,10 @@ def fail_over_cap(session: Session, order: Order, now: datetime) -> None:
     order.lease_until = None
     order.version += 1
     order.updated_at = now
-    _add_transition(session, order, stage, "failed", now, runs[0].attempt)
+    shown = runs[0].attempt if runs else attempt
+    if shown is None:
+        raise ValueError("fail_over_cap needs attempt when the stage has no runs")
+    _add_transition(session, order, stage, "failed", now, shown)
 
 
 def claim(
@@ -181,14 +210,15 @@ def claim(
         elif order.status != "queued":
             return AlreadyDone()
         runs = _stage_runs(session, order_id, stage)
-        latest = runs[0].attempt if runs else 0
-        if latest >= MAX_STAGE_ATTEMPTS:
-            fail_over_cap(session, order, now)
+        # 見回りが進めたタスク名の番号を試行番号にも使う（後の登録し直しが使い済みの名前と
+        # 重ならないように）
+        attempt = next_attempt(session, order_id, stage)
+        if attempt > MAX_STAGE_ATTEMPTS:
+            fail_over_cap(session, order, now, attempt=attempt - 1)
             return AttemptCapExceeded()
         if order.status == "queued":
             order.version += 1  # 状態が変わるときだけ版を進める（引継ぎでは進めない）
         _close_open_runs(runs, now)
-        attempt = latest + 1
         order.status = "processing"
         order.lease_until = now + timedelta(seconds=LEASE_SECONDS[stage])
         order.updated_at = now
@@ -264,14 +294,13 @@ def commit_result(
         else:
             order.status = "queued"
             # 初回は 1。同じ段階をやり直すとき（後の区切り）も過去のタスク名と重ならないようにする
-            next_attempt = max_attempt(session, ctx.order_id, next_stage) + 1
             add_outbox(
                 session,
                 tenant_id=ctx.tenant_id,
                 kind="task",
                 order_id=ctx.order_id,
                 stage=next_stage,
-                attempt=next_attempt,
+                attempt=next_attempt(session, ctx.order_id, next_stage),
                 payload={},
             )
         _add_transition(session, order, ctx.stage, "completed", now, ctx.attempt)

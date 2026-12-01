@@ -7,8 +7,11 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import Engine, text
 
+from juhacchu.adapters import firebase_identity
 from juhacchu.api.app import ApiDeps
 from juhacchu.auth.principal import Role
+from juhacchu.settings import Settings
+from juhacchu.tenants import cli as tenants_cli
 from juhacchu.tenants.cli import create_tenant
 from juhacchu.testing.fakes import (
     FakeIdentityAdmin,
@@ -248,6 +251,32 @@ def test_create_tenant_makes_company_first_admin_and_member(operator_engine: Eng
             {"u": uid},
         ).one()
     assert tuple(row) == (tenant_id, "admin", True, "boss@example.com", "社長")
+
+
+def test_cli_create_reports_tenant_and_password_setup_mail(
+    db_urls: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    identity = FakeIdentityAdmin()
+    monkeypatch.setenv("OPERATOR_DATABASE_URL", db_urls["juhacchu_operator"])
+
+    def fake_identity(web_api_key: str) -> FakeIdentityAdmin:
+        return identity
+
+    def fake_store(settings: Settings) -> RecordingSummaryStore:
+        return RecordingSummaryStore()
+
+    monkeypatch.setattr(firebase_identity, "FirebaseIdentityAdmin", fake_identity)
+    monkeypatch.setattr(tenants_cli, "build_summary_store", fake_store)
+
+    code = tenants_cli.main(
+        ["create", "--name", "株式会社CLI", "--admin-email", "Boss@Example.com"]
+    )
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "tenant_id=" in out and "admin_uid=" in out
+    assert "password-setup mail sent to boss@example.com" in out
+    assert identity.setup_mails == ["boss@example.com"]
 
 
 def test_cannot_deactivate_last_active_admin(

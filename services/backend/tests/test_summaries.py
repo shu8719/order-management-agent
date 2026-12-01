@@ -258,8 +258,16 @@ def test_summary_failure_does_not_block_pipeline(world: World) -> None:  # Revie
 def test_summary_redelivery_is_idempotent(world: World, operator_engine: Engine) -> None:
     world.upload()
     world.redeliver_and_sweep_until_idle()
-    summaries_before = dict(world.summaries.summaries)
-    activities_before = dict(world.summaries.activities)
+
+    # DB は他のテストと共有するので、見回りは他社の古い注文も扱う。この会社の文書だけを比べる
+    def own_summaries() -> dict[tuple[UUID, UUID], OrderSummaryDoc]:
+        return {k: v for k, v in world.summaries.summaries.items() if k[0] == world.tenant_id}
+
+    def own_activities() -> dict[tuple[UUID, UUID], ActivityDoc]:
+        return {k: v for k, v in world.summaries.activities.items() if k[0] == world.tenant_id}
+
+    summaries_before = own_summaries()
+    activities_before = own_activities()
 
     # 送った直後、送信済みを書く前に落ちた状態を作る（全部の行が未送信に戻る）
     with operator_engine.begin() as c:
@@ -270,8 +278,8 @@ def test_summary_redelivery_is_idempotent(world: World, operator_engine: Engine)
     world.clock.advance(3600)  # 送り直しの時刻が変わっても、文書は書いた時点のまま
     world.sweep()
 
-    assert world.summaries.summaries == summaries_before
-    assert world.summaries.activities == activities_before
+    assert own_summaries() == summaries_before
+    assert own_activities() == activities_before
 
 
 # ---- 古い要約で新しい要約を上書きしない（版番号） ----
