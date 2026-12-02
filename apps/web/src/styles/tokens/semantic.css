@@ -88,6 +88,25 @@
     --s-color-agent-reply: light-dark(var(--p-color-pink-600), var(--p-color-pink-300));
     --s-color-agent-manager: light-dark(var(--p-color-crimson-600), var(--p-color-crimson-300));
 
+    /* オフィスの絵。キャラクターの色は Light / Dark で変えず、輪郭線も反転させない */
+    --s-color-office-floor: light-dark(var(--p-color-neutral-50), var(--p-color-navy-900));
+    --s-color-office-floor-end: light-dark(var(--p-color-neutral-100), var(--p-color-neutral-900));
+    --s-color-office-skin: var(--p-color-skin);
+    --s-color-office-hair: var(--p-color-hair);
+    --s-color-office-cheek: var(--p-color-cheek);
+    --s-color-office-shirt: var(--p-color-white);
+    --s-color-office-suit: var(--p-color-navy-700);
+    --s-color-office-desk-top: var(--p-color-desk-top);
+    --s-color-office-desk-edge: var(--p-color-desk-edge);
+    --s-color-office-monitor: var(--p-color-navy-700);
+    --s-color-office-screen: light-dark(var(--p-color-screen), var(--p-color-screen-dark));
+    --s-color-office-plant: var(--p-color-plant);
+    --s-color-office-paper: var(--p-color-white);
+    --s-color-office-paper-fold: var(--p-color-paper-fold);
+    --s-color-office-paper-line: var(--p-color-paper-line);
+    --s-color-office-paper-text: var(--p-color-neutral-800);
+    --s-color-bubble-border: light-dark(var(--p-color-neutral-800), var(--p-color-neutral-400));
+
     /* Typography */
     --s-font-family-display: var(--p-font-rounded);
     --s-font-family-body: var(--p-font-gothic);

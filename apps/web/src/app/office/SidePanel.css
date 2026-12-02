@@ -1,0 +1,89 @@
+@layer components {
+  .side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+    padding-block: var(--s-space-layout-sm);
+    padding-inline: var(--s-space-layout-md);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+  }
+
+  .side-panel-title {
+    font-size: var(--s-font-size-lg);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .side-panel-empty,
+  .side-panel-note {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .side-panel-action {
+    inline-size: 100%;
+  }
+
+  .review-queue-list,
+  .activity-log-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .review-queue-item {
+    display: grid;
+    grid-template-areas:
+      'number customer wait'
+      'reason reason reason';
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--s-space-layout-3xs) var(--s-space-layout-xs);
+    padding-block: var(--s-space-layout-2xs);
+    border-block-end: var(--s-divider-width-thin) solid var(--s-color-border-subtle);
+  }
+
+  .review-queue-number {
+    grid-area: number;
+    color: var(--s-color-primary-strong);
+    font-weight: var(--s-font-weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .review-queue-customer {
+    grid-area: customer;
+    font-weight: var(--s-font-weight-bold);
+    overflow-wrap: anywhere;
+  }
+
+  .review-queue-wait {
+    grid-area: wait;
+    color: var(--s-color-state-waiting-text);
+    font-weight: var(--s-font-weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .review-queue-reason {
+    grid-area: reason;
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .activity-log-item {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--s-space-layout-xs);
+    padding-block: var(--s-space-layout-3xs);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .activity-log-time {
+    color: var(--s-color-text-tertiary);
+  }
+
+  .activity-log-agent {
+    font-family: var(--s-font-family-display);
+    font-weight: var(--s-font-weight-bold);
+  }
+}

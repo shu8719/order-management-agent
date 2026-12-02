@@ -3,6 +3,12 @@
     /* 紺の上では、focus ring を明るい青にする */
     --s-focus-ring-color: var(--s-color-nav-focus);
 
+    background-color: var(--s-color-nav-bg);
+    color: var(--s-color-nav-text);
+  }
+
+  /* 背景は外側 (グリッドの行の高さいっぱい) に付け、中身だけを画面に貼り付ける */
+  .side-nav-inner {
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-md);
@@ -11,8 +17,6 @@
     block-size: 100svb;
     padding-block: var(--s-space-layout-md);
     padding-inline: var(--s-space-layout-sm);
-    background-color: var(--s-color-nav-bg);
-    color: var(--s-color-nav-text);
   }
 
   .side-nav-brand {
@@ -85,7 +89,7 @@
 
   /* 枠が狭いとき (1 列) は、ナビを本文の上に横並びで折り返す */
   @container app-shell (width < 52rem) {
-    .side-nav {
+    .side-nav-inner {
       flex-flow: row wrap;
       align-items: center;
       position: static;

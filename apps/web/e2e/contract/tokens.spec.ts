@@ -35,6 +35,13 @@ const pairs: readonly Pair[] = [
     ['surface-base', 'surface-raised'].map((bg) => ({ fg, bg, min: 3 })),
   ),
   { fg: 'nav-focus', bg: 'nav-bg', min: 3 },
+  // AIオフィス: 紙の注文番号、確認待ちの「!」、失敗の印、確認待ちの件数と待ち時間、パネルのリンク
+  { fg: 'office-paper-text', bg: 'office-paper', min: 4.5 },
+  { fg: 'outline', bg: 'state-waiting', min: 4.5 },
+  { fg: 'text-inverse', bg: 'danger', min: 4.5 },
+  { fg: 'state-waiting-text', bg: 'surface-raised', min: 4.5 },
+  { fg: 'primary-strong', bg: 'surface-raised', min: 4.5 },
+  { fg: 'bubble-border', bg: 'surface-raised', min: 3 },
 ];
 
 /** token の色を、canvas に塗って sRGB の画素として読み、相対輝度のコントラスト比を返す。 */
@@ -105,5 +112,33 @@ test.describe('tokens @contract', () => {
       return names.filter((name) => style.getPropertyValue(name).trim() === '');
     });
     expect(missing).toEqual([]);
+  });
+
+  test('係の色は、状態の色 (作業中=青・確認待ち=橙・完了=緑) と色相が 20° 以上離れている', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    const tooClose = await page.evaluate(() => {
+      const probe = document.createElement('div');
+      document.body.append(probe);
+      function hue(token: string): number {
+        probe.style.color = `oklch(from var(--s-color-${token}) l c h)`;
+        const match = /oklch\(\S+ \S+ (\S+)\)/.exec(getComputedStyle(probe).color);
+        if (!match) throw new Error(`--s-color-${token} の色相が読めない`);
+        return Number(match[1]);
+      }
+      const agents = ['intake', 'extraction', 'matching', 'allocation', 'reply', 'manager'];
+      const states = ['working', 'waiting', 'done'];
+      const result = agents.flatMap((agent) =>
+        states.flatMap((state) => {
+          const diff = Math.abs(hue(`agent-${agent}`) - hue(`state-${state}`)) % 360;
+          const distance = Math.min(diff, 360 - diff);
+          return distance < 20 ? [`${agent} / ${state}: ${Math.round(distance)}°`] : [];
+        }),
+      );
+      probe.remove();
+      return result;
+    });
+    expect(tooClose).toEqual([]);
   });
 });

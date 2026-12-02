@@ -1,7 +1,7 @@
 import { ViewTransition } from 'react';
 import { Outlet, useLocation, useMatches } from 'react-router';
 import { useDataSource } from '../shared/data/data-source-context';
-import { useOrderSummaries } from '../shared/data/use-order-summaries';
+import { useOrderSummaries } from '../shared/data/use-subscriptions';
 import { latestUpdatedAt } from '../shared/domain/order-summary';
 import { screenTitle } from '../shared/routing/screen-handle';
 import './AppShell.css';

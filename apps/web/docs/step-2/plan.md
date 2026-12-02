@@ -24,6 +24,7 @@
   - 動きを減らす設定では、紙は次の机へ瞬時に移る。
 - 右に、`確認待ち` の見出しのパネル (注文番号・取引先・理由・待ち時間と `確認を始める`) と、`活動ログ` (新しい順。`ActivityDoc`、`DataSource.subscribeActivity`) がある。
 - 架空データ版の入口が `OrderSummary` の配列と活動ログを返し、更新を模擬する。更新で、再読み込みなしに机の状態・数字・パネル・ログが変わる。
+  - 更新の模擬は、URL に `?simulate=1` を付けたときだけ 4 秒ごとに動く (既定では動かさず、単体テスト・E2E・スクリーンショットの結果を毎回同じにする)。仕上げの「デモの流れの再生」(`?demo=1`) とは別のもの。
 - 係の状態を、`OrderSummary` の配列から計算する純粋関数 `deriveAgentStates(summaries, now): AgentState[]` を `src/app/shared/domain/agent-state.ts` に置く。規則は `docs/prd.md` 「5. 係の状態の計算規則」。
 
 ## Non-Goals
@@ -39,7 +40,7 @@
 - 机の動き: CSS アニメーションで作り、`prefers-reduced-motion` で止める。
 - 状態の色: `light-dark()` と `color-mix()` を使うトークンで、Light と Dark の両方で読める色にする。
 - 紙の移動: Motion の `layoutId` と `AnimatePresence` (`LazyMotion` の中で `m.*`)。Motion には位置・大きさ・透明度・回転だけを任せ、色・影は CSS のトークンで書く。
-- 係の注文一覧の開閉: `@starting-style` と `transition-behavior: allow-discrete` (`docs/css-ui/features.md`)。
+- 係の注文一覧の開閉: `@starting-style` と `transition-behavior: allow-discrete` (`docs/css-ui/features.md`。`transition-behavior` は `@supports` で包む)。
 
 ## Definition of Done
 

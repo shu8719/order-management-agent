@@ -120,6 +120,24 @@ export default defineConfig([
     },
   },
   {
+    // shared/ のテストも、テスト用の補助 (src/test/) を使ってよい
+    files: ['src/app/shared/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\./\\.\\./(?!(\\.\\./)*test/)',
+              message:
+                'shared/ は app-state.tsx と feature に依存しない (テストは src/test/ も可)。',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['*.{js,mjs,ts}', 'e2e/**/*.ts'],
     languageOptions: {
       globals: globals.node,

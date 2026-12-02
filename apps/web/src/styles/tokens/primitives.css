@@ -170,6 +170,18 @@
     --p-color-crimson-600: oklch(45% 0.15 18deg);
     --p-color-crimson-300: oklch(72% 0.12 18deg);
 
+    /* オフィスの絵 (キャラクター・机・紙)。モック A1 の色を oklch にしたもの */
+    --p-color-skin: oklch(90% 0.045 65deg);
+    --p-color-hair: oklch(30% 0.015 262deg);
+    --p-color-cheek: oklch(78% 0.09 15deg);
+    --p-color-desk-top: oklch(89% 0.012 262deg);
+    --p-color-desk-edge: oklch(80% 0.018 262deg);
+    --p-color-screen: oklch(89% 0.05 262deg);
+    --p-color-screen-dark: oklch(78% 0.08 262deg);
+    --p-color-plant: oklch(68% 0.08 160deg);
+    --p-color-paper-fold: oklch(92% 0.008 262deg);
+    --p-color-paper-line: oklch(70% 0.025 262deg);
+
     /* Typography (1em = ユーザー設定を基準に pow() で等比導出、max/min <= 1.125) */
 
     /* 本文・表・入力欄は OS の日本語ゴシック。見出し・係名・吹き出し・ボタンは同梱した丸ゴシック */

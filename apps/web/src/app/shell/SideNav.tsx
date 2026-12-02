@@ -35,25 +35,27 @@ interface SideNavProps {
 export function SideNav({ user, footer }: SideNavProps) {
   return (
     <div className="side-nav">
-      <p className="side-nav-brand">受発注AI</p>
-      <nav aria-label="メイン">
-        <ul className="side-nav-list">
-          {items.map(({ to, label, Icon, end }) => (
-            <li key={to}>
-              <NavLink className="side-nav-link" to={to} end={end}>
-                <Icon className="side-nav-icon" />
-                <span>{label}</span>
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className="side-nav-footer">
-        <section className="side-nav-user" aria-label="ログイン中の利用者">
-          <p className="side-nav-user-name">{user.displayName}</p>
-          <p className="side-nav-user-role">{roleLabels[user.role]}</p>
-        </section>
-        {footer}
+      <div className="side-nav-inner">
+        <p className="side-nav-brand">受発注AI</p>
+        <nav aria-label="メイン">
+          <ul className="side-nav-list">
+            {items.map(({ to, label, Icon, end }) => (
+              <li key={to}>
+                <NavLink className="side-nav-link" to={to} end={end}>
+                  <Icon className="side-nav-icon" />
+                  <span>{label}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="side-nav-footer">
+          <section className="side-nav-user" aria-label="ログイン中の利用者">
+            <p className="side-nav-user-name">{user.displayName}</p>
+            <p className="side-nav-user-role">{roleLabels[user.role]}</p>
+          </section>
+          {footer}
+        </div>
       </div>
     </div>
   );
