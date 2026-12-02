@@ -130,6 +130,13 @@
 
 - **Tailwind CSS は使わない。** ハーネスの `@layer` とデザイントークン（`--s-*`）を stylelint で強制する仕組みと衝突するため。
 - **ハーネスのリポジトリは参考として扱う。** upstream（sakupi01 さんのリポジトリ）の履歴は引き継がず、このアプリ用の新しいリポジトリを作り、ハーネスの設定ファイルを持ち込んで書き換える。
+- **画面の見た目と動きは別の設計書で決めた。** 絵柄・配色・書体・キャラクター・動きは [2026-12-01-ui-visual-design.md](2026-12-01-ui-visual-design.md)（以下「見た目の設計書」）に置く。絵柄はポップ・イラスト（A）、配色はコーポレート・ネイビー（A1）、注文の確認は「係が話しかける＋判子で承認」（R1）。
+- **動きには Motion for React（`motion`）を使う**（依頼者。見た目の設計書 4.4）。注文書の紙が机から机へ移る動きと、出る・消える動きに使う。使い方は次の 4 つの決まりに従う（見た目の設計書 5.4）。
+  1. `motion` を依存に足し、必要な部分だけ読み込む（`LazyMotion` と `domAnimation`、要素は `m.*`）。追加は数十 KB 程度に収める。
+  2. 動きを減らす設定には、アプリの根元に置く `MotionConfig reducedMotion="user"` で対応する。
+  3. ハーネスの CSS 検査は Motion が付けるスタイルに効かないので、Motion は動き（位置・大きさ・透明度・回転）にだけ使い、色・余白・枠・影は CSS（Semantic token）で書く。この決まりを `apps/web/AGENTS.md` に置く。
+  4. この設計書と `apps/web/AGENTS.md` に「Motion を使う」と書く。
+- **書体とアイコンは同梱する。** 見出し・係名・吹き出しなどは M PLUS Rounded 1c（`@fontsource/m-plus-rounded-1c`、SIL OFL）、ナビとボタンのアイコンは Lucide（`lucide-react`、ISC）。会場のネットワークに頼らないよう、外部 CDN から読まない（見た目の設計書 3 章・5.2・5.7）。
 
 ## 6. システム全体の構成
 
@@ -162,7 +169,7 @@
 
 | 領域 | 採用 |
 | --- | --- |
-| 画面 | React 19 + TypeScript + Vite（ハーネス）、ルーター（13.2）、Firebase JS SDK（Auth・Firestore） |
+| 画面 | React 19 + TypeScript + Vite（ハーネス）、ルーター（13.2）、Firebase JS SDK（Auth・Firestore）、Motion for React（`motion`。画面の中の動き。5.4）、M PLUS Rounded 1c（`@fontsource/m-plus-rounded-1c`）、Lucide（`lucide-react`） |
 | API・処理 | Python、FastAPI、Google ADK、Cloud Run（`api` / `worker`）、Cloud Tasks、Cloud Scheduler（1分ごとの見回り。7.4） |
 | AI | Gemini 3.5 Flash（読取）、Gemini 3.1 Flash-Lite（受付の分類・回答の下書き）、Vertex AI 経由。実装時に Vertex AI での正式なモデルIDを確かめる |
 | 画像処理 | OpenCV（傾き・かすれの補正）、pypdfium2（PDFの画像化） |
@@ -458,6 +465,8 @@ CSVの列（初期値・判断）: 受注番号, 取引先コード, 取引先�
 - 時刻はハーネスのまま Temporal で扱う。表示は `Asia/Tokyo`。
 - ハーネスの E2E テスト（`pnpm test:e2e`。本番ビルドを `vite preview` で開く）と単体テストは、架空データ版で動かす。Firebase やAPIにはつながない。
 - 表示言語は日本語。UI 表記の正本は `docs/spec/ui-spec.md` に置く。
+- **動き**: 画面の中で物が場所を移る・出る・消える動きは Motion for React で書き、5.4 の 4 つの決まりを Web UI の節に置く。画面の切り替えは View Transitions、繰り返しの小さな動きは CSS アニメーション、ポップオーバー・ダイアログの開閉は CSS（`@starting-style`）と使い分ける（見た目の設計書 5.4 の表）。Motion の動きも、ハーネスの「動きのある UI」の手順（`requestAnimationFrame` ごとに値を積んで全フレームで確かめる）で確認する。
+- 見た目と動きの正本は [見た目の設計書](2026-12-01-ui-visual-design.md) とし、`docs/spec/ui-spec.md` と `docs/design/design-system.md` から参照する。
 
 ### 13.3 ステップ計画（案）
 
