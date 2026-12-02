@@ -1,8 +1,13 @@
 @layer global.styles {
   html {
-    font-family: var(--s-font-family-sans);
+    font-family: var(--s-font-family-body);
     font-size: var(--s-font-size-base);
     line-height: var(--s-line-height-base);
+  }
+
+  /* 見出しとボタンは丸ゴシック (A1)。本文・表・入力欄は OS の日本語ゴシックのまま */
+  :where(h1, h2, h3, h4, h5, h6, button) {
+    font-family: var(--s-font-family-display);
   }
 
   :where(h1, h2, h3, h4, h5, h6) {
@@ -39,8 +44,13 @@
     margin-block-start: var(--s-space-gutter-sm);
   }
 
-  :where(code, kbd, samp, pre, time) {
+  :where(code, kbd, samp, pre) {
     font-family: var(--s-font-family-mono);
+  }
+
+  /* 時刻と数字は桁をそろえる */
+  :where(time, td) {
+    font-variant-numeric: tabular-nums;
   }
 
   :where(article, section, aside) {

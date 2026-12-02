@@ -1,1 +1,55 @@
 /* 共有 UI コンポーネントの置き場所 (@layer components { ... } 内に書く) */
+
+@layer components {
+  /* ボタン。見出しと同じ丸ゴシック (typography.css) */
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-space-layout-2xs);
+    min-block-size: var(--s-size-control-min);
+    padding-block: var(--s-space-layout-3xs);
+    padding-inline: var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid transparent;
+    border-radius: var(--s-radius-md);
+    font-weight: var(--s-font-weight-bold);
+    line-height: var(--s-line-height-tight);
+    text-decoration: none;
+    transition: background-color var(--s-duration-fast) var(--s-ease-out);
+  }
+
+  .button-primary {
+    background-color: var(--s-color-primary);
+    color: var(--s-color-primary-contrast);
+    box-shadow: var(--s-shadow-soft);
+
+    &:hover {
+      background-color: var(--s-color-primary-strong);
+    }
+  }
+
+  .button-icon {
+    inline-size: var(--s-icon-size-inline-md);
+    block-size: var(--s-icon-size-inline-md);
+  }
+
+  /* 1 行の入力欄 */
+  .input {
+    min-block-size: var(--s-size-control-min);
+    padding-block: var(--s-space-layout-3xs);
+    padding-inline: var(--s-space-layout-xs);
+    border: var(--s-border-width-thin) solid var(--s-color-border-control);
+    border-radius: var(--s-radius-md);
+    background-color: var(--s-color-surface-raised);
+    color: var(--s-color-text-primary);
+
+    &::placeholder {
+      color: var(--s-color-text-tertiary);
+      opacity: 1;
+    }
+
+    &:user-invalid {
+      border-color: var(--s-color-danger);
+    }
+  }
+}

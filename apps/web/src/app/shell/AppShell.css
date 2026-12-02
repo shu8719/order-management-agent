@@ -1,0 +1,75 @@
+@layer components {
+  /* 枠の幅で、左のナビと本文の 2 列から、上にナビを積む 1 列へ切り替える (Container Queries) */
+  .app-shell {
+    container: app-shell / inline-size;
+  }
+
+  .app-shell-skip-link {
+    position: absolute;
+    inset-block-start: var(--s-space-layout-2xs);
+    inset-inline-start: var(--s-space-layout-2xs);
+    z-index: var(--s-z-overlay);
+    padding-block: var(--s-space-layout-3xs);
+    padding-inline: var(--s-space-layout-sm);
+    border-radius: var(--s-radius-md);
+    background-color: var(--s-color-surface-raised);
+    color: var(--s-color-primary-strong);
+    font-weight: var(--s-font-weight-bold);
+
+    &:not(:focus-visible) {
+      clip-path: inset(50%);
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+  }
+
+  .app-shell-layout {
+    display: grid;
+    grid-template-columns: minmax(13rem, 15rem) minmax(0, 1fr);
+    min-block-size: 100svb;
+  }
+
+  .app-shell-content {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .app-shell-main {
+    flex-grow: 1;
+    padding: var(--s-space-layout-md);
+    background-image: linear-gradient(var(--s-color-surface-base), var(--s-color-surface-page-end));
+
+    &:focus:not(:focus-visible) {
+      outline: none;
+    }
+  }
+
+  @container app-shell (width < 52rem) {
+    .app-shell-layout {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto 1fr;
+    }
+  }
+
+  /* 画面の切り替え (React の <ViewTransition default="screen-change">)。本文だけを短く cross-fade する */
+  ::view-transition-group(.screen-change) {
+    animation-duration: var(--s-duration-slow);
+    animation-timing-function: var(--s-ease-out);
+  }
+
+  ::view-transition-old(.screen-change),
+  ::view-transition-new(.screen-change) {
+    animation-duration: var(--s-duration-slow);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation: none;
+    }
+  }
+}

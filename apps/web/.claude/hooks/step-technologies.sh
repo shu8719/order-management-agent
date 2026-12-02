@@ -24,8 +24,9 @@ git diff --relative --no-color --no-ext-diff -U0 --end-of-options "$base" -- src
     /^\+/ && file != "" { print file > paths; print substr($0, 2) > lines }
   '
 git ls-files --others --exclude-standard -- src ':(exclude,glob)src/**/*.test.ts' ':(exclude,glob)src/**/*.test.tsx' > "$tmp/untracked"
+# awk は起動のたびに > で書き直すので、ファイルごとの awk は追記 (>>) にする
 while IFS= read -r f; do
-  awk -v f="$f" -v paths="$tmp/paths" -v lines="$tmp/lines" '{ print f > paths; print > lines }' "$f"
+  awk -v f="$f" -v paths="$tmp/paths" -v lines="$tmp/lines" '{ print f >> paths; print >> lines }' "$f"
 done < "$tmp/untracked"
 touch "$tmp/paths" "$tmp/lines"
 
