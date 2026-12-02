@@ -1,0 +1,114 @@
+@layer components {
+  /* 幅で表とカードを切り替えるため、表を包む要素を容器にする (Container Queries) */
+  .master-table-area {
+    container: master-table / inline-size;
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+  }
+
+  .master-table {
+    & th,
+    & td {
+      vertical-align: top;
+      text-align: start;
+    }
+
+    & tbody th {
+      color: var(--s-color-text-primary);
+    }
+  }
+
+  .master-table .master-table-numeric {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  .master-table-name {
+    min-inline-size: 10rem;
+    white-space: normal;
+  }
+
+  .master-table-stock {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .master-table-as-of,
+  .master-table-none {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-xs);
+  }
+
+  .master-table-incoming {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* 9 列が入らない幅では、品目ごとのカードに積み、列の名前を data-label から出す */
+  @container master-table (width < 60rem) {
+    .master-table,
+    .master-table :is(tbody, tr, th, td) {
+      display: block;
+    }
+
+    .master-table thead {
+      display: none;
+    }
+
+    .master-table tbody {
+      display: grid;
+      gap: var(--s-space-layout-2xs);
+      padding: var(--s-space-layout-2xs);
+    }
+
+    .master-table tr {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+      gap: var(--s-space-layout-2xs);
+      padding: var(--s-space-layout-xs);
+      border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+      border-radius: var(--s-radius-md);
+    }
+
+    .master-table :is(th, td) {
+      padding: 0;
+      border-block-end: 0;
+      white-space: normal;
+    }
+
+    .master-table tbody th {
+      grid-column: 1 / -1;
+      font-size: var(--s-font-size-base);
+    }
+
+    .master-table td {
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-space-layout-3xs);
+    }
+
+    .master-table td::before {
+      content: attr(data-label);
+      color: var(--s-color-text-secondary);
+      font-size: var(--s-font-size-xs);
+      font-weight: var(--s-font-weight-bold);
+    }
+
+    .master-table .master-table-numeric {
+      text-align: start;
+    }
+
+    .master-table-stock {
+      align-items: flex-start;
+    }
+
+    .master-table-name {
+      grid-column: 1 / -1;
+      min-inline-size: 0;
+    }
+  }
+}

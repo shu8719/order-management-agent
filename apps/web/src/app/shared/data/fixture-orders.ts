@@ -1,6 +1,6 @@
 import { countByTab, isInTab } from '../domain/order-tabs';
 import type {
-  CustomerRef,
+  Customer,
   OrderDetail,
   OrderListPage,
   OrderListQuery,
@@ -16,7 +16,7 @@ import type {
 export const orderPageSize = 20;
 
 /** 品番マスタ (架空)。照合係の候補にもここから出す */
-export const fixtureProducts: readonly Product[] = [
+const stockProducts: readonly Product[] = [
   ['HB-M8-30', '六角ボルト M8×30 半ねじ', '本', 18],
   ['HB-M8-30F', '六角ボルト M8×30 全ねじ', '本', 16],
   ['HN-M8', '六角ナット M8', '個', 6],
@@ -24,27 +24,46 @@ export const fixtureProducts: readonly Product[] = [
   ['SB-M6-20', 'なべ小ねじ M6×20', '本', 5],
   ['AB-50', 'アングルブラケット 50', '個', 120],
   ['SP-12', 'スプリングピン 12mm', '本', 9],
-].map(([code, name, unit, price]) => ({
+].map(([code, name, unit, price]): Product => ({
   id: `product-${String(code)}`,
   code: String(code),
   name: String(name),
   unit: String(unit),
   unit_price: Number(price),
-  kind: 'stock' as const,
+  kind: 'stock',
   lead_time_days: null,
 }));
 
+/** 品番マスタ (架空)。受注生産品は在庫を持たず、製作日数で納期を決める */
+export const fixtureProducts: readonly Product[] = [
+  ...stockProducts,
+  {
+    id: 'product-CB-200',
+    code: 'CB-200',
+    name: '特注ブラケット 200',
+    unit: '個',
+    unit_price: 3800,
+    kind: 'make_to_order',
+    lead_time_days: 14,
+  },
+];
+
 /** 取引先 (架空) */
-export const fixtureCustomers: readonly CustomerRef[] = [
+export const fixtureCustomers: readonly Customer[] = [
   '東山製作所',
   '西川商店',
   '北浜工業',
   '南町金物',
   '中央機工',
-].map((name) => ({ id: `customer-${name}`, name }));
+].map((name, index) => ({
+  id: `customer-${name}`,
+  name,
+  email: `order${index + 1}@example.com`,
+  fax: null,
+}));
 
 /** 明細の行に順に使う品目 (品番が決まらない行の候補になる全ねじは除く) */
-const lineProducts = fixtureProducts.filter((p) => p.code !== 'HB-M8-30F');
+const lineProducts = stockProducts.filter((p) => p.code !== 'HB-M8-30F');
 
 /** 原本のページ画像 (public/fixtures/ に置いた架空の注文書) */
 const pageImages = ['/fixtures/order-page-1.svg', '/fixtures/order-page-2.svg'];

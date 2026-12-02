@@ -1,7 +1,8 @@
 import { Building, Inbox, ListOrdered, Package, Settings, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router';
-import type { CurrentUser, Role } from '../shared/data/data-source';
+import type { CurrentUser } from '../shared/data/data-source';
+import { roleLabels } from '../shared/ui/role-labels';
 import './SideNav.css';
 
 interface NavItem {
@@ -20,12 +21,6 @@ const items: readonly NavItem[] = [
   { to: '/master', label: '品番マスタ・在庫', Icon: Package },
   { to: '/settings', label: '設定', Icon: Settings },
 ];
-
-const roleLabels: Record<Role, string> = {
-  admin: '管理者',
-  approver: '受注担当',
-  viewer: '閲覧者',
-};
 
 interface SideNavProps {
   user: CurrentUser;

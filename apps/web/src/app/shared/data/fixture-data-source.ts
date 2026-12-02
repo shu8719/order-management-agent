@@ -16,13 +16,8 @@ import {
   upload,
   type OperationResult,
 } from './fixture-operations';
-import {
-  fixtureCustomers,
-  fixtureDetail,
-  fixtureProducts,
-  fixtureReview,
-  queryOrders,
-} from './fixture-orders';
+import { createMasterStore } from './fixture-master-store';
+import { fixtureDetail, fixtureReview, queryOrders } from './fixture-orders';
 import {
   approveOrder,
   rejectOrder,
@@ -124,7 +119,22 @@ export function createFixtureDataSource(options: FixtureOptions = {}): FixtureDa
     return apply(result);
   }
 
-  const catalog = { products: fixtureProducts, customers: fixtureCustomers };
+  const master = createMasterStore({
+    now,
+    exportedLines: (ids) =>
+      ids.flatMap((exportId) =>
+        exports.orderIds(exportId).flatMap((orderId) => {
+          const summary = summariesValue.get().find((s) => s.id === orderId);
+          return summary ? detailOf(summary).lines : [];
+        }),
+      ),
+    markReflected: (ids, importId) => exports.markReflected(ids, importId),
+  });
+
+  // 承認で品番と取引先を引くときは、今の品番マスタと取引先を使う
+  async function catalog() {
+    return { products: await master.listProducts(), customers: await master.listCustomers() };
+  }
 
   return {
     getCurrentUser: () => users[role],
@@ -149,7 +159,14 @@ export function createFixtureDataSource(options: FixtureOptions = {}): FixtureDa
     approveOrder: async (id, input) => {
       const summary = findOrder(id);
       return applyReview(
-        approveOrder(summariesValue.get(), summary, detailOf(summary), input, catalog, now()),
+        approveOrder(
+          summariesValue.get(),
+          summary,
+          detailOf(summary),
+          input,
+          await catalog(),
+          now(),
+        ),
       );
     },
     rejectOrder: async (id, input) => {
@@ -162,8 +179,7 @@ export function createFixtureDataSource(options: FixtureOptions = {}): FixtureDa
       const summary = findOrder(id);
       return applyReview(retryOrder(summariesValue.get(), summary, detailOf(summary), now()));
     },
-    listCustomers: async () => fixtureCustomers,
-    listProducts: async () => fixtureProducts,
+    ...master,
     approveBatch: async (items) => apply(approveBatch(summariesValue.get(), items, now())),
     getExportStatus: async () => exports.status(summariesValue.get()),
     createExport: async () => exports.create(summariesValue.get(), now()),
@@ -174,8 +190,9 @@ export function createFixtureDataSource(options: FixtureOptions = {}): FixtureDa
 // CSV 出力。出力した注文を覚えておき、まだ出力していない確定の注文だけを次に出力する
 function createExports() {
   const exported = new Set<string>();
-  const records: ReturnType<typeof newExport>[] = [];
+  let records: ReturnType<typeof newExport>[] = [];
   const files = new Map<string, string>();
+  const ordersOf = new Map<string, readonly string[]>();
   const pendingOf = (summaries: readonly OrderSummary[]) =>
     summaries.filter((s) => s.status === 'confirmed' && !exported.has(s.id));
   return {
@@ -187,9 +204,21 @@ function createExports() {
       const orders = pendingOf(summaries);
       const record = newExport(orders.length, at, records.length + 1);
       orders.forEach((o) => exported.add(o.id));
-      records.unshift(record);
+      records = [record, ...records];
       files.set(record.id, exportCsv(orders));
+      ordersOf.set(
+        record.id,
+        orders.map((o) => o.id),
+      );
       return record;
+    },
+    /** その出力に入っていた注文の ID */
+    orderIds: (id: string) => ordersOf.get(id) ?? [],
+    /** 在庫の取り込みで「この在庫表に反映済み」と選ばれた出力に印を付ける */
+    markReflected(ids: readonly string[], importId: string) {
+      records = records.map((r) =>
+        ids.includes(r.id) ? { ...r, reflected_in_import_id: importId } : r,
+      );
     },
     download(id: string) {
       const csv = files.get(id);

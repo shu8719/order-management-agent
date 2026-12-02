@@ -1,0 +1,198 @@
+@layer components {
+  .settings-page {
+    container: settings-page / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .settings-page-note,
+  .settings-loading {
+    color: var(--s-color-text-secondary);
+  }
+
+  /* 節を 2 列に並べ、幅が足りなければ 1 列にする (Container Queries) */
+  .settings-page-layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--s-space-layout-md);
+  }
+
+  .settings-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+    min-inline-size: 0;
+    padding: var(--s-space-layout-md);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+  }
+
+  .settings-section[data-wide='true'] {
+    grid-column: 1 / -1;
+  }
+
+  .settings-section-title {
+    font-size: var(--s-font-size-lg);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .settings-subtitle {
+    font-size: var(--s-font-size-base);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .settings-note {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .settings-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .settings-field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-space-layout-3xs);
+
+    & label {
+      font-weight: var(--s-font-weight-bold);
+    }
+
+    & .input {
+      inline-size: min(100%, 20rem);
+    }
+  }
+
+  .settings-field .settings-number {
+    inline-size: 8rem;
+    text-align: end;
+  }
+
+  .settings-inline-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .settings-fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-2xs);
+    padding: var(--s-space-layout-xs) var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-md);
+
+    & legend {
+      padding-inline: var(--s-space-layout-3xs);
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  .settings-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-space-layout-2xs) var(--s-space-layout-sm);
+  }
+
+  .settings-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  }
+
+  .settings-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-space-layout-2xs);
+    min-block-size: var(--s-size-target-min);
+  }
+
+  .settings-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .settings-saved {
+    color: var(--s-color-success-text);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .settings-error {
+    color: var(--s-color-danger-text);
+    font-weight: var(--s-font-weight-bold);
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  .settings-values {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-xs);
+    margin: 0;
+  }
+
+  .settings-value {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+
+    & dt {
+      color: var(--s-color-text-secondary);
+      font-size: var(--s-font-size-sm);
+    }
+
+    & dd {
+      margin: 0;
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  /* 名前・役割・状態・ボタンは折り返さず、メールアドレスだけを折り返す */
+  .settings-table {
+    & th,
+    & td {
+      vertical-align: middle;
+      text-align: start;
+    }
+
+    & .settings-email {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    & tbody th {
+      color: var(--s-color-text-primary);
+    }
+  }
+
+  .settings-none {
+    color: var(--s-color-text-secondary);
+  }
+
+  .settings-user-state {
+    font-weight: var(--s-font-weight-bold);
+
+    &[data-active='false'] {
+      color: var(--s-color-text-secondary);
+    }
+  }
+
+  @container settings-page (width < 64rem) {
+    .settings-page-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

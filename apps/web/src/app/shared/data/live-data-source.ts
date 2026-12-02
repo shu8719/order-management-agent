@@ -24,6 +24,16 @@ export function createLiveDataSource(): DataSource {
     rejectOrder: notImplemented,
     retryOrder: notImplemented,
     listCustomers: notImplemented,
+    putCustomers: notImplemented,
     listProducts: notImplemented,
+    putProducts: notImplemented,
+    listInventory: notImplemented,
+    createInventoryImport: notImplemented,
+    applyInventoryImport: notImplemented,
+    getSettings: notImplemented,
+    putSettings: notImplemented,
+    listUsers: notImplemented,
+    inviteUser: notImplemented,
+    deactivateUser: notImplemented,
   };
 }

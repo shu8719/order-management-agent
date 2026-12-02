@@ -72,6 +72,40 @@ export type BatchApproveResult = components['schemas']['BatchApproveResponse'];
 
 export type CustomerRef = components['schemas']['CustomerRef'];
 
+/** 取引先 (GET /customers)。名前のほか、メールと FAX の宛先を持つ */
+export type Customer = components['schemas']['CustomerOut'];
+
+export type TenantSettings = components['schemas']['TenantSettings'];
+
+export type User = components['schemas']['UserOut'];
+
+export type InviteInput = components['schemas']['InviteRequest'];
+
+export type InventoryImportDraft = components['schemas']['InventoryImportDraft'];
+
+export type ApplyImportRequest = components['schemas']['ApplyImportRequest'];
+
+/**
+ * 品番マスタ・在庫の一覧の 1 行。仮引当数と入荷予定は contract (GET /inventory) にまだ無いので、
+ * 架空データ版だけが持つ (本物版では null と空)。
+ */
+export interface InventoryRow {
+  readonly product: components['schemas']['ProductOut'];
+  readonly onHand: number | null;
+  /** 在庫数の時点 (日付) */
+  readonly asOf: string | null;
+  readonly provisional: number | null;
+  readonly incoming: readonly { readonly date: string; readonly quantity: number }[];
+}
+
+/** 最後の有効な管理者を停止しようとして断られたとき (409 last_admin) に投げる。 */
+export class LastAdminError extends Error {
+  constructor() {
+    super('last admin');
+    this.name = 'LastAdminError';
+  }
+}
+
 export type Product = components['schemas']['ProductOut'];
 
 /** 候補の在庫数と推奨の印 (contract の MatchCandidate にまだ無い。架空データ版だけが持つ) */
@@ -172,6 +206,23 @@ export interface DataSource {
   ): Promise<OrderDetail>;
   /** 失敗した段階を再実行する */
   retryOrder(id: string): Promise<OrderDetail>;
-  listCustomers(): Promise<readonly CustomerRef[]>;
+  listCustomers(): Promise<readonly Customer[]>;
+  /** 取引先を登録し直す (一覧ごと置き換える) */
+  putCustomers(customers: readonly Customer[]): Promise<readonly Customer[]>;
   listProducts(): Promise<readonly Product[]>;
+  /** 品番マスタを登録し直す (一覧ごと置き換える) */
+  putProducts(products: readonly Product[]): Promise<readonly Product[]>;
+  /** 品番マスタ・在庫の一覧。品番・品名で探す (空なら全部) */
+  listInventory(q: string): Promise<readonly InventoryRow[]>;
+  /** 在庫表のファイルから、差分の下書きを作る。反映するまで在庫も仮引当も変えない */
+  createInventoryImport(file: File): Promise<InventoryImportDraft>;
+  /** 差分の下書きを反映する (在庫数を置き換え、選んだ CSV 出力の分だけ仮引当を片付ける) */
+  applyInventoryImport(id: string, request: ApplyImportRequest): Promise<InventoryImportDraft>;
+  getSettings(): Promise<TenantSettings>;
+  putSettings(settings: TenantSettings): Promise<TenantSettings>;
+  /** 利用者の一覧 (contract にまだ無い) */
+  listUsers(): Promise<readonly User[]>;
+  inviteUser(input: InviteInput): Promise<User>;
+  /** 利用者を停止する。最後の有効な管理者なら LastAdminError */
+  deactivateUser(uid: string): Promise<User>;
 }
