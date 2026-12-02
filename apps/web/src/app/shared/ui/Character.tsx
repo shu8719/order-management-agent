@@ -8,10 +8,20 @@ export type CharacterMood = 'normal' | 'worried' | 'happy';
 /** 繰り返しの小さな動き。CSS アニメーションで、動きを減らす設定では止まる。 */
 export type CharacterMotion = 'typing' | 'breathing' | 'none';
 
+/** 見せる範囲。全身 (机の上)・上半身 (確認画面のせりふ)・顔 (段階の進み具合のアイコン) */
+export type CharacterCrop = 'full' | 'bust' | 'face';
+
+const viewBoxes: Record<CharacterCrop, string> = {
+  full: '0 0 70 74',
+  bust: '4 4 62 70',
+  face: '12 5 46 46',
+};
+
 interface CharacterProps {
   kind: CharacterKind;
   mood: CharacterMood;
   motion?: CharacterMotion;
+  crop?: CharacterCrop;
 }
 
 function Eyes({ mood }: { mood: CharacterMood }) {
@@ -91,13 +101,13 @@ function ManagerFace({ mood }: { mood: CharacterMood }) {
  * 全員が紺のスーツで、ネクタイと社員証の帯は係の色 (親が --agent-color に渡す)。課長は眼鏡で、社員証は無い。
  * 色はすべて CSS の Semantic token で塗り、SVG の中に生の色を書かない。
  */
-export function Character({ kind, mood, motion = 'none' }: CharacterProps) {
+export function Character({ kind, mood, motion = 'none', crop = 'full' }: CharacterProps) {
   const isManager = kind === 'manager';
   return (
     <svg
       className="character"
       data-motion={motion}
-      viewBox="0 0 70 74"
+      viewBox={viewBoxes[crop]}
       aria-hidden="true"
       focusable="false"
     >

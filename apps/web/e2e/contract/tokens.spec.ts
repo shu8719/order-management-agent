@@ -42,6 +42,9 @@ const pairs: readonly Pair[] = [
   { fg: 'state-waiting-text', bg: 'surface-raised', min: 4.5 },
   { fg: 'primary-strong', bg: 'surface-raised', min: 4.5 },
   { fg: 'bubble-border', bg: 'surface-raised', min: 3 },
+  // 注文の確認: 確認が必要な箇所の黄色の面の上の文字
+  { fg: 'highlight-text', bg: 'highlight-bg', min: 4.5 },
+  { fg: 'text-primary', bg: 'highlight-bg', min: 4.5 },
 ];
 
 /** token の色を、canvas に塗って sRGB の画素として読み、相対輝度のコントラスト比を返す。 */

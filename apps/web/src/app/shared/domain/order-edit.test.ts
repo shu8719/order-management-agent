@@ -1,0 +1,193 @@
+import {
+  approvalButton,
+  changesOf,
+  editsOf,
+  rejectReasonError,
+  restartStageOf,
+  type OrderDraft,
+} from './order-edit';
+
+const original: OrderDraft = {
+  header: { customerId: 'c1', orderNumber: 'PO-1042', requestedDate: '2026-12-10' },
+  lines: [
+    {
+      lineNo: 1,
+      productId: 'p1',
+      productCode: 'HB-M8-30',
+      quantity: 200,
+      unit: '本',
+      rawName: '六角ボルト M8×30',
+      replyDate: null,
+    },
+    {
+      lineNo: 2,
+      productId: 'p2',
+      productCode: 'HN-M8',
+      quantity: 200,
+      unit: '個',
+      rawName: '六角ナット M8',
+      replyDate: null,
+    },
+  ],
+};
+
+function editLine(lineNo: number, patch: Partial<OrderDraft['lines'][number]>): OrderDraft {
+  return {
+    ...original,
+    lines: original.lines.map((line) => (line.lineNo === lineNo ? { ...line, ...patch } : line)),
+  };
+}
+
+function editHeader(patch: Partial<OrderDraft['header']>): OrderDraft {
+  return { ...original, header: { ...original.header, ...patch } };
+}
+
+describe('changesOf (直した項目)', () => {
+  it('何も直していなければ、変更なし', () => {
+    expect(changesOf(original, original)).toEqual({
+      changed: false,
+      calc: false,
+      changedLines: [],
+      customerChanged: false,
+    });
+  });
+
+  it.each([
+    ['数量', editLine(1, { quantity: 300 })],
+    ['品番', editLine(1, { productId: 'p9', productCode: 'X-9' })],
+    ['単位', editLine(2, { unit: '箱' })],
+    ['希望納期', editHeader({ requestedDate: '2026-12-20' })],
+    ['取引先', editHeader({ customerId: 'c2' })],
+  ])('%s は計算に関わる項目', (_name, draft) => {
+    expect(changesOf(original, draft)).toMatchObject({ changed: true, calc: true });
+  });
+
+  it.each([
+    ['品名の表記', editLine(2, { rawName: '六角ナット M8 (黒)' })],
+    ['回答納期', editLine(2, { replyDate: '2026-12-15' })],
+    ['注文番号', editHeader({ orderNumber: 'PO-1042-2' })],
+  ])('%s は計算に関わらない項目', (_name, draft) => {
+    expect(changesOf(original, draft)).toMatchObject({ changed: true, calc: false });
+  });
+
+  it('品番が決まっていなかった行で候補を選ぶのは、止まった理由の解消で、計算に関わる修正にしない', () => {
+    const unmatched: OrderDraft = {
+      ...original,
+      lines: original.lines.map((l) =>
+        l.lineNo === 1 ? { ...l, productId: null, productCode: null } : l,
+      ),
+    };
+    const chosen = editLine(1, { productId: 'p1', productCode: 'HB-M8-30' });
+    expect(changesOf(unmatched, chosen)).toMatchObject({
+      changed: true,
+      calc: false,
+      changedLines: [1],
+    });
+    expect(approvalButton('needs_review', changesOf(unmatched, chosen))).toEqual({
+      kind: 'resume',
+      label: '承認して再開',
+    });
+  });
+
+  it('直した明細の行番号を返す', () => {
+    const draft = editLine(2, { rawName: 'x' });
+    expect(
+      changesOf(original, {
+        ...draft,
+        lines: draft.lines.map((l) => (l.lineNo === 1 ? { ...l, rawName: 'y' } : l)),
+      }).changedLines,
+    ).toEqual([1, 2]);
+  });
+});
+
+describe('approvalButton (承認のボタン。docs/prd.md 「注文の確認」の 6 マス)', () => {
+  it('needs_review・直していない → 承認して再開', () => {
+    expect(approvalButton('needs_review', changesOf(original, original))).toEqual({
+      kind: 'resume',
+      label: '承認して再開',
+    });
+  });
+
+  it('needs_review・計算に関わらない項目だけ → 承認して再開 (修正を保存して再開)', () => {
+    expect(
+      approvalButton('needs_review', changesOf(original, editLine(2, { rawName: 'x' }))),
+    ).toEqual({ kind: 'resume', label: '承認して再開' });
+  });
+
+  it('needs_review・計算に関わる項目 → 修正して再計算', () => {
+    expect(
+      approvalButton('needs_review', changesOf(original, editLine(1, { quantity: 1 }))),
+    ).toEqual({ kind: 'recompute', label: '修正して再計算' });
+  });
+
+  it('awaiting_approval・直していない → 承認', () => {
+    expect(approvalButton('awaiting_approval', changesOf(original, original))).toEqual({
+      kind: 'approve',
+      label: '承認',
+    });
+  });
+
+  it('awaiting_approval・計算に関わらない項目だけ → {N}行目を修正して承認', () => {
+    expect(
+      approvalButton('awaiting_approval', changesOf(original, editLine(2, { rawName: 'x' }))),
+    ).toEqual({ kind: 'approve', label: '2行目を修正して承認' });
+  });
+
+  it('awaiting_approval・計算に関わる項目 → 修正して再計算', () => {
+    expect(
+      approvalButton('awaiting_approval', changesOf(original, editHeader({ customerId: 'c2' }))),
+    ).toEqual({ kind: 'recompute', label: '修正して再計算' });
+  });
+
+  it('awaiting_approval・明細でない項目 (注文番号) だけを直したら、修正して承認', () => {
+    expect(
+      approvalButton('awaiting_approval', changesOf(original, editHeader({ orderNumber: 'x' }))),
+    ).toEqual({ kind: 'approve', label: '修正して承認' });
+  });
+
+  it.each(['queued', 'processing', 'confirmed', 'rejected', 'failed'] as const)(
+    '%s の注文には承認のボタンを出さない',
+    (status) => {
+      expect(approvalButton(status, changesOf(original, original))).toBeNull();
+    },
+  );
+});
+
+describe('restartStageOf (やり直す段階)', () => {
+  it('取引先を直したら照合係から、ほかの計算に関わる項目なら在庫係から', () => {
+    expect(restartStageOf(changesOf(original, editHeader({ customerId: 'c2' })))).toBe('matching');
+    expect(restartStageOf(changesOf(original, editLine(1, { quantity: 1 })))).toBe('allocation');
+  });
+});
+
+describe('editsOf (承認のリクエストに付ける修正)', () => {
+  it('直した行と項目だけを送る', () => {
+    const draft = editLine(1, { quantity: 300 });
+    expect(editsOf(original, { ...draft, header: { ...draft.header, orderNumber: 'X' } })).toEqual({
+      lineEdits: [{ line_no: 1, quantity: 300 }],
+      headerEdit: { order_number: 'X' },
+      replyDates: [],
+    });
+  });
+
+  it('品番の変更は product_id で、回答納期は別に送る', () => {
+    expect(
+      editsOf(
+        original,
+        editLine(2, { productId: 'p9', productCode: 'X', replyDate: '2026-12-15' }),
+      ),
+    ).toEqual({
+      lineEdits: [{ line_no: 2, product_id: 'p9' }],
+      headerEdit: null,
+      replyDates: [{ lineNo: 2, replyDate: '2026-12-15' }],
+    });
+  });
+});
+
+describe('rejectReasonError (差し戻しの理由)', () => {
+  it('空か空白だけなら、入力を求める', () => {
+    expect(rejectReasonError('')).toBe('差し戻す理由を入力してください');
+    expect(rejectReasonError('   ')).toBe('差し戻す理由を入力してください');
+    expect(rejectReasonError('取引先に確認します')).toBeNull();
+  });
+});

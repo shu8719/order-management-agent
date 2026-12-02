@@ -1,0 +1,84 @@
+@layer components {
+  /* 原本と明細・操作の 2 列から、狭い幅や拡大時は 1 列へ (Container Queries) */
+  .order-review {
+    container: order-review / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .order-review-layout {
+    display: grid;
+    grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr);
+    align-items: start;
+    gap: var(--s-space-layout-md);
+  }
+
+  @container order-review (width < 58rem) {
+    .order-review-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .order-review-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+    min-inline-size: 0;
+  }
+
+  .order-review-title {
+    font-size: var(--s-font-size-xl);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .order-review-message {
+    padding-block: var(--s-space-layout-2xs);
+    padding-inline: var(--s-space-layout-sm);
+    border-radius: var(--s-radius-md);
+    background-color: var(--s-color-info-bg);
+    color: var(--s-color-info-text);
+    font-weight: var(--s-font-weight-bold);
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  .order-review-failure {
+    padding: var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid var(--s-color-danger);
+    border-radius: var(--s-radius-md);
+    background-color: var(--s-color-danger-bg);
+    color: var(--s-color-danger-text);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .order-review-missing {
+    color: var(--s-color-text-secondary);
+  }
+
+  .reply-draft {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-2xs);
+    padding: var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+  }
+
+  .reply-draft-title {
+    font-size: var(--s-font-size-base);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .reply-draft-text {
+    max-inline-size: none;
+    white-space: pre-wrap;
+  }
+
+  .reply-draft-note {
+    color: var(--s-color-text-secondary);
+  }
+}

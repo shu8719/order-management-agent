@@ -1,0 +1,39 @@
+@layer components {
+  .header-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: var(--s-space-layout-sm);
+    padding: var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+  }
+
+  .header-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+    font-size: var(--s-font-size-sm);
+
+    & label {
+      color: var(--s-color-text-secondary);
+      font-weight: var(--s-font-weight-bold);
+    }
+
+    & output {
+      font-size: var(--s-font-size-base);
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  .header-field-confidence {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-xs);
+    font-variant-numeric: tabular-nums;
+
+    &[data-low='true'] {
+      color: var(--s-color-highlight-text);
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+}

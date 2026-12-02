@@ -83,6 +83,11 @@
     --s-color-state-idle-bg: light-dark(var(--p-color-neutral-100), var(--p-color-neutral-800));
     --s-color-state-idle-text: light-dark(var(--p-color-neutral-700), var(--p-color-neutral-200));
 
+    /* 確認が必要な箇所 (原本の印・明細の行)。淡い黄色の面と、黄色の線 */
+    --s-color-highlight: light-dark(var(--p-color-yellow-400), var(--p-color-yellow-400));
+    --s-color-highlight-bg: light-dark(var(--p-color-yellow-100), var(--p-color-yellow-900));
+    --s-color-highlight-text: light-dark(var(--p-color-yellow-800), var(--p-color-yellow-100));
+
     /* 係の色 (ネクタイ・社員証の帯・モニターの線だけに使う) */
     --s-color-agent-intake: light-dark(var(--p-color-indigo-600), var(--p-color-indigo-300));
     --s-color-agent-extraction: light-dark(var(--p-color-cyan-600), var(--p-color-cyan-300));

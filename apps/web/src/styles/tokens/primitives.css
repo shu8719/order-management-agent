@@ -156,6 +156,12 @@
     --p-color-blue-800: oklch(from var(--p-color-blue-500) 34% 0.1 h);
     --p-color-blue-900: oklch(from var(--p-color-blue-500) 25% 0.05 h);
 
+    /* Yellow (確認が必要な箇所の印) */
+    --p-color-yellow-100: oklch(96% 0.06 100deg);
+    --p-color-yellow-400: oklch(85% 0.15 98deg);
+    --p-color-yellow-800: oklch(40% 0.08 95deg);
+    --p-color-yellow-900: oklch(30% 0.05 95deg);
+
     /* 係の色 (ネクタイ・社員証・モニターの線)。状態の色 (青・橙・緑・灰) と取り違えない色相 */
     --p-color-indigo-600: oklch(45% 0.14 285deg);
     --p-color-indigo-300: oklch(74% 0.1 285deg);

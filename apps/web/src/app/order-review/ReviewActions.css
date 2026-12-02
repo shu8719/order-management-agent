@@ -1,0 +1,42 @@
+@layer components {
+  .review-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: var(--s-space-layout-sm);
+    padding: var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+  }
+
+  .review-actions-reject {
+    display: flex;
+    flex: 1 1 18rem;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+
+    & label {
+      font-size: var(--s-font-size-sm);
+      font-weight: var(--s-font-weight-bold);
+    }
+
+    & button {
+      align-self: start;
+    }
+  }
+
+  .review-actions-error {
+    color: var(--s-color-danger-text);
+    font-size: var(--s-font-size-sm);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .review-actions-main {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-space-layout-2xs);
+  }
+}

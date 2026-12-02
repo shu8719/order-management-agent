@@ -1,59 +1,177 @@
 import { countByTab, isInTab } from '../domain/order-tabs';
-import type { OrderDetail, OrderListPage, OrderListQuery, OrderSummary } from './data-source';
+import type {
+  CustomerRef,
+  OrderDetail,
+  OrderListPage,
+  OrderListQuery,
+  OrderReview,
+  OrderSummary,
+  Product,
+} from './data-source';
 
-// 架空データ版の注文一覧と注文の詳細。本物版ではサーバー (GET /orders、GET /orders/{id}) が行う。
+// 架空データ版の注文一覧・注文の詳細・確認画面の内容・品番マスタ・取引先。
+// 本物版ではサーバー (GET /orders、GET /orders/{id}、GET /products、GET /customers) が行う。
 
 /** 注文一覧の 1 ページの件数 */
 export const orderPageSize = 20;
 
-const catalog = [
-  { code: 'HB-M8-30', name: '六角ボルト M8×30', unit: '本' },
-  { code: 'HN-M8', name: '六角ナット M8', unit: '個' },
-  { code: 'WS-8', name: '平座金 8mm', unit: '個' },
-  { code: 'SB-M6-20', name: 'なべ小ねじ M6×20', unit: '本' },
-  { code: 'AB-50', name: 'アングルブラケット 50', unit: '個' },
-  { code: 'SP-12', name: 'スプリングピン 12mm', unit: '本' },
-] as const;
+/** 品番マスタ (架空)。照合係の候補にもここから出す */
+export const fixtureProducts: readonly Product[] = [
+  ['HB-M8-30', '六角ボルト M8×30 半ねじ', '本', 18],
+  ['HB-M8-30F', '六角ボルト M8×30 全ねじ', '本', 16],
+  ['HN-M8', '六角ナット M8', '個', 6],
+  ['WS-8', '平座金 8mm', '個', 3],
+  ['SB-M6-20', 'なべ小ねじ M6×20', '本', 5],
+  ['AB-50', 'アングルブラケット 50', '個', 120],
+  ['SP-12', 'スプリングピン 12mm', '本', 9],
+].map(([code, name, unit, price]) => ({
+  id: `product-${String(code)}`,
+  code: String(code),
+  name: String(name),
+  unit: String(unit),
+  unit_price: Number(price),
+  kind: 'stock' as const,
+  lead_time_days: null,
+}));
+
+/** 取引先 (架空) */
+export const fixtureCustomers: readonly CustomerRef[] = [
+  '東山製作所',
+  '西川商店',
+  '北浜工業',
+  '南町金物',
+  '中央機工',
+].map((name) => ({ id: `customer-${name}`, name }));
+
+/** 明細の行に順に使う品目 (品番が決まらない行の候補になる全ねじは除く) */
+const lineProducts = fixtureProducts.filter((p) => p.code !== 'HB-M8-30F');
 
 /** 原本のページ画像 (public/fixtures/ に置いた架空の注文書) */
 const pageImages = ['/fixtures/order-page-1.svg', '/fixtures/order-page-2.svg'];
 
-/** 注文の詳細を、注文番号から決まった形で作る (同じ注文なら必ず同じ明細)。 */
-export function fixtureDetail(summary: OrderSummary): OrderDetail {
-  const lines = Array.from({ length: Math.max(summary.lineCount, 1) }, (_, index) => {
-    const item = catalog[(summary.receiptNo + index) % catalog.length] ?? catalog[0];
-    const quantity = (((summary.receiptNo + index * 7) % 9) + 1) * 10;
-    return {
-      line_no: index + 1,
-      raw_name: item.name,
-      raw_code: item.code,
-      product_code: item.code,
-      product_id: `product-${item.code}`,
-      product_name: item.name,
-      quantity,
-      unit: item.unit,
-      allocated_quantity: quantity,
-      reply_date: Temporal.Instant.from(summary.receivedAt)
-        .toZonedDateTimeISO('Asia/Tokyo')
-        .toPlainDate()
-        .add({ days: 3 + index })
-        .toString(),
-      confidence: {},
-      candidates: [],
-    };
+const reviewReasons: Partial<Record<OrderSummary['stage'], readonly string[]>> = {
+  matching: [
+    '1行目の品番欄が空いていたので、品名から2件に絞りました。手書きのメモ「半ねじ」と過去の注文から、1つ目をおすすめします。念のため数量も確かめてください。',
+  ],
+  allocation: [
+    '1行目の在庫が160本足りません。入荷予定を見て、回答納期を入れてください。',
+    '3行目の数量の読み取りの確信度が低めです。',
+  ],
+};
+
+function tokyoDate(iso: string, days: number): string {
+  return Temporal.Instant.from(iso)
+    .toZonedDateTimeISO('Asia/Tokyo')
+    .toPlainDate()
+    .add({ days })
+    .toString();
+}
+
+type Line = OrderDetail['lines'][number];
+
+function baseLine(summary: OrderSummary, index: number): Line {
+  const product =
+    lineProducts[(summary.receiptNo + index) % lineProducts.length] ?? lineProducts[0]!;
+  const quantity = (((summary.receiptNo + index * 7) % 9) + 1) * 10;
+  return {
+    line_no: index + 1,
+    raw_name: product.name,
+    raw_code: product.code,
+    product_code: product.code,
+    product_id: product.id,
+    product_name: product.name,
+    quantity,
+    unit: product.unit,
+    allocated_quantity: quantity,
+    reply_date: tokyoDate(summary.receivedAt, 3 + index),
+    confidence: { product: 0.96, quantity: 0.98 },
+    candidates: [],
+  };
+}
+
+// 照合で止まった注文の 1 行目: 品番欄が空で、品名から候補を 2 件に絞った
+function unmatchedLine(line: Line): Line {
+  return {
+    ...line,
+    raw_name: '六角ボルト M8×30',
+    raw_code: null,
+    product_code: null,
+    product_id: null,
+    product_name: null,
+    unit: '本',
+    allocated_quantity: null,
+    reply_date: null,
+    confidence: { product: 0.41, quantity: 0.97 },
+    candidates: [
+      {
+        product_id: 'product-HB-M8-30',
+        code: 'HB-M8-30',
+        name: '六角ボルト M8×30 半ねじ',
+        score: 0.82,
+      },
+      {
+        product_id: 'product-HB-M8-30F',
+        code: 'HB-M8-30F',
+        name: '六角ボルト M8×30 全ねじ',
+        score: 0.64,
+      },
+    ],
+  };
+}
+
+// 在庫で止まった注文: 1 行目の在庫が足りず、3 行目の数量の確信度が低い
+function allocationLines(lines: Line[]): Line[] {
+  return lines.map((line) => {
+    if (line.line_no === 1)
+      return { ...line, quantity: 200, allocated_quantity: 40, reply_date: null };
+    if (line.line_no === 3) return { ...line, confidence: { product: 0.95, quantity: 0.66 } };
+    return line;
   });
+}
+
+function stoppedLines(summary: OrderSummary, lines: Line[]): Line[] {
+  if (summary.status !== 'needs_review') return lines;
+  if (summary.stage === 'matching')
+    return lines.map((l) => (l.line_no === 1 ? unmatchedLine(l) : l));
+  return summary.stage === 'allocation' ? allocationLines(lines) : lines;
+}
+
+function replyDraft(summary: OrderSummary, lines: readonly Line[]): string | null {
+  if (summary.stage !== 'done') return null;
+  const rows = lines.map(
+    (l) =>
+      `・${l.product_name ?? l.raw_name} ${l.quantity ?? ''}${l.unit ?? ''}: ${l.reply_date ?? '未定'} 出荷`,
+  );
+  return [
+    `${summary.customerName ?? ''} 御中`,
+    'ご注文ありがとうございます。下記のとおり回答いたします。',
+    ...rows,
+  ].join('\n');
+}
+
+function reviewReasonsOf(summary: OrderSummary): string[] {
+  if (summary.status !== 'needs_review') return [];
+  return [...(reviewReasons[summary.stage] ?? [summary.reviewReason ?? '確認が必要です'])];
+}
+
+/** 注文の詳細を、注文の要約から決まった形で作る (同じ注文なら必ず同じ明細)。 */
+export function fixtureDetail(summary: OrderSummary): OrderDetail {
+  const count = Math.max(summary.lineCount, 1);
+  const lines = stoppedLines(
+    summary,
+    Array.from({ length: count }, (_, index) => baseLine(summary, index)),
+  );
+  const customer = fixtureCustomers.find((c) => c.name === summary.customerName) ?? null;
   return {
     id: summary.id,
     receipt_no: summary.receiptNo,
     order_number: `PO-${summary.receiptNo}`,
-    customer: summary.customerName
-      ? { id: `customer-${summary.customerName}`, name: summary.customerName }
-      : null,
-    requested_date: null,
+    customer,
+    requested_date: tokyoDate(summary.receivedAt, 8),
     stage: summary.stage,
     status: summary.status,
-    review_reasons: summary.reviewReason ? [summary.reviewReason] : [],
-    reply_draft: null,
+    review_reasons: reviewReasonsOf(summary),
+    reply_draft: replyDraft(summary, lines),
     lines,
     pages: [
       { page_no: 1, url: pageImages[summary.receiptNo % pageImages.length] ?? pageImages[0]! },
@@ -63,11 +181,53 @@ export function fixtureDetail(summary: OrderSummary): OrderDetail {
   };
 }
 
+/** 確認画面の内容。contract に無い値 (確信度・候補の在庫数と推奨・入荷予定・失敗の理由) を添える。 */
+export function fixtureReview(summary: OrderSummary, detail: OrderDetail): OrderReview {
+  const candidateExtras = Object.fromEntries(
+    detail.lines.flatMap((line) =>
+      line.candidates.map((c, index) => [
+        c.product_id,
+        { stock: index === 0 ? 1200 : 300, recommended: index === 0 },
+      ]),
+    ),
+  );
+  const incoming = Object.fromEntries(
+    detail.lines
+      .filter(
+        (l) =>
+          l.allocated_quantity !== null && l.quantity !== null && l.allocated_quantity < l.quantity,
+      )
+      .map((l) => [
+        l.line_no,
+        {
+          arrivals: [
+            { date: tokyoDate(summary.receivedAt, 5), quantity: 500 },
+            { date: tokyoDate(summary.receivedAt, 12), quantity: 300 },
+          ],
+          provisional: 120,
+        },
+      ]),
+  );
+  return {
+    detail,
+    receivedAt: summary.receivedAt,
+    headerConfidence: {
+      customer: 0.97,
+      orderNumber: 0.99,
+      requestedDate: summary.status === 'needs_review' ? 0.74 : 0.93,
+      receivedAt: 1,
+    },
+    candidateExtras,
+    incoming,
+    failureReason:
+      summary.status === 'failed'
+        ? '読取係が注文書を3回読み直しましたが、文字を読み取れませんでした。原本を確かめて、再実行してください。'
+        : null,
+  };
+}
+
 function receivedDate(summary: OrderSummary): string {
-  return Temporal.Instant.from(summary.receivedAt)
-    .toZonedDateTimeISO('Asia/Tokyo')
-    .toPlainDate()
-    .toString();
+  return tokyoDate(summary.receivedAt, 0);
 }
 
 // 注文番号 (#1042 / 1042)・取引先・品名で探す

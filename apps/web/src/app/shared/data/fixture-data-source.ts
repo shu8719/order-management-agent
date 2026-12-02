@@ -3,6 +3,7 @@ import type {
   CurrentUser,
   DataSource,
   DocumentUploadResponse,
+  OrderDetail,
   OrderSummary,
   Role,
   Stats,
@@ -15,7 +16,19 @@ import {
   upload,
   type OperationResult,
 } from './fixture-operations';
-import { fixtureDetail, queryOrders } from './fixture-orders';
+import {
+  fixtureCustomers,
+  fixtureDetail,
+  fixtureProducts,
+  fixtureReview,
+  queryOrders,
+} from './fixture-orders';
+import {
+  approveOrder,
+  rejectOrder,
+  retryOrder,
+  type ReviewOperationResult,
+} from './fixture-review-operations';
 
 // 架空データ版の入口。単体テスト・E2E・手元の確認で使い、API や Firestore にはつながない。
 // 値を差し替える関数 (set* / addActivity) を持ち、テストと更新の模擬 (fixture-simulation.ts) が使う。
@@ -99,6 +112,20 @@ export function createFixtureDataSource(options: FixtureOptions = {}): FixtureDa
     return summary;
   }
 
+  // 確認画面で直した注文の詳細を覚えておく。状態・段階・版番号は、いつも注文の要約に合わせる
+  const details = new Map<string, OrderDetail>();
+  function detailOf(summary: OrderSummary): OrderDetail {
+    const stored = details.get(summary.id) ?? fixtureDetail(summary);
+    return { ...stored, stage: summary.stage, status: summary.status, version: summary.version };
+  }
+
+  function applyReview<T>(result: ReviewOperationResult<T>): T {
+    details.set(result.detail.id, result.detail);
+    return apply(result);
+  }
+
+  const catalog = { products: fixtureProducts, customers: fixtureCustomers };
+
   return {
     getCurrentUser: () => users[role],
     subscribeOrderSummaries: summariesValue.subscribe,
@@ -114,7 +141,29 @@ export function createFixtureDataSource(options: FixtureOptions = {}): FixtureDa
       return value;
     },
     listOrders: async (query) => queryOrders(summariesValue.get(), query),
-    getOrder: async (id) => fixtureDetail(findOrder(id)),
+    getOrder: async (id) => detailOf(findOrder(id)),
+    getOrderReview: async (id) => {
+      const summary = findOrder(id);
+      return fixtureReview(summary, detailOf(summary));
+    },
+    approveOrder: async (id, input) => {
+      const summary = findOrder(id);
+      return applyReview(
+        approveOrder(summariesValue.get(), summary, detailOf(summary), input, catalog, now()),
+      );
+    },
+    rejectOrder: async (id, input) => {
+      const summary = findOrder(id);
+      return applyReview(
+        rejectOrder(summariesValue.get(), summary, detailOf(summary), input, now()),
+      );
+    },
+    retryOrder: async (id) => {
+      const summary = findOrder(id);
+      return applyReview(retryOrder(summariesValue.get(), summary, detailOf(summary), now()));
+    },
+    listCustomers: async () => fixtureCustomers,
+    listProducts: async () => fixtureProducts,
     approveBatch: async (items) => apply(approveBatch(summariesValue.get(), items, now())),
     getExportStatus: async () => exports.status(summariesValue.get()),
     createExport: async () => exports.create(summariesValue.get(), now()),

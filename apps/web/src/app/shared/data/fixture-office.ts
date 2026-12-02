@@ -93,6 +93,13 @@ export function officeFixture(
       status: 'needs_review',
       reviewReason: '「六角ボルト M8」の品番の候補が2件',
     }),
+    order(now, 1040, 6, {
+      customerName: '西川商店',
+      stage: 'allocation',
+      status: 'needs_review',
+      reviewReason: '1行目の在庫が足りません',
+      amount: 64800,
+    }),
     order(now, 1041, 3, {
       customerName: '西川商店',
       stage: 'reply',

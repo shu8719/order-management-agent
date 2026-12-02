@@ -1,0 +1,73 @@
+@layer components {
+  /* 段階の進み具合: 係の顔の丸いアイコンを矢印でつなぐ。
+     終わった=緑の輪、止まっている=橙の輪と外光、作業中=青の輪、失敗=赤の輪、まだ=薄く */
+  .stage-progress {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-space-layout-2xs);
+  }
+
+  .stage-progress-item {
+    --ring: var(--s-color-border-default);
+
+    display: flex;
+    align-items: center;
+    gap: var(--s-space-layout-3xs);
+
+    &:not(:last-child)::after {
+      inline-size: 0.5rem;
+      block-size: 0.5rem;
+      margin-inline: var(--s-space-layout-2xs);
+      border-block-start: var(--s-border-width-thick) solid var(--s-color-border-control);
+      border-inline-end: var(--s-border-width-thick) solid var(--s-color-border-control);
+      content: '';
+      rotate: 45deg;
+    }
+
+    &[data-state='done'] {
+      --ring: var(--s-color-state-done);
+    }
+
+    &[data-state='stopped'] {
+      --ring: var(--s-color-state-waiting);
+    }
+
+    &[data-state='working'] {
+      --ring: var(--s-color-state-working);
+    }
+
+    &[data-state='failed'] {
+      --ring: var(--s-color-danger);
+    }
+
+    &[data-state='pending'] {
+      opacity: 0.5;
+    }
+  }
+
+  .stage-progress-face {
+    display: block;
+    inline-size: 2.4rem;
+    block-size: 2.4rem;
+    border: var(--s-border-width-thick) solid var(--ring);
+    border-radius: var(--s-radius-full);
+    background-color: var(--s-color-surface-raised);
+    overflow: hidden;
+
+    & .character {
+      inline-size: 100%;
+      block-size: 100%;
+    }
+  }
+
+  .stage-progress-item[data-state='stopped'] .stage-progress-face {
+    box-shadow: 0 0 0 4px var(--s-color-state-waiting-glow);
+  }
+
+  .stage-progress-name {
+    font-family: var(--s-font-family-display);
+    font-size: var(--s-font-size-sm);
+    font-weight: var(--s-font-weight-bold);
+  }
+}

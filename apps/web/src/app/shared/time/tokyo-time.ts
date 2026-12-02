@@ -11,3 +11,9 @@ export function formatTokyoTime(iso: string): string {
   const time = Temporal.Instant.from(iso).toZonedDateTimeISO(timeZone);
   return `${time.hour}:${String(time.minute).padStart(2, '0')}`;
 }
+
+/** 日付 (YYYY-MM-DD) を「月/日」(例: 12/8) にする。 */
+export function formatMonthDay(date: string): string {
+  const day = Temporal.PlainDate.from(date);
+  return `${day.month}/${day.day}`;
+}

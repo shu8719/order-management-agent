@@ -70,6 +70,61 @@ export interface BatchApproveItem {
 
 export type BatchApproveResult = components['schemas']['BatchApproveResponse'];
 
+export type CustomerRef = components['schemas']['CustomerRef'];
+
+export type Product = components['schemas']['ProductOut'];
+
+/** 候補の在庫数と推奨の印 (contract の MatchCandidate にまだ無い。架空データ版だけが持つ) */
+export interface CandidateExtra {
+  readonly stock: number;
+  readonly recommended: boolean;
+}
+
+/** 在庫が足りない明細の、入荷予定とその品目の仮引当 (contract にまだ無い。架空データ版だけが持つ) */
+export interface IncomingStock {
+  readonly arrivals: readonly { readonly date: string; readonly quantity: number }[];
+  /** その品目の、ほかの注文の仮引当の合計 */
+  readonly provisional: number;
+}
+
+export type HeaderField = 'customer' | 'orderNumber' | 'requestedDate' | 'receivedAt';
+
+/**
+ * 注文の確認画面が読む内容。contract の OrderDetail に、画面に要るのに contract にまだ無い値を添える
+ * (架空データ版だけが持つ。本物版では空。contract の変更はバックエンドの段 2 で行う)。
+ */
+export interface OrderReview {
+  readonly detail: OrderDetail;
+  readonly receivedAt: string;
+  /** 取引先・注文番号・希望納期・受信日時の確信度 (0〜1) */
+  readonly headerConfidence: Readonly<Partial<Record<HeaderField, number>>>;
+  /** 候補の在庫数と推奨 (product_id ごと) */
+  readonly candidateExtras: Readonly<Record<string, CandidateExtra>>;
+  /** 在庫が足りない明細の入荷予定と仮引当 (行番号ごと) */
+  readonly incoming: Readonly<Record<number, IncomingStock>>;
+  /** 失敗の理由 (failed の注文) */
+  readonly failureReason: string | null;
+}
+
+export interface ApproveInput {
+  /** 画面に表示していた版番号 */
+  readonly version: number;
+  readonly lineEdits: readonly components['schemas']['LineEdit'][];
+  readonly headerEdit: components['schemas']['HeaderEdit'] | null;
+  /** 回答納期 (contract の LineEdit にまだ無い) */
+  readonly replyDates: readonly { readonly lineNo: number; readonly replyDate: string | null }[];
+}
+
+export type ApproveResult = components['schemas']['ApproveResponse'];
+
+/** 版番号が今の値と違い、操作を断られたときに投げる (ほかの担当者が先に更新した)。 */
+export class VersionConflictError extends Error {
+  constructor() {
+    super('version conflict');
+    this.name = 'VersionConflictError';
+  }
+}
+
 /** サーバーがアップロードを断ったとき (400 UploadErrorResponse) に投げる。 */
 export class UploadRejectedError extends Error {
   readonly code: UploadRejectCode;
@@ -106,4 +161,17 @@ export interface DataSource {
   createExport(): Promise<ExportRecord>;
   /** 過去の出力の CSV を取り直す (何度でも同じ内容) */
   downloadExport(id: string): Promise<Blob>;
+  /** 注文の確認画面の内容 */
+  getOrderReview(id: string): Promise<OrderReview>;
+  /** 承認する (承認して再開・承認・修正して承認・修正して再計算)。版番号が違えば VersionConflictError */
+  approveOrder(id: string, input: ApproveInput): Promise<ApproveResult>;
+  /** 差し戻す。版番号が違えば VersionConflictError */
+  rejectOrder(
+    id: string,
+    input: { readonly reason: string; readonly version: number },
+  ): Promise<OrderDetail>;
+  /** 失敗した段階を再実行する */
+  retryOrder(id: string): Promise<OrderDetail>;
+  listCustomers(): Promise<readonly CustomerRef[]>;
+  listProducts(): Promise<readonly Product[]>;
 }

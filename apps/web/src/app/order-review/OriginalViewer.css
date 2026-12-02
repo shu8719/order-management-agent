@@ -1,0 +1,62 @@
+@layer components {
+  .original-viewer {
+    position: sticky;
+    inset-block-start: var(--s-space-layout-sm);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-2xs);
+    padding: var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+  }
+
+  /* 確認が必要な箇所 (位置が分からないので、明細の行番号で示す) */
+  .original-viewer-issues {
+    padding-block: var(--s-space-layout-3xs);
+    padding-inline: var(--s-space-layout-xs);
+    border-inline-start: var(--s-border-width-thick) solid var(--s-color-highlight);
+    background-color: var(--s-color-highlight-bg);
+    color: var(--s-color-highlight-text);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .original-viewer-page {
+    inline-size: 100%;
+    block-size: auto;
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+  }
+
+  .original-viewer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-space-layout-2xs);
+  }
+
+  .original-viewer-count {
+    color: var(--s-color-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .original-viewer-dialog {
+    --modal-inline-size: 52rem;
+  }
+
+  .original-viewer-zoom {
+    max-block-size: min(70svb, 48rem);
+    overflow-block: auto;
+
+    & img {
+      inline-size: 100%;
+      block-size: auto;
+    }
+  }
+
+  @container order-review (width < 58rem) {
+    .original-viewer {
+      position: static;
+    }
+  }
+}
