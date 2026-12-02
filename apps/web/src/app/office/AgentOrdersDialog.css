@@ -1,76 +1,4 @@
 @layer components {
-  /* 開くときは @starting-style から、閉じるときは display と overlay を残して戻す。
-     閉じる動きは display の transition に対応するブラウザだけ (docs/css-ui/features.md の
-     Progressive Enhancement)。対応しなければ、閉じる動きなしにすぐ消える */
-  .agent-orders-dialog {
-    inline-size: min(100% - 2rem, 28rem);
-    padding: 0;
-    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
-    border-radius: var(--s-radius-lg);
-    background-color: var(--s-color-surface-overlay);
-    color: var(--s-color-text-primary);
-    box-shadow: var(--s-shadow-lg);
-    opacity: 0;
-    transition-property: opacity, translate, display, overlay;
-    transition-duration: var(--s-duration-base);
-    transition-timing-function: var(--s-ease-out);
-
-    @supports (transition-behavior: allow-discrete) {
-      transition-behavior: allow-discrete;
-    }
-
-    @media (prefers-reduced-motion: no-preference) {
-      translate: 0 0.75rem;
-    }
-
-    &[open] {
-      opacity: 1;
-
-      @starting-style {
-        opacity: 0;
-      }
-
-      @media (prefers-reduced-motion: no-preference) {
-        translate: 0 0;
-
-        @starting-style {
-          translate: 0 0.75rem;
-        }
-      }
-    }
-
-    &::backdrop {
-      background-color: transparent;
-      transition-property: background-color, display, overlay;
-      transition-duration: var(--s-duration-base);
-      transition-timing-function: var(--s-ease-out);
-
-      @supports (transition-behavior: allow-discrete) {
-        transition-behavior: allow-discrete;
-      }
-    }
-
-    &[open]::backdrop {
-      background-color: color-mix(in oklab, var(--s-color-surface-inverse) 45%, transparent);
-
-      @starting-style {
-        background-color: transparent;
-      }
-    }
-  }
-
-  .agent-orders-dialog-body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-space-layout-sm);
-    padding: var(--s-space-layout-md);
-  }
-
-  .agent-orders-dialog-title {
-    font-size: var(--s-font-size-lg);
-    font-weight: var(--s-font-weight-extrabold);
-  }
-
   .agent-orders-dialog-list {
     display: flex;
     flex-direction: column;
@@ -108,16 +36,5 @@
 
   .agent-orders-dialog-empty {
     color: var(--s-color-text-secondary);
-  }
-
-  .agent-orders-dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-  }
-
-  .agent-orders-dialog-close {
-    border-color: var(--s-color-border-control);
-    background-color: var(--s-color-surface-raised);
-    color: var(--s-color-text-primary);
   }
 }

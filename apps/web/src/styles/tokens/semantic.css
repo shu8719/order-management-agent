@@ -12,6 +12,9 @@
     /* 本文の領域の縦の階調 (A1: #f4f6fa → #e7ecf3) の下端 */
     --s-color-surface-page-end: light-dark(var(--p-color-neutral-100), var(--p-color-neutral-900));
 
+    /* モーダルの <dialog> の後ろの幕 (Light / Dark のどちらでも暗くする) */
+    --s-color-scrim: color-mix(in oklab, var(--p-color-black) 45%, transparent);
+
     /* Text (WCAG 1.4.3 >= 4.5:1) */
     --s-color-text-primary: light-dark(var(--p-color-neutral-800), var(--p-color-neutral-100));
     --s-color-text-secondary: light-dark(var(--p-color-neutral-700), var(--p-color-neutral-300));

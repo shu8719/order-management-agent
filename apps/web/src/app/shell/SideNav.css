@@ -61,6 +61,20 @@
     }
   }
 
+  /* 確認待ちの件数バッジ (橙は「確認待ち」の状態の色) */
+  .side-nav-badge {
+    min-inline-size: 1.6em;
+    margin-inline-start: auto;
+    padding-inline: var(--s-space-layout-2xs);
+    border-radius: var(--s-radius-full);
+    background-color: var(--s-color-state-waiting-bg);
+    color: var(--s-color-state-waiting-text);
+    font-size: var(--s-font-size-xs);
+    font-weight: var(--s-font-weight-extrabold);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
   .side-nav-icon {
     inline-size: var(--s-icon-size-inline-md);
     block-size: var(--s-icon-size-inline-md);

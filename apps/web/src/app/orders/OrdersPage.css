@@ -1,0 +1,54 @@
+@layer components {
+  /* 一覧と CSV 出力の 2 列から 1 列へ (Container Queries) */
+  .orders-page {
+    container: orders-page / inline-size;
+  }
+
+  .orders-page-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem);
+    align-items: start;
+    gap: var(--s-space-layout-md);
+  }
+
+  .orders-page-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+    min-inline-size: 0;
+  }
+
+  .orders-page-empty {
+    padding: var(--s-space-layout-lg);
+    border: var(--s-border-width-thin) dashed var(--s-color-border-default);
+    border-radius: var(--s-radius-lg);
+    color: var(--s-color-text-secondary);
+    text-align: center;
+  }
+
+  .pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .pagination-status {
+    color: var(--s-color-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 表 (9 列) の幅が足りないときは 1 列にし、CSV 出力を表の上に横長で置く */
+  @container orders-page (width < 76rem) {
+    .orders-page-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .export-panel {
+      flex-flow: row wrap;
+      align-items: center;
+      order: -1;
+    }
+  }
+}

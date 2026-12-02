@@ -1,0 +1,78 @@
+@layer components {
+  .batch-approve-dialog {
+    --modal-inline-size: 56rem;
+  }
+
+  .page-preview-dialog {
+    --modal-inline-size: 44rem;
+  }
+
+  .batch-approve-note {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .batch-approve-orders {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .batch-order {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-2xs);
+    padding: var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-md);
+  }
+
+  .batch-order-title {
+    font-size: var(--s-font-size-base);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .batch-order-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: var(--s-space-layout-sm);
+
+    & > .l-reel {
+      flex: 1 1 20rem;
+    }
+  }
+
+  .batch-order-thumbnail {
+    padding: 0;
+    border: var(--s-border-width-thin) solid var(--s-color-border-control);
+    border-radius: var(--s-radius-sm);
+    background-color: var(--s-color-surface-raised);
+    overflow: hidden;
+
+    & img {
+      inline-size: 7.5rem;
+      block-size: auto;
+    }
+  }
+
+  .batch-order-numeric {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  /* 原本は縦に長いので、ここだけをスクロールさせ、「閉じる」をいつも見せる */
+  .page-preview-pages {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+    max-block-size: min(65svb, 40rem);
+    overflow-block: auto;
+
+    & img {
+      inline-size: 100%;
+      block-size: auto;
+      border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    }
+  }
+}

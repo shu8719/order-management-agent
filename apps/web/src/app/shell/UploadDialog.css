@@ -1,0 +1,28 @@
+@layer components {
+  .upload-dialog-note {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .upload-dialog-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+
+    & label {
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  .upload-dialog-error {
+    color: var(--s-color-danger-text);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .upload-dialog-message {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-space-layout-2xs);
+    font-weight: var(--s-font-weight-bold);
+  }
+}

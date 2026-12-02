@@ -1,0 +1,84 @@
+@layer components {
+  .review-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-xs);
+    padding: var(--s-space-layout-md);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+  }
+
+  .review-list-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s-space-layout-xs);
+  }
+
+  .review-list-title {
+    font-size: var(--s-font-size-lg);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .review-list-count {
+    color: var(--s-color-text-secondary);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .review-list-items {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .review-list-item {
+    display: grid;
+    max-inline-size: none;
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--s-space-layout-xs);
+    padding-block: var(--s-space-layout-2xs);
+    border-block-end: var(--s-divider-width-thin) solid var(--s-color-border-subtle);
+  }
+
+  .review-list-select input {
+    inline-size: 1.15rem;
+    block-size: 1.15rem;
+  }
+
+  .review-list-link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s-space-layout-3xs) var(--s-space-layout-sm);
+    color: var(--s-color-text-primary);
+    text-decoration: none;
+  }
+
+  .review-list-number {
+    color: var(--s-color-primary-strong);
+    font-weight: var(--s-font-weight-bold);
+    font-variant-numeric: tabular-nums;
+    text-decoration: underline;
+  }
+
+  .review-list-customer {
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .review-list-reason {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .review-list-wait {
+    color: var(--s-color-state-waiting-text);
+    font-weight: var(--s-font-weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .review-list-empty {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+}

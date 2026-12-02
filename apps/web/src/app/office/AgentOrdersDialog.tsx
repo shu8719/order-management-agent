@@ -25,9 +25,9 @@ interface AgentOrdersDialogProps {
 export function AgentOrdersDialog({ ref, agentName, orders, onClose }: AgentOrdersDialogProps) {
   const titleId = useId();
   return (
-    <dialog ref={ref} className="agent-orders-dialog" aria-labelledby={titleId}>
-      <div className="agent-orders-dialog-body">
-        <h2 id={titleId} className="agent-orders-dialog-title">
+    <dialog ref={ref} className="modal-dialog" aria-labelledby={titleId}>
+      <div className="modal-dialog-body">
+        <h2 id={titleId} className="modal-dialog-title">
           {agentName}の注文
         </h2>
         {orders.length > 0 ? (
@@ -45,8 +45,8 @@ export function AgentOrdersDialog({ ref, agentName, orders, onClose }: AgentOrde
         ) : (
           <p className="agent-orders-dialog-empty">いま持っている注文はありません</p>
         )}
-        <div className="agent-orders-dialog-actions">
-          <button type="button" className="button agent-orders-dialog-close" onClick={onClose}>
+        <div className="modal-dialog-actions">
+          <button type="button" className="button button-secondary" onClick={onClose}>
             閉じる
           </button>
         </div>

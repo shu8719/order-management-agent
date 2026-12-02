@@ -1,0 +1,37 @@
+@layer components {
+  .export-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+    padding: var(--s-space-layout-md);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+  }
+
+  .export-panel-title {
+    font-size: var(--s-font-size-base);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .export-panel-list {
+    display: flex;
+    flex-flow: row wrap;
+    gap: var(--s-space-layout-2xs);
+  }
+
+  .export-panel-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-space-layout-2xs);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .export-panel-empty {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+}

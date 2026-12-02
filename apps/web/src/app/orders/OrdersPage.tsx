@@ -1,4 +1,127 @@
-// 画面の中身はステップ 3 で作る。今は共通の枠 (上部の画面名) の中の、空の本文だけを持つ。
+import { addTransitionType, startTransition, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { useDataSource } from '../shared/data/data-source-context';
+import type { ExportStatus, OrderListPage, OrderListQuery } from '../shared/data/data-source';
+import { useOrderSummaries } from '../shared/data/use-subscriptions';
+import { ExportPanel } from './ExportPanel';
+import { OrderFilters } from './OrderFilters';
+import { parseOrderListQuery, toSearchParams } from './order-list-query';
+import { orderListTransition, OrdersTable } from './OrdersTable';
+import './OrdersPage.css';
+import { Pagination } from './Pagination';
+
+// ダウンロードした CSV をブラウザに保存させる
+function saveFile(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function OrdersResult({ page, query }: { page: OrderListPage | null; query: OrderListQuery }) {
+  if (page === null) return <p className="orders-page-empty">読み込んでいます</p>;
+  if (page.items.length === 0) {
+    const text = page.counts.all === 0 ? '注文はまだありません' : '条件に合う注文はありません';
+    return <p className="orders-page-empty">{text}</p>;
+  }
+  return (
+    <>
+      <OrdersTable orders={page.items} />
+      <Pagination query={query} total={page.total} pageSize={page.pageSize} />
+    </>
+  );
+}
+
+// 一覧を取り直す。注文の要約 (summaries) の変化を合図にする
+function useOrderList(queryKey: string, summaries: unknown): OrderListPage | null {
+  const dataSource = useDataSource();
+  const [page, setPage] = useState<OrderListPage | null>(null);
+  useEffect(() => {
+    let active = true;
+    void dataSource
+      .listOrders(parseOrderListQuery(new URLSearchParams(queryKey)))
+      .then((result) => {
+        // 並びの変化を View Transitions でつなぐため、結果の反映を種類付きの transition にする
+        // (URL を変えただけの遷移では行を動かさない。OrdersTable の rowTransition)
+        if (!active) return;
+        startTransition(() => {
+          addTransitionType(orderListTransition);
+          setPage(result);
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [dataSource, queryKey, summaries]);
+  return page;
+}
+
+function useExportStatus(enabled: boolean, summaries: unknown) {
+  const dataSource = useDataSource();
+  const [status, setStatus] = useState<ExportStatus | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    void dataSource.getExportStatus().then((next) => {
+      if (active) setStatus(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [enabled, dataSource, summaries]);
+  return [status, setStatus] as const;
+}
+
+/**
+ * 注文一覧。絞り込み・検索・期間・並び順・ページは URL の検索パラメータに持つ。
+ * 注文の要約の購読を変更の合図にして、一覧を取り直す (本物版では Firestore の変更を合図に API を呼ぶ)。
+ */
 export function OrdersPage() {
-  return <div className="orders-page" />;
+  const dataSource = useDataSource();
+  const canExport = dataSource.getCurrentUser().role !== 'viewer';
+  const [params, setParams] = useSearchParams();
+  const query = parseOrderListQuery(params);
+  const summaries = useOrderSummaries();
+  const page = useOrderList(toSearchParams(query).toString(), summaries);
+  const [exportStatus, setExportStatus] = useExportStatus(canExport, summaries);
+  const [exporting, setExporting] = useState(false);
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      await dataSource.createExport();
+      setExportStatus(await dataSource.getExportStatus());
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleDownload(id: string) {
+    saveFile(await dataSource.downloadExport(id), `orders-${id}.csv`);
+  }
+
+  return (
+    <div className="orders-page">
+      <div className="orders-page-layout">
+        <div className="orders-page-main">
+          <OrderFilters
+            query={query}
+            counts={page?.counts ?? null}
+            onChange={(next) => setParams(toSearchParams(next))}
+          />
+          <OrdersResult page={page} query={query} />
+        </div>
+        {canExport && (
+          <ExportPanel
+            status={exportStatus}
+            exporting={exporting}
+            onExport={() => void handleExport()}
+            onDownload={(id) => void handleDownload(id)}
+          />
+        )}
+      </div>
+    </div>
+  );
 }

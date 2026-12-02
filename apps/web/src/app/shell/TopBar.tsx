@@ -8,14 +8,16 @@ interface TopBarProps {
   tenantName: string;
   /** 最終更新時刻 (ISO 8601)。注文がなければ null で、出さない */
   lastUpdated: string | null;
+  /** 「注文書をアップロード」を押したとき。null ならボタンを出さない (viewer) */
+  onUpload: (() => void) | null;
 }
 
-// 検索とアップロードの中身は、それぞれの画面のステップで作る
+// 上部の検索欄の中身は、注文一覧の検索 (ステップ 3) とは別に、後のステップで作る
 function preventSubmit(event: SubmitEvent<HTMLFormElement>) {
   event.preventDefault();
 }
 
-export function TopBar({ title, tenantName, lastUpdated }: TopBarProps) {
+export function TopBar({ title, tenantName, lastUpdated, onUpload }: TopBarProps) {
   const searchId = useId();
   return (
     <header className="top-bar">
@@ -45,10 +47,12 @@ export function TopBar({ title, tenantName, lastUpdated }: TopBarProps) {
           />
         </form>
       </search>
-      <button type="button" className="button button-primary">
-        <Upload className="button-icon" />
-        注文書をアップロード
-      </button>
+      {onUpload && (
+        <button type="button" className="button button-primary" onClick={onUpload}>
+          <Upload className="button-icon" />
+          注文書をアップロード
+        </button>
+      )}
     </header>
   );
 }

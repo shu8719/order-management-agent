@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="848" viewBox="0 0 600 848" font-family="'Hiragino Mincho ProN','Yu Mincho',serif" fill="#222">
+  <rect width="600" height="848" fill="#fdfcf8"/>
+  <text x="300" y="90" font-size="34" text-anchor="middle" letter-spacing="12">注 文 書</text>
+  <text x="40" y="150" font-size="18">サンプル精工株式会社 御中</text>
+  <text x="560" y="150" font-size="14" text-anchor="end">発注日 2026年12月2日</text>
+  <text x="560" y="175" font-size="14" text-anchor="end">東山製作所</text>
+  <text x="40" y="215" font-size="14">下記のとおり注文いたします。納期は12月中旬を希望します。</text>
+  <g font-size="15">
+    <rect x="40" y="260" width="520" height="190" fill="none" stroke="#444" stroke-width="1.5"/>
+    <line x1="40" y1="295" x2="560" y2="295" stroke="#444"/>
+    <line x1="190" y1="260" x2="190" y2="450" stroke="#444"/>
+    <line x1="455" y1="260" x2="455" y2="450" stroke="#444"/>
+    <text x="60" y="285">品番</text><text x="200" y="285">品名</text><text x="470" y="285">数量</text>
+    <text x="60" y="330">HB-M8-30</text><text x="200" y="330">六角ボルト M8×30</text><text x="470" y="330">200 本</text><text x="60" y="370">HN-M8</text><text x="200" y="370">六角ナット M8</text><text x="470" y="370">200 個</text><text x="60" y="410">WS-8</text><text x="200" y="410">平座金 8mm</text><text x="470" y="410">400 個</text>
+  </g>
+  <text x="40" y="520" font-size="14">備考: 半ねじ、梱包は通常どおり</text>
+  <circle cx="500" cy="720" r="34" fill="none" stroke="#c0392b" stroke-width="3"/>
+  <text x="500" y="728" font-size="20" fill="#c0392b" text-anchor="middle">購買</text>
+</svg>

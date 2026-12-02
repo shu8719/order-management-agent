@@ -1,0 +1,236 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { orderSummary } from '../../test/order-summary';
+import { renderApp } from '../../test/render-app';
+import type { OrderSummary, Role } from '../shared/data/data-source';
+import { createFixtureDataSource } from '../shared/data/fixture-data-source';
+
+const summaries: OrderSummary[] = [
+  orderSummary({
+    id: 'o1042',
+    receiptNo: 1042,
+    customerName: '東山製作所',
+    stage: 'matching',
+    status: 'needs_review',
+    receivedAt: '2026-12-02T00:30:00Z',
+    lineCount: 3,
+  }),
+  orderSummary({
+    id: 'o1041',
+    receiptNo: 1041,
+    customerName: '西川商店',
+    stage: 'reply',
+    status: 'processing',
+    source: 'email',
+    receivedAt: '2026-12-02T00:20:00Z',
+  }),
+  orderSummary({
+    id: 'o1040',
+    receiptNo: 1040,
+    customerName: '北浜工業',
+    stage: 'done',
+    status: 'confirmed',
+    amount: 48600,
+    receivedAt: '2026-12-01T05:00:00Z',
+  }),
+  orderSummary({
+    id: 'o1039',
+    receiptNo: 1039,
+    customerName: '南町金物',
+    stage: 'extraction',
+    status: 'failed',
+    receivedAt: '2026-11-30T05:00:00Z',
+  }),
+];
+
+function renderOrders(path = '/orders', role: Role = 'approver', orders = summaries) {
+  const dataSource = createFixtureDataSource({ role, orderSummaries: orders });
+  return { ...renderApp({ path, dataSource }), dataSource };
+}
+
+async function table() {
+  return within(await screen.findByRole('table', { name: '注文' }));
+}
+
+async function rows() {
+  const t = await table();
+  return t.getAllByRole('row').slice(1);
+}
+
+describe('注文一覧: 絞り込みのタブ', () => {
+  it('6 つのタブに件数を付ける', async () => {
+    renderOrders();
+    const tabs = within(await screen.findByRole('navigation', { name: '状態で絞り込む' }));
+    expect(await tabs.findByRole('link', { name: 'すべて 4' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(tabs.getByRole('link', { name: '処理中 1' })).toBeInTheDocument();
+    expect(tabs.getByRole('link', { name: '確認待ち 1' })).toBeInTheDocument();
+    expect(tabs.getByRole('link', { name: '確定 1' })).toBeInTheDocument();
+    expect(tabs.getByRole('link', { name: '差し戻し 0' })).toBeInTheDocument();
+    expect(tabs.getByRole('link', { name: '失敗 1' })).toBeInTheDocument();
+  });
+
+  it('タブを選ぶと、その状態の注文だけになり、URL に残る', async () => {
+    const user = userEvent.setup();
+    const { router } = renderOrders();
+    const tabs = within(await screen.findByRole('navigation', { name: '状態で絞り込む' }));
+    await user.click(await tabs.findByRole('link', { name: '失敗 1' }));
+    expect(router.state.location.search).toBe('?tab=failed');
+    expect(await screen.findByRole('cell', { name: '#1039' })).toBeInTheDocument();
+    expect((await rows()).map((row) => within(row).getAllByRole('cell')[0]?.textContent)).toEqual([
+      '#1039',
+    ]);
+  });
+
+  it('URL の絞り込みで開くと、その状態で一覧を出す (再読み込みしても残る)', async () => {
+    renderOrders('/orders?tab=review');
+    expect(await screen.findByRole('cell', { name: '#1042' })).toBeInTheDocument();
+    expect(await rows()).toHaveLength(1);
+  });
+});
+
+describe('注文一覧: 表', () => {
+  it('列は 注文番号・取引先・受信日時・受信方法・明細数・金額・状態・担当・操作', async () => {
+    renderOrders();
+    const t = await table();
+    expect(t.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      '注文番号',
+      '取引先',
+      '受信日時',
+      '受信方法',
+      '明細数',
+      '金額',
+      '状態',
+      '担当',
+      '操作',
+    ]);
+    expect(t.queryByText(/自動確定/)).not.toBeInTheDocument();
+  });
+
+  it('新しい順に並べ、状態・担当・操作を出す', async () => {
+    renderOrders();
+    const [first, second, third, fourth] = await rows();
+    const cells = within(first!)
+      .getAllByRole('cell')
+      .map((c) => c.textContent);
+    expect(cells).toEqual([
+      '#1042',
+      '東山製作所',
+      '12/2 9:30',
+      'アップロード',
+      '3',
+      '—',
+      '確認待ち',
+      '照合係',
+      '確認する',
+    ]);
+    expect(
+      within(second!)
+        .getAllByRole('cell')
+        .map((c) => c.textContent),
+    ).toEqual(expect.arrayContaining(['メール', '作業中', '回答係', '開く']));
+    expect(
+      within(third!)
+        .getAllByRole('cell')
+        .map((c) => c.textContent),
+    ).toEqual(expect.arrayContaining(['¥48,600', '確定', '—']));
+    expect(within(fourth!).getByRole('cell', { name: '失敗' })).toBeInTheDocument();
+  });
+
+  it('「確認する」「開く」はその注文の確認画面へ移る', async () => {
+    const user = userEvent.setup();
+    const { router } = renderOrders();
+    const [first] = await rows();
+    await user.click(within(first!).getByRole('link', { name: '確認する' }));
+    expect(router.state.location.pathname).toBe('/orders/o1042/review');
+  });
+
+  it('古い順に並べ替えられる', async () => {
+    const user = userEvent.setup();
+    const { router } = renderOrders();
+    await user.selectOptions(await screen.findByLabelText('並び順'), '古い順');
+    expect(router.state.location.search).toBe('?sort=oldest');
+    expect(await screen.findByRole('cell', { name: '#1039' })).toBeInTheDocument();
+    const [first] = await rows();
+    expect(within(first!).getAllByRole('cell')[0]).toHaveTextContent('#1039');
+  });
+
+  it('注文番号・取引先・品名で検索できる', async () => {
+    const user = userEvent.setup();
+    const { router } = renderOrders();
+    const search = await screen.findByRole('search', { name: '注文を探す' });
+    await user.type(within(search).getByLabelText('注文番号・取引先・品名'), '西川');
+    await user.click(within(search).getByRole('button', { name: '探す' }));
+    expect(router.state.location.search).toBe(`?q=${encodeURIComponent('西川')}`);
+    await screen.findByRole('cell', { name: '西川商店' });
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it('期間を指定できる', async () => {
+    const user = userEvent.setup();
+    renderOrders();
+    const search = within(await screen.findByRole('search', { name: '注文を探す' }));
+    await user.type(search.getByLabelText('受信日（から）'), '2026-12-01');
+    await user.type(search.getByLabelText('受信日（まで）'), '2026-12-01');
+    await user.click(search.getByRole('button', { name: '探す' }));
+    await screen.findByRole('cell', { name: '北浜工業' });
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it('注文がないとき「注文はまだありません」を出す', async () => {
+    renderOrders('/orders', 'approver', []);
+    expect(await screen.findByText('注文はまだありません')).toBeInTheDocument();
+  });
+
+  it('21 件以上はページを送れる', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 25 }, (_, i) =>
+      orderSummary({
+        id: `m${i}`,
+        receiptNo: 2000 + i,
+        receivedAt: `2026-12-01T00:${String(i).padStart(2, '0')}:00Z`,
+      }),
+    );
+    const { router } = renderOrders('/orders', 'approver', many);
+    expect(await rows()).toHaveLength(20);
+    const pager = within(screen.getByRole('navigation', { name: 'ページ' }));
+    expect(pager.getByText('1 / 2 ページ')).toBeInTheDocument();
+    await user.click(pager.getByRole('link', { name: '次のページ' }));
+    expect(router.state.location.search).toBe('?page=2');
+    await screen.findByRole('cell', { name: '#2004' });
+    expect(await rows()).toHaveLength(5);
+  });
+});
+
+describe('注文一覧: CSV 出力', () => {
+  it.each(['approver', 'admin'] as const)('%s には CSV 出力のボタンが出る', async (role) => {
+    renderOrders('/orders', role);
+    expect(
+      await screen.findByRole('button', { name: 'CSVを出力（確定 1件）' }),
+    ).toBeInTheDocument();
+  });
+
+  it('viewer には CSV 出力のボタンを出さない', async () => {
+    renderOrders('/orders', 'viewer');
+    await rows();
+    expect(screen.queryByRole('button', { name: /CSVを出力/ })).not.toBeInTheDocument();
+  });
+
+  it('押すと過去の出力の一覧に 1 件増え、何度でもダウンロードし直せる', async () => {
+    const user = userEvent.setup();
+    const { dataSource } = renderOrders();
+    const download = vi.spyOn(dataSource, 'downloadExport');
+    const createObjectURL = vi.fn(() => 'blob:csv');
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    await user.click(await screen.findByRole('button', { name: 'CSVを出力（確定 1件）' }));
+    expect(await screen.findByRole('button', { name: 'CSVを出力（確定 0件）' })).toBeDisabled();
+    const history = within(screen.getByRole('region', { name: '過去の出力' }));
+    const again = history.getAllByRole('button', { name: /ダウンロード/ });
+    expect(again).toHaveLength(1);
+    await user.click(again[0]!);
+    await user.click(again[0]!);
+    expect(download).toHaveBeenCalledTimes(2);
+  });
+});

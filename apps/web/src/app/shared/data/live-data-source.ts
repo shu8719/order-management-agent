@@ -13,5 +13,11 @@ export function createLiveDataSource(): DataSource {
     subscribeStats: notImplemented,
     subscribeActivity: notImplemented,
     uploadDocument: notImplemented,
+    listOrders: notImplemented,
+    getOrder: notImplemented,
+    approveBatch: notImplemented,
+    getExportStatus: notImplemented,
+    createExport: notImplemented,
+    downloadExport: notImplemented,
   };
 }

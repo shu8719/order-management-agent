@@ -29,10 +29,12 @@ const roleLabels: Record<Role, string> = {
 
 interface SideNavProps {
   user: CurrentUser;
+  /** 確認待ち (needs_review と awaiting_approval) の件数。ナビの「確認待ち」のバッジに出す */
+  reviewCount: number;
   footer: ReactNode;
 }
 
-export function SideNav({ user, footer }: SideNavProps) {
+export function SideNav({ user, reviewCount, footer }: SideNavProps) {
   return (
     <div className="side-nav">
       <div className="side-nav-inner">
@@ -44,6 +46,15 @@ export function SideNav({ user, footer }: SideNavProps) {
                 <NavLink className="side-nav-link" to={to} end={end}>
                   <Icon className="side-nav-icon" />
                   <span>{label}</span>
+                  {to === '/reviews' && reviewCount > 0 && (
+                    <>
+                      {' '}
+                      <span className="side-nav-badge">
+                        {reviewCount}
+                        <span className="visually-hidden">件</span>
+                      </span>
+                    </>
+                  )}
                 </NavLink>
               </li>
             ))}

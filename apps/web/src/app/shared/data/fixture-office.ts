@@ -34,7 +34,47 @@ function order(
   };
 }
 
-export function officeFixture(now: Temporal.Instant): Required<Omit<FixtureOptions, 'role'>> {
+// 前日までの注文 (確定・差し戻し・失敗)。注文一覧のページ送りと絞り込みを確かめられるようにする
+const historyCustomers = ['東山製作所', '西川商店', '北浜工業', '南町金物', '中央機工'];
+
+function historyStatus(index: number): 'confirmed' | 'rejected' | 'failed' {
+  if (index % 9 === 4) return 'rejected';
+  return index % 11 === 7 ? 'failed' : 'confirmed';
+}
+
+// 終わった注文の、状態から決まる属性 (金額は確定だけ、失敗は読取で止まった)
+function finishedBy(status: ReturnType<typeof historyStatus>, index: number) {
+  return {
+    status,
+    amount: status === 'confirmed' ? 12000 + index * 3150 : null,
+    stage: status === 'failed' ? ('extraction' as const) : ('done' as const),
+  };
+}
+
+function history(now: Temporal.Instant): OrderSummary[] {
+  return Array.from({ length: 26 }, (_, index) => {
+    const receiptNo = 1036 - index;
+    const at = now.subtract({ hours: 20 + index * 7 });
+    return {
+      id: `fixture-order-${receiptNo}`,
+      receiptNo,
+      customerName: historyCustomers[index % historyCustomers.length] ?? null,
+      receivedAt: at.toString(),
+      source: index % 3 === 0 ? 'email' : 'upload',
+      lineCount: (index % 4) + 1,
+      ...finishedBy(historyStatus(index), index),
+      progressText: null,
+      reviewReason: null,
+      updatedAt: at.add({ minutes: 30 }).toString(),
+      batchApprovable: false,
+      version: 5,
+    } satisfies OrderSummary;
+  });
+}
+
+export function officeFixture(
+  now: Temporal.Instant,
+): Required<Pick<FixtureOptions, 'orderSummaries' | 'stats' | 'activity'>> {
   const orderSummaries: OrderSummary[] = [
     order(now, 1045, 1, {
       customerName: '北浜工業',
@@ -79,6 +119,7 @@ export function officeFixture(now: Temporal.Instant): Required<Omit<FixtureOptio
       status: 'confirmed',
       amount: 9800,
     }),
+    ...history(now),
   ];
   const stats: Stats = {
     date: now.toZonedDateTimeISO('Asia/Tokyo').toPlainDate().toString(),

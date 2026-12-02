@@ -28,6 +28,20 @@
     }
   }
 
+  .button-secondary {
+    border-color: var(--s-color-border-control);
+    background-color: var(--s-color-surface-raised);
+    color: var(--s-color-text-primary);
+
+    &:hover {
+      background-color: var(--s-color-primary-subtle);
+    }
+  }
+
+  .button:disabled {
+    opacity: 0.55;
+  }
+
   .button-icon {
     inline-size: var(--s-icon-size-inline-md);
     block-size: var(--s-icon-size-inline-md);
@@ -50,6 +64,105 @@
 
     &:user-invalid {
       border-color: var(--s-color-danger);
+    }
+  }
+
+  /* モーダルの <dialog>。開くときは @starting-style から、閉じるときは display と overlay を残して戻す。
+     閉じる動きは display の transition に対応するブラウザだけ (docs/css-ui/features.md の
+     Progressive Enhancement)。対応しなければ、閉じる動きなしにすぐ消える */
+  .modal-dialog {
+    inline-size: min(100% - 2rem, var(--modal-inline-size, 28rem));
+    max-block-size: min(100% - 2rem, 48rem);
+    padding: 0;
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-overlay);
+    color: var(--s-color-text-primary);
+    box-shadow: var(--s-shadow-lg);
+    opacity: 0;
+    transition-property: opacity, translate, display, overlay;
+    transition-duration: var(--s-duration-base);
+    transition-timing-function: var(--s-ease-out);
+
+    @supports (transition-behavior: allow-discrete) {
+      transition-behavior: allow-discrete;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 0.75rem;
+    }
+
+    &[open] {
+      opacity: 1;
+
+      @starting-style {
+        opacity: 0;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        translate: 0 0;
+
+        @starting-style {
+          translate: 0 0.75rem;
+        }
+      }
+    }
+
+    &::backdrop {
+      background-color: transparent;
+      transition-property: background-color, display, overlay;
+      transition-duration: var(--s-duration-base);
+      transition-timing-function: var(--s-ease-out);
+
+      @supports (transition-behavior: allow-discrete) {
+        transition-behavior: allow-discrete;
+      }
+    }
+
+    &[open]::backdrop {
+      background-color: var(--s-color-scrim);
+
+      @starting-style {
+        background-color: transparent;
+      }
+    }
+  }
+
+  .modal-dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+    padding: var(--s-space-layout-md);
+  }
+
+  .modal-dialog-title {
+    font-size: var(--s-font-size-lg);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .modal-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--s-space-layout-2xs);
+  }
+
+  /* 一覧の表 (注文一覧・明細の要約) */
+  .data-table {
+    inline-size: 100%;
+    font-size: var(--s-font-size-sm);
+
+    & th,
+    & td {
+      padding-block: var(--s-space-layout-2xs);
+      padding-inline: var(--s-space-layout-xs);
+      border-block-end: var(--s-divider-width-thin) solid var(--s-color-border-subtle);
+      white-space: nowrap;
+    }
+
+    & th {
+      color: var(--s-color-text-secondary);
+      font-weight: var(--s-font-weight-bold);
     }
   }
 }
