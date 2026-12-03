@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { useDataSource } from '../shared/data/data-source-context';
-import type { InventoryRow } from '../shared/data/data-source';
+import { UnavailableFeatureError, type InventoryRow } from '../shared/data/data-source';
 import { permissionsOf } from '../shared/domain/permissions';
+import { unavailableMessage } from '../shared/ui/forbidden-message';
 import { InventoryImportDialog } from './InventoryImportDialog';
 import { MasterTable } from './MasterTable';
 import './MasterPage.css';
@@ -35,15 +36,24 @@ function MasterSearch({ initial, onSearch }: { initial: string; onSearch: (q: st
   );
 }
 
+/** 一覧の読み込み。null は読み込み中、'unavailable' はサーバーにまだ無い (501) */
+type InventoryLoad = readonly InventoryRow[] | null | 'unavailable';
+
 // 一覧を取り直す。検索語と、登録・反映の回数 (version) が変わったとき
-function useInventory(q: string, version: number): readonly InventoryRow[] | null {
+function useInventory(q: string, version: number): InventoryLoad {
   const dataSource = useDataSource();
-  const [rows, setRows] = useState<readonly InventoryRow[] | null>(null);
+  const [rows, setRows] = useState<InventoryLoad>(null);
   useEffect(() => {
     let active = true;
-    void dataSource.listInventory(q).then((result) => {
-      if (active) setRows(result);
-    });
+    void dataSource.listInventory(q).then(
+      (result) => {
+        if (active) setRows(result);
+      },
+      (error: unknown) => {
+        if (!(error instanceof UnavailableFeatureError)) throw error;
+        if (active) setRows('unavailable');
+      },
+    );
     return () => {
       active = false;
     };
@@ -51,8 +61,9 @@ function useInventory(q: string, version: number): readonly InventoryRow[] | nul
   return rows;
 }
 
-function MasterResult({ rows, q }: { rows: readonly InventoryRow[] | null; q: string }) {
+function MasterResult({ rows, q }: { rows: InventoryLoad; q: string }) {
   if (rows === null) return <p className="master-page-empty">読み込んでいます</p>;
+  if (rows === 'unavailable') return <p className="master-page-empty">{unavailableMessage}</p>;
   if (rows.length === 0) {
     const text = q === '' ? '品目はまだありません' : '条件に合う品目はありません';
     return <p className="master-page-empty">{text}</p>;

@@ -11,6 +11,7 @@ import {
   LastAdminError,
   NothingToExportError,
   OrderStateError,
+  UnavailableFeatureError,
   UploadRejectedError,
   VersionConflictError,
   type DataSource,
@@ -112,6 +113,11 @@ function exportError(error: ApiError): Error {
   return nothing ? new NothingToExportError() : error;
 }
 
+/** サーバーにまだ無い機能 (501) は UnavailableFeatureError */
+function unavailableError(error: ApiError): Error {
+  return error.status === 501 ? new UnavailableFeatureError() : error;
+}
+
 function inviteError(error: ApiError): Error {
   const code = errorCodeOf(error.body);
   return code === 'conflict' || code === 'upstream_failure' ? new InviteError(code) : error;
@@ -210,7 +216,7 @@ export function createLiveDataSource({
   async function listInventory(q: string) {
     const [products, inventory] = await Promise.all([
       api.GET('/products').then(unwrap),
-      api.GET('/inventory').then(unwrap),
+      call(api.GET('/inventory'), unavailableError),
     ]);
     return inventoryRows(products, inventory, q);
   }
@@ -277,19 +283,21 @@ export function createLiveDataSource({
         orderActionError,
       ),
     listCustomers: async () => unwrap(await api.GET('/customers')),
-    putCustomers: async (customers) =>
-      unwrap(await api.PUT('/customers', { body: [...customers] })),
+    putCustomers: (customers) =>
+      call(api.PUT('/customers', { body: [...customers] }), unavailableError),
     listProducts: async () => unwrap(await api.GET('/products')),
-    putProducts: async (products) => unwrap(await api.PUT('/products', { body: [...products] })),
+    putProducts: (products) =>
+      call(api.PUT('/products', { body: [...products] }), unavailableError),
     listInventory,
-    createInventoryImport: async (file) =>
-      unwrap(await api.POST('/inventory/imports', fileBody(file))),
-    applyInventoryImport: async (id, request) =>
-      unwrap(
-        await api.POST('/inventory/imports/{import_id}/apply', {
+    createInventoryImport: (file) =>
+      call(api.POST('/inventory/imports', fileBody(file)), unavailableError),
+    applyInventoryImport: (id, request) =>
+      call(
+        api.POST('/inventory/imports/{import_id}/apply', {
           params: { path: { import_id: id } },
           body: request,
         }),
+        unavailableError,
       ),
     getSettings: async () => unwrap(await api.GET('/settings')),
     putSettings: async (settings) => unwrap(await api.PUT('/settings', { body: settings })),

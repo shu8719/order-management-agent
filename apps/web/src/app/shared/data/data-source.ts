@@ -208,6 +208,17 @@ export class ForbiddenError extends Error {
   }
 }
 
+/**
+ * サーバーにまだ無い機能 (501。取引先・品番の登録、在庫、在庫の取り込みは段 3 で入る) を使おうとしたときに投げる。
+ * 画面は「この機能はまだ使えません」と出す。
+ */
+export class UnavailableFeatureError extends Error {
+  constructor() {
+    super('not implemented');
+    this.name = 'UnavailableFeatureError';
+  }
+}
+
 /** サーバーがアップロードを断ったとき (400 UploadErrorResponse) に投げる。 */
 export class UploadRejectedError extends Error {
   readonly code: UploadRejectCode;

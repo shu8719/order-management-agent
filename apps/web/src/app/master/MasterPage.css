@@ -69,6 +69,11 @@
     font-weight: var(--s-font-weight-bold);
   }
 
+  .master-dialog-error {
+    color: var(--s-color-danger-text);
+    font-weight: var(--s-font-weight-bold);
+  }
+
   .master-dialog-issues {
     display: flex;
     flex-direction: column;

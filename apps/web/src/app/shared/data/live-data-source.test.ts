@@ -7,6 +7,7 @@ import {
   LastAdminError,
   NothingToExportError,
   OrderStateError,
+  UnavailableFeatureError,
   UploadRejectedError,
   VersionConflictError,
   type OrderSummary,
@@ -478,6 +479,30 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
     const { source, requests } = setup(() => json(users));
     expect(await source.listUsers()).toEqual(users);
     expect(new URL(requests[0]!.url).pathname).toBe('/users');
+  });
+
+  it('まだ無い機能 (501) は UnavailableFeatureError になる (取引先・品番の登録、在庫、在庫の取り込み)', async () => {
+    const { source } = setup((request) =>
+      request.method === 'GET' && new URL(request.url).pathname === '/products'
+        ? json([])
+        : json({ detail: 'not implemented' }, 501),
+    );
+    const file = new File(['品番,在庫数'], 'stock.csv', { type: 'text/csv' });
+    const operations = [
+      () => source.putCustomers([]),
+      () => source.putProducts([]),
+      () => source.listInventory(''),
+      () => source.createInventoryImport(file),
+      () =>
+        source.applyInventoryImport('i1', {
+          as_of: '2026-12-02',
+          reflected_export_ids: [],
+          rows: [],
+        }),
+    ];
+    for (const operation of operations) {
+      await expect(operation()).rejects.toBeInstanceOf(UnavailableFeatureError);
+    }
   });
 
   it('ほかの失敗は、状態コードを持つ ApiError になる', async () => {

@@ -7,6 +7,7 @@ import {
   importReducer,
   initialImport,
 } from '../shared/domain/inventory-import';
+import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
 import { ImportReview } from './ImportReview';
 import './InventoryImportDialog.css';
 
@@ -71,6 +72,16 @@ function SelectStep({
   );
 }
 
+// 断られたときの文 (無ければ出さない)
+function ImportError({ message }: { message: string }) {
+  if (message === '') return null;
+  return (
+    <p className="import-error" role="alert">
+      {message}
+    </p>
+  );
+}
+
 /**
  * 在庫の取り込み (admin のみ)。ファイルを選ぶ → 差分を確かめて直す → 反映する。
  * 差分は入口が作る下書きで、反映を押すまで在庫も仮引当も変わらない。
@@ -82,13 +93,18 @@ export function InventoryImportDialog({ ref, onClose, onApplied }: InventoryImpo
   const [file, setFile] = useState<File | null>(null);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
+  // 断られたときの文 (役割が足りない・まだ使えない)
+  const [error, setError] = useState('');
   const [context, setContext] = useState<Context>({ products: [], exports: [] });
   const [formKey, setFormKey] = useState(0);
 
   async function run(task: () => Promise<void>) {
     setBusy(true);
+    setError('');
     try {
       await task();
+    } catch (caught) {
+      setError(forbiddenMessageOf(caught));
     } finally {
       setBusy(false);
     }
@@ -128,6 +144,7 @@ export function InventoryImportDialog({ ref, onClose, onApplied }: InventoryImpo
     dispatch({ type: 'cancelled' });
     setFile(null);
     setMissing(false);
+    setError('');
     setFormKey((key) => key + 1);
   }
 
@@ -142,6 +159,7 @@ export function InventoryImportDialog({ ref, onClose, onApplied }: InventoryImpo
         <h2 id={titleId} className="modal-dialog-title">
           在庫を取り込む
         </h2>
+        <ImportError message={error} />
         {state.step === 'select' && (
           <SelectStep busy={busy} missing={missing} onFile={setFile} onClose={onClose} />
         )}

@@ -1,7 +1,12 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderApp } from '../../test/render-app';
-import { ForbiddenError, InviteError, type Role } from '../shared/data/data-source';
+import {
+  ForbiddenError,
+  InviteError,
+  UnavailableFeatureError,
+  type Role,
+} from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 function renderSettings(role: Role = 'admin') {
@@ -99,6 +104,22 @@ describe('設定: 取引先', () => {
     expect(await customers.findByRole('cell', { name: '新町商事' })).toBeInTheDocument();
     const added = (await dataSource.listCustomers()).find((c) => c.name === '新町商事');
     expect(added).toMatchObject({ code: 'K-100', email: 'order@shinmachi.example.com' });
+  });
+
+  it('取引先の登録がまだ使えなければ (501)、「この機能はまだ使えません」と出す', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin' });
+    const dataSource = {
+      ...fixture,
+      putCustomers: () => Promise.reject(new UnavailableFeatureError()),
+    };
+    renderApp({ path: '/settings', dataSource });
+    const user = userEvent.setup();
+    const customers = await section('取引先');
+    await user.type(await customers.findByRole('textbox', { name: '取引先コード' }), 'K-100');
+    await user.type(customers.getByRole('textbox', { name: '取引先の名前' }), '新町商事');
+    await user.click(customers.getByRole('button', { name: '取引先を追加' }));
+    expect(await customers.findByText('この機能はまだ使えません')).toBeInTheDocument();
+    expect(customers.queryByText('追加しました')).not.toBeInTheDocument();
   });
 
   it('取引先コードは必須で、空のままでは足せない', async () => {

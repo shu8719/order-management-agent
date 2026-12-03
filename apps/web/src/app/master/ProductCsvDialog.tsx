@@ -1,6 +1,7 @@
 import { useId, useState, type Ref, type SubmitEvent } from 'react';
 import { useDataSource } from '../shared/data/data-source-context';
 import { mergeProducts, parseProductCsv, productCsvHeader } from '../shared/domain/product-csv';
+import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
 
 interface ProductCsvDialogProps {
   ref: Ref<HTMLDialogElement>;
@@ -42,6 +43,8 @@ export function ProductCsvDialog({ ref, onClose, onRegistered }: ProductCsvDialo
   const noteId = useId();
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [saving, setSaving] = useState(false);
+  // 登録を断られたときの文 (役割が足りない・まだ使えない)
+  const [error, setError] = useState('');
   // 閉じたらファイルの選択も消すため、フォームを作り直す
   const [formKey, setFormKey] = useState(0);
 
@@ -53,10 +56,13 @@ export function ProductCsvDialog({ ref, onClose, onRegistered }: ProductCsvDialo
     event.preventDefault();
     if (!parsed) return;
     setSaving(true);
+    setError('');
     try {
       await dataSource.putProducts(mergeProducts(await dataSource.listProducts(), parsed.products));
       onRegistered();
       onClose();
+    } catch (caught) {
+      setError(forbiddenMessageOf(caught));
     } finally {
       setSaving(false);
     }
@@ -69,6 +75,7 @@ export function ProductCsvDialog({ ref, onClose, onRegistered }: ProductCsvDialo
       aria-labelledby={titleId}
       onClose={() => {
         setParsed(null);
+        setError('');
         setFormKey((key) => key + 1);
       }}
     >
@@ -96,6 +103,11 @@ export function ProductCsvDialog({ ref, onClose, onRegistered }: ProductCsvDialo
         <div aria-live="polite">
           <ParseResult parsed={parsed} />
         </div>
+        {error && (
+          <p className="master-dialog-error" role="alert">
+            {error}
+          </p>
+        )}
         <div className="modal-dialog-actions">
           <button type="button" className="button button-secondary" onClick={onClose}>
             閉じる
