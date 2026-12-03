@@ -197,3 +197,5 @@ class Export(Base):
     columns: Mapped[list[str]]  # 出力した時点の列の並び
     order_count: Mapped[int]
     reflected_in_import_id: Mapped[UUID | None]
+    # 出力した時点の CSV の行（14列すべての値。行の順）。マスタを後で直しても内容が変わらない
+    rows: Mapped[list[dict[str, Any]]] = mapped_column(server_default=text("'[]'::jsonb"))

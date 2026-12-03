@@ -363,3 +363,21 @@ def test_viewer_cannot_export(
     assert api_client.get("/exports", headers=headers).status_code == 403
     export = _export(api_client, shop).json()
     assert api_client.get(f"/exports/{export['id']}.csv", headers=headers).status_code == 403
+
+
+def test_download_is_stable_after_master_edits(api_client: httpx.Client, shop: Shop) -> None:
+    customer = shop.customer("C001", "株式会社テスト")
+    product = shop.product("P-1", "ボルト", price=100)
+    shop.order(customer_id=customer, lines=[{"product_id": product, "quantity": 3}])
+    export = _export(api_client, shop).json()
+    first = _download(api_client, shop, export["id"]).content
+    with shop.engine.begin() as c:
+        c.execute(
+            text("UPDATE products SET name = '改名', code = 'P-X', unit_price = 999 WHERE id = :i"),
+            {"i": product},
+        )
+        c.execute(
+            text("UPDATE customers SET name = '別会社', code = 'C999' WHERE id = :i"),
+            {"i": customer},
+        )
+    assert _download(api_client, shop, export["id"]).content == first

@@ -64,6 +64,7 @@ def create_export(session: Session, tenant_id: UUID, created_by: str, now: datet
         raise NothingToExport
     settings = load_settings(session, tenant_id)
     export = Export(
+        rows=_resolve_rows(session, [o.id for o in orders]),
         tenant_id=tenant_id,
         created_by=created_by,
         created_at=now,
@@ -74,7 +75,9 @@ def create_export(session: Session, tenant_id: UUID, created_by: str, now: datet
     session.add(export)
     session.flush()
     for order in orders:
-        # 出力の記録だけで、注文の状態・内容は変わらないので version は上げない
+        # 出力の記録だけで、注文の状態・内容は変わらないので version は上げない。
+        # 確定した注文が変わらないことを前提にしている。確定後の編集や確定の取り消しを
+        # 足すときは、そこで version を上げること。
         order.export_id = export.id
     session.flush()
     return export
@@ -125,23 +128,27 @@ def _row(
     }
 
 
-def render_csv(session: Session, export: Export) -> bytes:
-    """出力に写してある列の並びと文字コードで CSV を作る。"""
+def _resolve_rows(session: Session, order_ids: list[UUID]) -> list[dict[str, str]]:
+    """出力する行を、いまのマスタの値で1度だけ決める（14列すべて・行の順）。"""
     rows: Any = session.execute(
         select(Order, Document.received_at, Customer, OrderLine, Product)
         .join(Document, Document.id == Order.document_id)
         .outerjoin(Customer, Customer.id == Order.customer_id)
         .outerjoin(OrderLine, OrderLine.order_id == Order.id)
         .outerjoin(Product, Product.id == OrderLine.product_id)
-        .where(Order.export_id == export.id)
+        .where(Order.id.in_(order_ids))
         .order_by(Order.receipt_no, OrderLine.line_no)
     ).all()
+    return [_row(*r) for r in rows]
+
+
+def render_csv(export: Export) -> bytes:
+    """出力に写してある行・列の並び・文字コードだけから CSV を作る（マスタは見ない）。"""
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\r\n")
     writer.writerow(export.columns)
-    for order, received_at, customer, line, product in rows:
-        values = _row(order, received_at, customer, line, product)
-        writer.writerow([values[c] for c in export.columns])
+    for values in export.rows:
+        writer.writerow([values.get(c, "") for c in export.columns])
     text = buf.getvalue()
     if export.encoding == "utf-8-sig":
         return text.encode("utf-8-sig")

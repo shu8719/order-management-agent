@@ -315,7 +315,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 raise HTTPException(status_code=404, detail="not found")
             filename = exports_csv.export_filename(export)
             return Response(
-                content=exports_csv.render_csv(session, export),
+                content=exports_csv.render_csv(export),
                 media_type=exports_csv.content_type(export),
                 headers={"Content-Disposition": f'attachment; filename="{filename}"'},
             )
