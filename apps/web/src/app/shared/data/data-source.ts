@@ -56,8 +56,11 @@ export type OrderDetail = components['schemas']['OrderDetail'];
 export type ExportRecord = components['schemas']['ExportOut'];
 
 export interface ExportStatus {
-  /** まだ出力していない確定の注文の件数 (CSVを出力（確定 {N}件）の N) */
-  readonly pending: number;
+  /**
+   * まだ出力していない確定の注文の件数 (CSVを出力（確定 {N}件）の N)。
+   * 本物版は API (GET /exports) から読めないので null
+   */
+  readonly pending: number | null;
   /** 過去の出力。新しい順 */
   readonly exports: readonly ExportRecord[];
 }
@@ -129,7 +132,8 @@ export type HeaderField = 'customer' | 'orderNumber' | 'requestedDate' | 'receiv
  */
 export interface OrderReview {
   readonly detail: OrderDetail;
-  readonly receivedAt: string;
+  /** 受信日時。contract の OrderDetail に無いので、本物版は購読中の要約から引く (無ければ null) */
+  readonly receivedAt: string | null;
   /** 取引先・注文番号・希望納期・受信日時の確信度 (0〜1) */
   readonly headerConfidence: Readonly<Partial<Record<HeaderField, number>>>;
   /** 候補の在庫数と推奨 (product_id ごと) */

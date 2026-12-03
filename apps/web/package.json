@@ -20,6 +20,8 @@
     "test:e2e": "playwright test",
     "test:contract": "playwright test --grep @contract",
     "test:a11y": "playwright test --grep @a11y",
+    "dev:emulator": "VITE_DATA_SOURCE=live VITE_API_BASE_URL=http://127.0.0.1:8000 VITE_FIREBASE_API_KEY=demo-key VITE_FIREBASE_PROJECT_ID=demo-juhacchu VITE_FIREBASE_AUTH_EMULATOR_URL=http://127.0.0.1:9099 VITE_FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 vite --port 4310 --strictPort",
+    "emulators:seed": "node scripts/emulator-seed.ts",
     "step:focus": "sh .claude/hooks/focus-terminal.sh",
     "step:technologies": "sh .claude/hooks/step-technologies.sh"
   },
@@ -30,6 +32,7 @@
   },
   "dependencies": {
     "@fontsource/m-plus-rounded-1c": "^5.3.0",
+    "firebase": "^13.4.0",
     "lucide-react": "^1.85.0",
     "motion": "^14.14.0",
     "openapi-fetch": "^0.17.0",

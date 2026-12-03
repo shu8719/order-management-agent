@@ -143,7 +143,11 @@ export function HeaderFields({ review, draft, customers, editable, onChange }: H
       <Field label="受信日時" confidence={confidenceOf(review, 'receivedAt')}>
         {(id) => (
           <output id={id}>
-            <time dateTime={review.receivedAt}>{formatTokyoDateTime(review.receivedAt)}</time>
+            {review.receivedAt === null ? (
+              '不明'
+            ) : (
+              <time dateTime={review.receivedAt}>{formatTokyoDateTime(review.receivedAt)}</time>
+            )}
           </output>
         )}
       </Field>

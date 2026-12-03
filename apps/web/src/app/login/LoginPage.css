@@ -47,6 +47,15 @@
     }
   }
 
+  .login-page-error {
+    color: var(--s-color-danger-text);
+    font-weight: var(--s-font-weight-bold);
+
+    &:empty {
+      display: none;
+    }
+  }
+
   .login-page-submit {
     inline-size: 100%;
   }

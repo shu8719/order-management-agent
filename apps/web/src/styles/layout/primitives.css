@@ -70,4 +70,12 @@
       overscroll-behavior-inline: contain;
     }
   }
+
+  /* 本物版でログインの状態を確かめている間 (読み込んでいます) */
+  .app-loading {
+    display: grid;
+    place-items: center;
+    min-block-size: 100svb;
+    color: var(--s-color-text-secondary);
+  }
 }

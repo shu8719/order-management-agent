@@ -1,15 +1,34 @@
 import { useId, useState, type SubmitEvent } from 'react';
+import { useAuthActions } from '../shared/auth/auth-actions';
+import { SignInError } from '../shared/live/session';
+import { signInMessages } from './login-messages';
 import './LoginPage.css';
 
-// 見た目だけ。送信しても何も起きない (Firebase Auth の組み込みはステップ 6)。
+/**
+ * ログイン。本物版は Firebase Auth でログインし、ログインの状態が変わると画面が移る
+ * (src/app/AuthenticatedApp.tsx)。架空データ版は見た目だけで、送信しても何も起きない。
+ */
 export function LoginPage() {
+  const { signIn } = useAuthActions();
   const emailId = useId();
   const passwordId = useId();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
 
-  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!signIn) return;
+    setError(null);
+    setSigningIn(true);
+    try {
+      await signIn(email, password);
+    } catch (caught) {
+      setError(signInMessages[caught instanceof SignInError ? caught.code : 'unknown']);
+    } finally {
+      setSigningIn(false);
+    }
   }
 
   return (
@@ -17,7 +36,7 @@ export function LoginPage() {
       <div className="login-page-card">
         <p className="login-page-brand">受発注AI</p>
         <h1 className="login-page-title">ログイン</h1>
-        <form className="login-page-form" onSubmit={handleSubmit}>
+        <form className="login-page-form" onSubmit={(event) => void handleSubmit(event)}>
           <div className="login-page-field">
             <label htmlFor={emailId}>メールアドレス</label>
             <input
@@ -44,7 +63,14 @@ export function LoginPage() {
               onChange={(event) => setPassword(event.currentTarget.value)}
             />
           </div>
-          <button type="submit" className="button button-primary login-page-submit">
+          <p className="login-page-error" role="alert">
+            {error ?? ''}
+          </p>
+          <button
+            type="submit"
+            className="button button-primary login-page-submit"
+            disabled={signingIn}
+          >
             ログイン
           </button>
         </form>

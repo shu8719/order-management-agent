@@ -7,6 +7,7 @@ import { OrdersPage } from './orders/OrdersPage';
 import { ReviewsPage } from './reviews/ReviewsPage';
 import { SettingsPage } from './settings/SettingsPage';
 import type { ScreenHandle } from './shared/routing/screen-handle';
+import { RedirectAfterLogin, RedirectToLogin } from './shared/routing/auth-redirects';
 import { AppShell } from './shell/AppShell';
 
 function screen(title: string): ScreenHandle {
@@ -30,3 +31,14 @@ export const routes: RouteObject[] = [
   // 存在しない URL は AIオフィスへ戻す (履歴は置き換える)
   { path: '*', loader: () => redirect('/') },
 ];
+
+/** 本物版でログインしていないとき。どの URL もログイン画面へ移し、開こうとしていた URL を next に持つ */
+export const signedOutRoutes: RouteObject[] = [
+  { path: 'login', Component: LoginPage },
+  { path: '*', Component: RedirectToLogin },
+];
+
+/** 本物版でログインしているとき。ログイン画面は、next (無ければ AIオフィス) へ移す */
+export const signedInRoutes: RouteObject[] = routes.map((route) =>
+  route.path === 'login' ? { path: 'login', Component: RedirectAfterLogin } : route,
+);

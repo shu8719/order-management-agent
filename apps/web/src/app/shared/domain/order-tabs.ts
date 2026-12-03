@@ -23,6 +23,14 @@ const tabStatuses: Record<Exclude<OrderTab, 'all'>, readonly Status[]> = {
   failed: ['failed'],
 };
 
+/** 注文一覧の 1 ページの件数 */
+export const orderPageSize = 20;
+
+/** タブに入る status。all は null (絞り込まない) */
+export function statusesOf(tab: OrderTab): readonly Status[] | null {
+  return tab === 'all' ? null : tabStatuses[tab];
+}
+
 export function isInTab(status: Status, tab: OrderTab): boolean {
   return tab === 'all' || tabStatuses[tab].includes(status);
 }

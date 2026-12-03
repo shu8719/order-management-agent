@@ -205,6 +205,16 @@ describe('注文一覧: 表', () => {
 });
 
 describe('注文一覧: CSV 出力', () => {
+  it('まだ出していない件数が分からない (本物版) ときは、件数を付けずに出し、押せる', async () => {
+    const fixture = createFixtureDataSource({ orderSummaries: summaries });
+    const dataSource = {
+      ...fixture,
+      getExportStatus: async () => ({ ...(await fixture.getExportStatus()), pending: null }),
+    };
+    renderApp({ path: '/orders', dataSource });
+    expect(await screen.findByRole('button', { name: 'CSVを出力' })).toBeEnabled();
+  });
+
   it.each(['approver', 'admin'] as const)('%s には CSV 出力のボタンが出る', async (role) => {
     renderOrders('/orders', role);
     expect(

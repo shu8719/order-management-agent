@@ -2,6 +2,7 @@ import { Building, Inbox, ListOrdered, Package, Settings, type LucideIcon } from
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router';
 import type { CurrentUser } from '../shared/data/data-source';
+import { useAuthActions } from '../shared/auth/auth-actions';
 import { roleLabels } from '../shared/ui/role-labels';
 import './SideNav.css';
 
@@ -21,6 +22,17 @@ const items: readonly NavItem[] = [
   { to: '/master', label: '品番マスタ・在庫', Icon: Package },
   { to: '/settings', label: '設定', Icon: Settings },
 ];
+
+// ログアウト (本物版だけ)。ログインの状態が変わると、ログイン画面へ移る
+function LogoutButton() {
+  const { signOut } = useAuthActions();
+  if (!signOut) return null;
+  return (
+    <button type="button" className="side-nav-logout" onClick={() => void signOut()}>
+      ログアウト
+    </button>
+  );
+}
 
 interface SideNavProps {
   user: CurrentUser;
@@ -59,6 +71,7 @@ export function SideNav({ user, reviewCount, footer }: SideNavProps) {
           <section className="side-nav-user" aria-label="ログイン中の利用者">
             <p className="side-nav-user-name">{user.displayName}</p>
             <p className="side-nav-user-role">{roleLabels[user.role]}</p>
+            <LogoutButton />
           </section>
           {footer}
         </div>

@@ -51,7 +51,8 @@ export function ExportPanel({ status, exporting, onExport, onDownload }: ExportP
         disabled={pending === 0 || exporting}
         onClick={onExport}
       >
-        CSVを出力（確定 {pending}件）
+        {/* 本物版は、まだ出していない件数を API から読めない (null) ので、件数を付けない */}
+        {pending === null ? 'CSVを出力' : `CSVを出力（確定 ${pending}件）`}
       </button>
       <h2 id="export-history-title" className="export-panel-title">
         過去の出力

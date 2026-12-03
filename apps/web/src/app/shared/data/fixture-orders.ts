@@ -1,4 +1,4 @@
-import { countByTab, isInTab } from '../domain/order-tabs';
+import { countByTab, isInTab, orderPageSize } from '../domain/order-tabs';
 import type {
   Customer,
   OrderDetail,
@@ -13,7 +13,7 @@ import type {
 // 本物版ではサーバー (GET /orders、GET /orders/{id}、GET /products、GET /customers) が行う。
 
 /** 注文一覧の 1 ページの件数 */
-export const orderPageSize = 20;
+export { orderPageSize };
 
 /** 品番マスタ (架空)。照合係の候補にもここから出す */
 const stockProducts: readonly Product[] = [
