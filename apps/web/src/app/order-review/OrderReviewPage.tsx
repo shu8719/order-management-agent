@@ -125,7 +125,7 @@ function ReplyDraft({ review }: { review: OrderReview }) {
   );
 }
 
-// 操作 (承認・差し戻し・再実行) があるか。approver・admin で、確認待ちか失敗の注文だけ
+// 操作 (承認・差し戻し・再実行) があるか。approver・admin で、確認待ちか失敗の注文だけ (失敗の注文は再実行と差し戻し)
 function hasActions(status: OrderReview['detail']['status'], canOperate: boolean): boolean {
   return canOperate && (editableStatuses.has(status) || status === 'failed');
 }
@@ -209,7 +209,7 @@ function ReviewView({
           <ReviewActions
             approval={approvalButton(detail.status, changesOf(original, draft))}
             blocked={blankFieldsMessage(original, draft)}
-            canReject={editable}
+            canReject={editable || detail.status === 'failed'}
             canRetry={detail.status === 'failed'}
             busy={busy}
             onReject={onReject}

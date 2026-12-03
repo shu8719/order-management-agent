@@ -8,7 +8,7 @@ interface ReviewActionsProps {
   approval: ApprovalButton | null;
   /** 承認できない理由 (空にした項目の入力を求める文)。あれば承認のボタンを押せない */
   blocked: string | null;
-  /** 差し戻しを出すか (needs_review と awaiting_approval) */
+  /** 差し戻しを出すか (needs_review・awaiting_approval・failed) */
   canReject: boolean;
   /** 再実行を出すか (failed) */
   canRetry: boolean;

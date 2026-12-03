@@ -364,6 +364,20 @@ describe('注文の確認: 失敗した注文と役割', () => {
     },
   );
 
+  it('失敗した注文は、再実行のほかに差し戻せる (理由を入れて「差し戻す」)', async () => {
+    const user = userEvent.setup();
+    const { dataSource } = renderReview('o1029');
+    const panel = await actions();
+    expect(panel.getByRole('button', { name: '再実行' })).toBeInTheDocument();
+    await user.type(
+      panel.getByRole('textbox', { name: '差し戻す理由' }),
+      '取引先に送り直してもらいます',
+    );
+    await user.click(panel.getByRole('button', { name: '差し戻す' }));
+    expect(await screen.findByText('差し戻しました')).toBeInTheDocument();
+    expect(dataSource.getOrderSummaries()[3]?.status).toBe('rejected');
+  });
+
   it('viewer には「再実行」を出さない', async () => {
     renderReview('o1029', 'viewer');
     expect(await screen.findByText(/文字を読み取れませんでした/)).toBeInTheDocument();
