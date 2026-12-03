@@ -1,0 +1,28 @@
+{
+  "currency": "USD",
+  "as_of": "2026-12-04",
+  "note": "Vertex AI の Standard（Priority・Flex/Batch ではない）、location global、入力 200K トークン以下の単価（100万トークンあたり）。出力は応答と思考（reasoning）の両方に掛かる。確かめていない値は null と unverified: true にし、報告では費用を「不明」と出す。",
+  "models": {
+    "gemini-3.5-flash": {
+      "input_per_1m": 1.5,
+      "output_per_1m": 9.0,
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "as_of": "2026-12-04",
+      "note": "Gemini 3.5 Flash / Input (text, image, video, audio) Global $1.50、Text output (response and reasoning) Global $9.00"
+    },
+    "gemini-3.1-flash-lite": {
+      "input_per_1m": 0.25,
+      "output_per_1m": 1.5,
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "as_of": "2026-12-04",
+      "note": "Gemini 3.1 Flash-Lite / Input (text, image, video) Global $0.25、Text output (response and reasoning) Global $1.50"
+    },
+    "gemini-embedding-001": {
+      "input_per_1m": 0.15,
+      "output_per_1m": 0.0,
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "as_of": "2026-12-04",
+      "note": "Embedding costs の表の Gemini Embedding / Input Global Online requests $0.00015 / 1,000 tokens（= $0.15 / 1M）、Output No charge。表の地域は Global だけで、評価の埋め込みは asia-northeast1 で呼ぶ（地域で単価が違うかは表に書かれていない）"
+    }
+  }
+}

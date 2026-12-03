@@ -302,6 +302,13 @@ def test_results_have_status_path_lines_and_stage_runs(
         assert first["product"]["code"] == "P-1001"
         assert first["confidence"]["quantity"] == pytest.approx(0.95)
         assert r["extraction_output"] == {"line_count": 3, "threshold": 0.85}
+        # AI の答え（clean の前）は extraction_raw に1回だけ（stage_runs の output には重ねない）
+        raw = r["extraction_raw"]
+        assert raw["order_number"]["value"] == "KK-2026-1203-01"
+        assert [ln["raw_name"]["value"] for ln in raw["lines"]] == [
+            ln["raw_name"] for ln in r["lines"]
+        ]
+        assert all("llm" not in (s["output"] or {}) for s in r["stage_runs"])
         stages = [s["stage"] for s in r["stage_runs"]]
         assert stages[:3] == ["intake", "extraction", "matching"]
         for s in r["stage_runs"]:
@@ -452,7 +459,7 @@ def test_estimate_lists_tokens_and_cost_when_prices_exist(tmp_path: Path) -> Non
     assert without["orders"] == 50
     assert without["total_cost"] is None
     assert all(row["cost"] is None for row in without["stages"])
-    prices = {
+    prices: dict[str, Any] = {
         "models": {
             "m-lite": {"input_per_1m": 1.0, "output_per_1m": 2.0},
             "m-flash": {"input_per_1m": 3.0, "output_per_1m": 4.0},
@@ -467,6 +474,13 @@ def test_estimate_lists_tokens_and_cost_when_prices_exist(tmp_path: Path) -> Non
     avg = run_eval.AVG_TOKENS["extraction"]
     assert extraction["input_tokens"] == 50 * avg[0]
     assert extraction["cost"] == pytest.approx((50 * avg[0] * 3.0 + 50 * avg[1] * 4.0) / 1e6)
+    # 確かめていない単価（null・unverified）は費用を出さない
+    prices["models"]["m-embed"] = {"input_per_1m": None, "output_per_1m": None, "unverified": True}
+    (tmp_path / "prices.json").write_text(json.dumps(prices), encoding="utf-8")
+    partial = run_eval.estimate(50, models, prices_path=tmp_path / "prices.json")
+    matching = next(r for r in partial["stages"] if r["stage"] == "matching")
+    assert matching["cost"] is None
+    assert partial["total_cost"] is None
 
 
 # ---- 失敗・打ち切り ----

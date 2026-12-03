@@ -50,6 +50,7 @@ sys.path.insert(0, str(EVAL))
 sys.path.insert(0, str(BACKEND / "scripts"))
 import dev  # noqa: E402  (手元の DB の URL は dev.py と同じものを使う)
 import make_set  # noqa: E402
+import score  # noqa: E402  (単価表の読み方は採点と同じ)
 
 from juhacchu.adapters.local import LocalBlobStore  # noqa: E402
 from juhacchu.contract.api_schemas import TenantSettings  # noqa: E402
@@ -274,24 +275,20 @@ def estimate(
     """注文の数 × 段階の平均トークン数（`AVG_TOKENS`）と、単価表があれば費用の見込み。
 
     単価表（`prices.json`）の形: {"currency": "USD", "models": {"<model>": {"input_per_1m": 0.1,
-    "output_per_1m": 0.4}}}（100万トークンあたり）。無い・載っていないモデルの費用は None。
+    "output_per_1m": 0.4}}}（100万トークンあたり）。無い・載っていない・確かめていない
+    （null・`unverified`）モデルの費用は None（`score.unit_prices`）。
     """
-    prices: dict[str, Any] = {}
-    currency = None
+    table: dict[str, Any] = {}
     if prices_path.is_file():
         table = json.loads(prices_path.read_text(encoding="utf-8"))
-        prices, currency = table.get("models", {}), table.get("currency")
+    currency = table.get("currency")
     rows: list[dict[str, Any]] = []
     for stage, (avg_in, avg_out) in AVG_TOKENS.items():
         model = models[_STAGE_MODEL[stage]]
         tokens_in = orders * avg_in + (MASTER_EMBED_TOKENS if stage == "matching" else 0)
         tokens_out = orders * avg_out
-        price = prices.get(model)
-        cost = (
-            (tokens_in * price["input_per_1m"] + tokens_out * price["output_per_1m"]) / 1e6
-            if price
-            else None
-        )
+        price = score.unit_prices(table, model)
+        cost = (tokens_in * price[0] + tokens_out * price[1]) / 1e6 if price else None
         rows.append(
             {
                 "stage": stage,
@@ -456,6 +453,13 @@ def _iso(value: date | datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
+def _without_llm(output: dict[str, Any] | None) -> dict[str, Any] | None:
+    """読取の output から AI の答え（`llm`）を除く（結果には `extraction_raw` として書く）。"""
+    if output is None:
+        return None
+    return {k: v for k, v in output.items() if k != "llm"}
+
+
 def collect(
     engine: Engine, tenant_id: UUID, order_id: UUID, path: list[PathStep]
 ) -> dict[str, Any]:
@@ -485,6 +489,7 @@ def collect(
         )
     runs.sort(key=lambda r: (STAGE_ORDER.index(r.stage), r.attempt))
     committed_extraction = [r for r in runs if r.stage == "extraction" and r.outcome == "committed"]
+    extraction_output = committed_extraction[-1].output if committed_extraction else None
     errors = [r for r in runs if r.error is not None]
     failure = (
         {
@@ -531,7 +536,8 @@ def collect(
             }
             for line, code in lines
         ],
-        "extraction_output": committed_extraction[-1].output if committed_extraction else None,
+        "extraction_output": _without_llm(extraction_output),
+        "extraction_raw": (extraction_output or {}).get("llm"),
         "stage_runs": [
             {
                 "stage": r.stage,
@@ -542,7 +548,7 @@ def collect(
                 "output_tokens": r.output_tokens,
                 "duration_ms": r.duration_ms,
                 "input": r.input,
-                "output": r.output,
+                "output": _without_llm(r.output),
                 "error_class": error_class(r.error),
             }
             for r in runs

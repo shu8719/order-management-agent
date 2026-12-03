@@ -310,3 +310,34 @@ def test_every_page_is_sent_preprocessed(ex: Ex) -> None:
     [call] = ex.llm.calls
     assert len(call.images) == 3
     assert all(Image.open(io.BytesIO(i)).mode == "L" for i in call.images)
+
+
+def _extraction_output(ex: Ex) -> dict[str, Any]:
+    with ex.db.connect() as c:
+        return c.execute(
+            text(
+                "SELECT output FROM stage_runs"
+                " WHERE order_id = :o AND stage = 'extraction' AND outcome = 'committed'"
+            ),
+            {"o": ex.world.order_id},
+        ).scalar_one()
+
+
+def test_raw_llm_output_kept_in_stage_run(ex: Ex) -> None:
+    """評価の誤りの分析用に、AI の答え（clean の前）を stage_runs.output の `llm` に残す。
+
+    clean が空にした値（読めない日付・範囲外の数量）も、AI が答えたままの値で残る。画像は残さない。
+    """
+    data = _clean_json()
+    data["requested_date"]["value"] = "2026-02-30"
+    data["lines"][0]["quantity"]["value"] = 0
+    ex.script(json.dumps(data))
+    ex.start()
+    assert ex.world.deliver_next() == "committed"
+    output = _extraction_output(ex)
+    assert set(output) == {"line_count", "threshold", "llm"}
+    assert output["line_count"] == 2
+    assert output["llm"] == ExtractionOutput.model_validate(data).model_dump(mode="json")
+    assert output["llm"]["requested_date"] == {"value": "2026-02-30", "confidence": 0.96}
+    assert output["llm"]["lines"][0]["quantity"]["value"] == 0
+    assert ex.lines()[0].quantity is None  # 業務テーブルは clean の後の値のまま

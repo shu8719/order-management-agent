@@ -233,7 +233,12 @@ def extraction_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
             session.flush()
 
         return StageResult(
-            output={"line_count": len(cleaned.lines), "threshold": threshold},
+            # `llm` は AI の答えそのもの（clean の前。評価の誤りの分析用。画像は含まない）
+            output={
+                "line_count": len(cleaned.lines),
+                "threshold": threshold,
+                "llm": out.model_dump(mode="json"),
+            },
             review_reasons=cleaned.reasons,
             progress_text=None,
             persist=persist,
