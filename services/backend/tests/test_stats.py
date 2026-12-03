@@ -27,6 +27,7 @@ def add_order(
     human_edited: bool = False,
     confirmed_at: datetime | None = None,
     reply_committed_at: datetime | None = None,
+    other_runs: tuple[tuple[str, str, datetime], ...] = (),
 ) -> None:
     with engine.begin() as c:
         receipt_no = c.execute(
@@ -59,13 +60,23 @@ def add_order(
                 "c": confirmed_at,
             },
         ).scalar_one()
+        runs = list(other_runs)
         if reply_committed_at is not None:
+            runs.append(("reply", "committed", reply_committed_at))
+        for attempt, (stage, outcome, finished_at) in enumerate(runs, start=1):
             c.execute(
                 text(
                     "INSERT INTO stage_runs (tenant_id, order_id, stage, attempt, started_at,"
-                    " finished_at, outcome) VALUES (:t, :o, 'reply', 1, :f, :f, 'committed')"
+                    " finished_at, outcome) VALUES (:t, :o, :s, :a, :f, :f, :oc)"
                 ),
-                {"t": tenant_id, "o": order_id, "f": reply_committed_at},
+                {
+                    "t": tenant_id,
+                    "o": order_id,
+                    "s": stage,
+                    "a": attempt,
+                    "f": finished_at,
+                    "oc": outcome,
+                },
             )
 
 
@@ -145,7 +156,18 @@ def test_stats_avg_seconds_from_receipt_to_first_reply_commit(
 ) -> None:
     t = make_tenant("stats")
     r = JST_MIDNIGHT + timedelta(hours=9)
-    add_order(operator_engine, t, received_at=r, reply_committed_at=r + timedelta(seconds=60))
+    s = timedelta(seconds=1)
+    add_order(  # 最初の committed だけ数える（遅い committed・早い discarded・別の段階は数えない）
+        operator_engine,
+        t,
+        received_at=r,
+        other_runs=(
+            ("reply", "discarded", r + 10 * s),
+            ("reply", "committed", r + 60 * s),
+            ("reply", "committed", r + 500 * s),
+            ("allocation", "committed", r + 5 * s),
+        ),
+    )
     add_order(operator_engine, t, received_at=r, reply_committed_at=r + timedelta(seconds=120))
     add_order(operator_engine, t, received_at=r)  # 回答の段階がまだ
     add_order(  # 昨日受信
@@ -168,6 +190,23 @@ def test_sweep_writes_stats_per_tenant(world: World, make_tenant: MakeTenant) ->
     assert world.summaries.stats[other].received == 0
 
 
+def test_build_stats_failure_does_not_block_sweep(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.upload()
+    with pytest.raises(SimulatedCrash):
+        world.deliver_next(crash_at="after_claim")
+    world.clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+
+    def boom(session: object, today: object) -> None:
+        raise RuntimeError("stats query failed")
+
+    monkeypatch.setattr("juhacchu.pipeline.sweeper.build_stats", boom)
+    report = world.sweep()
+    assert report.requeued >= 1
+    assert world.tenant_id not in world.summaries.stats
+
+
 def test_stats_failure_does_not_block_sweep(world: World) -> None:
     world.upload()
     with pytest.raises(SimulatedCrash):
@@ -180,3 +219,27 @@ def test_stats_failure_does_not_block_sweep(world: World) -> None:
     world.summaries.put_stats = boom  # type: ignore[method-assign,assignment]
     report = world.sweep()  # 例外を出さず、期限切れの登録し直しは行う
     assert report.requeued >= 1
+
+
+def own_tasks(world: World) -> int:
+    own = str(world.tenant_id)  # DB は他のテストと共有（他社の task も同じ queue に入る）
+    return sum(1 for t in world.queue.tasks if t.payload.get("tenant_id") == own)
+
+
+def test_sweep_writes_stats_after_requeue_and_dispatch(world: World) -> None:
+    world.upload()
+    with pytest.raises(SimulatedCrash):
+        world.deliver_next(crash_at="after_claim")
+    world.clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    before = own_tasks(world)
+    sent_when_stats_written: list[int] = []
+    real = world.summaries.put_stats
+
+    def spy(tenant_id: UUID, doc: object) -> None:
+        if tenant_id == world.tenant_id:
+            sent_when_stats_written.append(own_tasks(world))
+        real(tenant_id, doc)  # type: ignore[arg-type]
+
+    world.summaries.put_stats = spy  # type: ignore[method-assign,assignment]
+    world.sweep()
+    assert sent_when_stats_written == [before + 1]  # 登録し直したタスクを送った後に書く

@@ -46,7 +46,14 @@ def build_stats(session: Session, today: date) -> StatsDoc:
     # 回答の段階の最初の `committed` の終了時刻（注文ごと）
     first_reply = (
         select(StageRun.order_id, func.min(StageRun.finished_at).label("at"))
-        .where(StageRun.stage == "reply", StageRun.outcome == "committed")
+        .join(Order, Order.id == StageRun.order_id)
+        .join(Document, Document.id == Order.document_id)
+        .where(
+            StageRun.stage == "reply",
+            StageRun.outcome == "committed",
+            Document.received_at >= start,  # 今日受け取った注文だけ（全履歴を見ない）
+            Document.received_at < end,
+        )
         .group_by(StageRun.order_id)
         .subquery()
     )

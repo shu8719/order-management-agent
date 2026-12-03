@@ -1,7 +1,6 @@
 """見回り（設計書7.4）。Cloud Scheduler が1分ごとに worker の `POST /internal/sweep` を呼ぶ。
 
 会社ごとに（`list_tenant_ids` で列挙し、会社ごとに `tenant_session` を開く。RLS は迂回しない）:
-0. 本日の数字（stats/today）を数え直して書く。失敗しても、ほかの見回りは続ける。
 1. outbox の未送信の行を送り直す。
 2. 引継ぎの期限を過ぎた `processing` の注文について、その段階の task を
    「試行番号 = 最新 + 1」で outbox に足してから送る。注文そのものは変えない（引き継ぐのは
@@ -16,6 +15,7 @@
    番号を進めると、障害が続くだけで注文が上限に達して `failed` になってしまう。
    登録し直したら `updated_at` を今にする（版は進めない。表示は変わらない）。番号が上限に
    達した注文は `failed` にする。
+4. 最後に本日の数字（stats/today）を数え直して書く。失敗しても、ほかの見回りは続ける。
 
 期限切れの登録し直しの試行番号は `runner.next_attempt` で決める。見回りが同じ注文を何度
 登録し直しても、受け取られない限りタスク名は同じなので、Cloud Tasks 側で1つにまとまる。
@@ -165,20 +165,21 @@ def sweep(deps: "WorkerDeps", now: datetime) -> SweepReport:
         except Exception:
             logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)
         try:
-            _write_stats(deps, engine, tenant_id, now)
-        except Exception:
-            logger.exception("sweep: stats write failed for tenant %s", tenant_id)
-        try:
             added, failed = _requeue_expired(engine, tenant_id, now)
         except Exception:
             logger.exception("sweep: requeue failed for tenant %s", tenant_id)
-            continue
-        requeued += added
-        if added or failed:
-            try:
-                dispatched += dispatch_outbox(
-                    engine, deps.tasks, deps.summaries, tenant_id=tenant_id, now=now
-                )
-            except Exception:
-                logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)
+        else:
+            requeued += added
+            if added or failed:
+                try:
+                    dispatched += dispatch_outbox(
+                        engine, deps.tasks, deps.summaries, tenant_id=tenant_id, now=now
+                    )
+                except Exception:
+                    logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)
+        # 本日の数字は最後に書く（Firestore が遅くても、登録し直しを遅らせない）
+        try:
+            _write_stats(deps, engine, tenant_id, now)
+        except Exception:
+            logger.exception("sweep: stats write failed for tenant %s", tenant_id)
     return SweepReport(dispatched=dispatched, requeued=requeued)

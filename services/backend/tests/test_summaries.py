@@ -125,6 +125,11 @@ def test_summary_amount_null_without_prices(build: Build) -> None:
     assert doc.amount is None
 
 
+def test_summary_amount_does_not_overflow_int4(build: Build) -> None:
+    doc = build(lines=[(100_000, 30_000), (100_000, 30_000)])
+    assert doc.amount == 6_000_000_000
+
+
 @pytest.mark.parametrize(
     ("stage", "text"),
     [

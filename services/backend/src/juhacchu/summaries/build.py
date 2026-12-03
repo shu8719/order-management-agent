@@ -8,7 +8,7 @@ autoflush で同じトランザクションの書き込みが見える）。
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, cast, func, select
 from sqlalchemy.orm import Session
 
 from juhacchu.contract.firestore_docs import ActivityDoc, OrderSummaryDoc
@@ -56,13 +56,15 @@ def build_order_summary(session: Session, order: Order, now: datetime) -> OrderS
         if order.customer_id is not None
         else None
     )
-    line_count, amount = session.execute(
+    row = session.execute(
         select(
             func.count(),
             # 数量と単価の両方がある明細だけ足す。1行も無ければ NULL
-            func.sum(OrderLine.quantity * OrderLine.unit_price),
+            func.sum(cast(OrderLine.quantity, BigInteger) * OrderLine.unit_price),
         ).where(OrderLine.order_id == order.id)
     ).one()
+    line_count: int = row[0]
+    amount: int | None = row[1]
     return OrderSummaryDoc.model_validate(
         {
             "receiptNo": order.receipt_no,
@@ -70,7 +72,7 @@ def build_order_summary(session: Session, order: Order, now: datetime) -> OrderS
             "receivedAt": document.received_at,
             "source": document.source,
             "lineCount": line_count,
-            "amount": int(amount) if amount is not None else None,
+            "amount": amount,
             "stage": order.stage,
             "status": order.status,
             "progressText": _progress_text(order, document),
