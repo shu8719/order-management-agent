@@ -105,7 +105,10 @@ def test_sparse_forms_are_deskewed() -> None:
 
 
 def test_reviewer_sparse_page_stays_unrotated() -> None:
-    """注文番号が右上、短い住所、明細3行だけの、まっすぐなページ（旧実装は -13.96° と誤判定した）。"""
+    """注文番号が右上、短い住所、明細3行だけの、まっすぐなページ。
+
+    旧実装は -13.96° と誤判定した。
+    """
     page = np.full((1600, 1200), 255, np.uint8)
     cv2.putText(page, "PO-1001", (950, 80), 0, 1.0, 0, 2)
     cv2.putText(page, "ABC Co.", (60, 300), 0, 1.0, 0, 2)
