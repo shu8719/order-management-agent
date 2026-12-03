@@ -13,7 +13,7 @@ from sqlalchemy import Engine, Row, text
 
 from juhacchu.llm.port import LlmOutputError
 from juhacchu.pipeline.build import build_handlers
-from juhacchu.pipeline.extraction import PROMPT_VERSION, ExtractionOutput
+from juhacchu.pipeline.extraction import PROMPT, PROMPT_VERSION, ExtractionOutput
 from juhacchu.pipeline.stages import Stage
 from juhacchu.testing.fakes import ScriptedLlm, SimulatedCrash
 
@@ -114,6 +114,13 @@ def test_prompt_received_date_is_japan_time(ex: Ex) -> None:
         )
     w.deliver_next()
     assert "2027-01-01" in ex.llm.calls[0].prompt
+
+
+def test_prompt_year_rule_includes_the_received_day_itself() -> None:
+    """年の無い日付は「受け取った日以降」で補う（受け取った当日の納期もありうる）。"""
+    assert "受け取った日以降の、最も近い日" in PROMPT
+    assert "より後" not in PROMPT
+    assert PROMPT_VERSION != "extraction-2026-12-04"  # 文を変えたので版を上げる
 
 
 def test_low_confidence_needs_review(ex: Ex) -> None:
