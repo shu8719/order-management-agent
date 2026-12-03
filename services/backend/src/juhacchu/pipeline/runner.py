@@ -103,7 +103,7 @@ def max_task_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
 def next_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
     """次に使う試行番号。試行（stage_runs）とタスク名のどちらとも重ならない番号にする。
 
-    受け取り（`claim`）・次の段階のタスク・期限切れの登録し直しがこの番号を使う。まだ受け取られて
+    受け取り（`claim`）と期限切れの登録し直しがこの番号を使う。まだ受け取られて
     いないタスク（番号 = 最新の試行 + 1 以上）があれば、その番号をもう一度返す（同じタスク名に
     なり、Cloud Tasks 側で1つにまとまる）。受け取りもこの番号を試行番号にするので、見回りが
     古い `queued` のために進めた番号（`sweeper`）より後の登録し直しが、使い済みの名前と重ならない。
@@ -333,14 +333,18 @@ def commit_result(
             order.status = "awaiting_approval"
         else:
             order.status = "queued"
-            # 初回は 1。同じ段階をやり直すとき（後の区切り）も過去のタスク名と重ならないようにする
+            # 初回は 1。やり直しで同じ段階にまた来たときは、使い済みのどのタスク名とも違う番号に
+            # する。期限切れの登録し直しが残した、受け取られなかった task（AlreadyDone で終わった）
+            # の名前を使い直すと、Cloud Tasks がその登録を黙って捨てるため。人が動かし直すとき
+            # （`orders.actions._queue`）はこの段階の起点を同じ番号 − 1 に置くので、受け取り
+            # （`next_attempt`）もこの番号になり、起点からの1回目と数えられる。
             add_outbox(
                 session,
                 tenant_id=ctx.tenant_id,
                 kind="task",
                 order_id=ctx.order_id,
                 stage=next_stage,
-                attempt=next_attempt(session, ctx.order_id, next_stage),
+                attempt=restart_attempt(session, ctx.order_id, next_stage),
                 payload={},
             )
         _add_transition(session, order, ctx.stage, "completed", now, ctx.attempt)

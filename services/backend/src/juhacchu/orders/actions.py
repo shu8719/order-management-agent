@@ -86,8 +86,8 @@ def _queue(session: Session, order: Order, stage: Stage) -> None:
     """`stage` から動かし直す。その段階から回答までの試行を数え直し、task を outbox に書く。
 
     task は使い済みでない新しい番号（`restart_attempt`）で登録し、数え直しの起点はその番号 − 1。
-    後の段階も同じ決め方で起点を置く（その段階の task は、前の段階の書き込みが `next_attempt`
-    で書く。起点からの回数は 1 以下になる）。
+    後の段階も同じ決め方で起点を置く（その段階の task は、前の段階の書き込みが `restart_attempt`
+    で書く。その段階を書き込みが次に受け取らせるときも、起点からの1回目になる）。
     """
     attempts = {
         s: restart_attempt(session, order.id, s) for s in _WORK_STAGES[_WORK_STAGES.index(stage) :]

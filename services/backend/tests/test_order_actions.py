@@ -20,8 +20,8 @@ from juhacchu.auth.principal import Principal
 from juhacchu.contract.api_schemas import ApproveRequest
 from juhacchu.db.engine import tenant_session
 from juhacchu.orders import actions as order_actions
-from juhacchu.pipeline.handlers import StageContext, StageResult
-from juhacchu.pipeline.runner import MAX_STAGE_ATTEMPTS, claim
+from juhacchu.pipeline.handlers import StageContext, StageResult, passthrough
+from juhacchu.pipeline.runner import MAX_STAGE_ATTEMPTS, claim, commit_result
 from juhacchu.pipeline.stages import LEASE_SECONDS, Stage
 from juhacchu.pipeline.sweeper import STALE_QUEUED_SECONDS
 from juhacchu.testing.fakes import SimulatedCrash
@@ -804,3 +804,60 @@ def test_signing_failure_after_reject_and_on_get_returns_200_without_pages(
     got = world.get(f"/orders/{order_id}")
     assert got.status_code == 200, got.text
     assert got.json()["pages"] == []
+
+
+# ---- 期限切れの登録し直しが残した task の名前を、後の書き込みで使い直さない（final review） ----
+
+
+def test_recompute_reaching_a_stage_through_commit_uses_a_fresh_task_name(
+    world: World, operator_engine: Engine
+) -> None:
+    """在庫係の試行1が遅れて期限が切れ、見回りが allocation-2 を登録した後に試行1が書き込むと、
+    allocation-2 は受け取られないまま（AlreadyDone）残る。後で取引先を直して照合係から
+    やり直したとき、照合係の書き込みが allocation-2 の名前を使い直すと、Cloud Tasks がその
+    登録を黙って捨てる。新しい名前で登録し、見回りなしで最後まで進むこと。"""
+    world.upload()
+    while (world.order().stage, world.order().status) != ("allocation", "queued"):
+        world.clock.advance(1)
+        world.deliver_next()
+    # 在庫係の試行1: 受け取った直後に止まる（実際は遅いだけで、後で書き込む）
+    with pytest.raises(SimulatedCrash):
+        world.deliver_next(crash_at="after_claim")
+    world.clock.advance(LEASE_SECONDS[Stage.allocation] + 1)
+    world.sweep()  # allocation-2 を登録する（まだ受け取られない）
+    assert task_names(operator_engine, world.order_id)[-1] == f"{world.order_id}-allocation-2"
+    ctx = StageContext(world.tenant_id, world.order_id, Stage.allocation, 1)
+    engine = world.deps.engine
+    assert engine is not None
+    assert commit_result(engine, ctx, passthrough(ctx), world.clock.now()) == "committed"
+    world.sweep()  # 書き込みの outbox（reply-1）を送る
+    drive(world)  # allocation-2 は already_done、reply は確定
+    assert world.order().status == "awaiting_approval"
+    used = set(task_names(operator_engine, world.order_id))
+    duplicates = len(world.queue.duplicates)
+
+    r = approve(world, header={"customer_id": str(_customer(operator_engine, world.tenant_id))})
+    assert r.json()["outcome"] == "recomputing"
+    drive(world)  # 見回りなし
+
+    new = [n for n in task_names(operator_engine, world.order_id) if n not in used]
+    allocation = [n for n in new if "-allocation-" in n]
+    assert allocation == [f"{world.order_id}-allocation-3"]
+    assert len(world.queue.duplicates) == duplicates  # 登録が黙って捨てられていない
+    o = world.order()
+    assert (o.stage, o.status) == ("done", "awaiting_approval")
+    # 数え直しの起点からの1回目として受け取られた（上限の数え方が崩れていない）
+    assert floors(operator_engine, o.id)["allocation"] == 2
+    with operator_engine.connect() as c:
+        attempts = (
+            c.execute(
+                text(
+                    "SELECT attempt FROM stage_runs WHERE order_id = :o AND stage = 'allocation'"
+                    " AND outcome = 'committed' ORDER BY attempt"
+                ),
+                {"o": o.id},
+            )
+            .scalars()
+            .all()
+        )
+    assert list(attempts) == [1, 3]
