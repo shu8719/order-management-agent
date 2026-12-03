@@ -1,7 +1,8 @@
 {
   "file": "order-0002.pdf",
   "customer_code": "C005",
-  "order_number": "C005-20261212-002",
+  "order_number": "C005-20261212-6DD28E-002",
+  "issue_date": "2026-12-12",
   "requested_date": "2026-12-23",
   "lines": [
     {
@@ -10,7 +11,8 @@
       "raw_name": "ベアリング 6204ZZ",
       "quantity": 30,
       "unit": "個",
-      "unit_price": 480
+      "unit_price": 480,
+      "code_printed": true
     },
     {
       "line_no": 2,
@@ -18,7 +20,8 @@
       "raw_name": "Oリング P-20",
       "quantity": 120,
       "unit": "個",
-      "unit_price": 35
+      "unit_price": 35,
+      "code_printed": false
     }
   ],
   "variations": [

@@ -9,6 +9,7 @@ import csv
 import json
 import re
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,8 @@ def test_same_seed_same_output(tmp_path: Path) -> None:
     generate.generate(count=4, seed=7, out=tmp_path / "a", font=None, hand_font=None)
     generate.generate(count=4, seed=7, out=tmp_path / "b", font=None, hand_font=None)
     assert _truths(tmp_path / "a") == _truths(tmp_path / "b")
+    for pdf in sorted((tmp_path / "a").glob("*.pdf")):
+        assert pdf.read_bytes() == (tmp_path / "b" / pdf.name).read_bytes()
     assert len(_truths(tmp_path / "a")) == 4
     generate.generate(count=4, seed=8, out=tmp_path / "c", font=None, hand_font=None)
     assert _truths(tmp_path / "a") != _truths(tmp_path / "c")
@@ -49,6 +52,7 @@ def test_truth_matches_masters(tmp_path: Path) -> None:
             "file",
             "customer_code",
             "order_number",
+            "issue_date",
             "requested_date",
             "lines",
             "variations",
@@ -65,7 +69,9 @@ def test_truth_matches_masters(tmp_path: Path) -> None:
                 "quantity",
                 "unit",
                 "unit_price",
+                "code_printed",
             }
+            assert isinstance(ln["code_printed"], bool)
             assert ln["product_code"] in products
             assert ln["quantity"] > 0
 
@@ -90,3 +96,35 @@ def test_no_real_contact_info() -> None:
 def test_unknown_template_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(KeyError):
         generate.generate(count=1, seed=1, out=tmp_path, font=None, hand_font=None, template="nope")
+
+
+def test_requested_date_recoverable_from_issue_date(tmp_path: Path) -> None:
+    """年の無い日付は「発行日以降の、最も近いその月日」で本当の日付に戻せる。"""
+    generate.generate(count=60, seed=11, out=tmp_path, font=None, hand_font=None)
+    yearless = 0
+    for t in _truths(tmp_path):
+        issue = date.fromisoformat(t["issue_date"])
+        wanted = date.fromisoformat(t["requested_date"])
+        assert wanted >= issue
+        if "date_no_year" in t["variations"]:
+            yearless += 1
+            nearest = date(issue.year, wanted.month, wanted.day)
+            if nearest < issue:
+                nearest = date(issue.year + 1, wanted.month, wanted.day)
+            assert nearest == wanted
+    assert yearless > 0
+
+
+def test_code_printed_matches_empty_code_variation(tmp_path: Path) -> None:
+    generate.generate(count=30, seed=2, out=tmp_path, font=None, hand_font=None)
+    for t in _truths(tmp_path):
+        has_empty = any(not ln["code_printed"] for ln in t["lines"])
+        assert has_empty == ("empty_code" in t["variations"])
+
+
+def test_order_numbers_differ_across_seeds(tmp_path: Path) -> None:
+    generate.generate(count=30, seed=1, out=tmp_path / "a", font=None, hand_font=None)
+    generate.generate(count=30, seed=2, out=tmp_path / "b", font=None, hand_font=None)
+    a = {t["order_number"] for t in _truths(tmp_path / "a")}
+    b = {t["order_number"] for t in _truths(tmp_path / "b")}
+    assert len(a) == 30 and not a & b

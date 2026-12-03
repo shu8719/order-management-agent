@@ -14,8 +14,10 @@ import json
 import random
 import re
 import sys
+import time
+import zlib
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import templates  # noqa: E402  (同じ場所の templates.py。スクリプトとしても import でも動くように)
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+PDF_DATE = time.gmtime(
+    datetime(2026, 12, 1, tzinfo=UTC).timestamp()
+)  # 固定（同じ seed でバイト単位まで同じ PDF にする）
 DPIS = (150, 200, 250, 300)
 QUANTITIES = (1, 2, 3, 5, 10, 20, 24, 30, 50, 100, 120, 200, 500, 1000)
 ABBREVIATIONS = {
@@ -163,6 +168,7 @@ def plan_item(
                 "quantity": qty,
                 "unit": p["unit"],
                 "unit_price": price,
+                "code_printed": not empty,
             }
         )
     variations += sorted(applied)
@@ -201,7 +207,8 @@ def plan_item(
         variations.append("fade")
 
     phone = cust["fax"] or f"0{rng.choice((6, 72, 3))}-0000-{rng.randrange(10000):04d}"
-    order_number = f"{cust['code']}-{issue:%Y%m%d}-{index + 1:03d}"
+    token = f"{zlib.crc32(str(seed).encode()):08X}"[:6]  # 別の seed の注文番号とぶつからないように
+    order_number = f"{cust['code']}-{issue:%Y%m%d}-{token}-{index + 1:03d}"
     order = templates.Order(
         customer_code=cust["code"],
         customer_name=cust["name"],
@@ -215,6 +222,7 @@ def plan_item(
     truth = {
         "customer_code": cust["code"],
         "order_number": order_number,
+        "issue_date": issue.isoformat(),
         "requested_date": wanted.isoformat(),
         "lines": lines,
         "variations": variations,
@@ -279,6 +287,8 @@ def generate(
             save_all=True,
             append_images=pages[1:],
             resolution=plan.dpi,
+            creationDate=PDF_DATE,
+            modDate=PDF_DATE,
         )
         truth = {"file": f"{name}.pdf", **plan.truth}
         (out / f"{name}.json").write_text(

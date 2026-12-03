@@ -13,7 +13,8 @@ uv run --project services/backend python data/dummy/generate.py \
 - `--font` は日本語の出る `.ttf`/`.ttc`（commit しない）。
 - `--hand-font <path>` を足すと、数量を手書き風の書体で描くゆらぎが入る（無ければ省く）。例: `/System/Library/Fonts/Supplemental/Bradley Hand Bold.ttf`（英数字のみ）。
 - `--template grid|plain|right` で書式を1つに固定できる（省くと混ぜる）。
-- 同じ `--seed` なら同じ正解 JSON ができる。i 枚目は `--count` に依らない。
+- 同じ `--seed` なら、正解 JSON も PDF もバイト単位まで同じ物ができる。i 枚目は `--count` に依らない。
+- 注文番号に seed から決まる短い印（例 `C005-20261210-6DD28E-001`）が入る。**アップロードの組ごとに `--seed` を変える**こと（同じ seed の物を2回上げると、同じ注文番号が重なる）。
 - `data/dummy/out/` は commit しない。見本は `data/dummy/examples/` に3枚だけ置いた。
 
 出力は `order-0001.pdf` と `order-0001.json` の組。
@@ -44,15 +45,16 @@ def my_layout(ctx: Ctx, order: Order) -> list[Image.Image]:
 ## 正解 JSON の使い方（段4の評価）
 
 ```json
-{"file": "order-0001.pdf", "customer_code": "C005", "order_number": "C005-20261210-001",
- "requested_date": "2027-01-02",
+{"file": "order-0001.pdf", "customer_code": "C005", "order_number": "C005-20261210-6DD28E-001",
+ "issue_date": "2026-12-10", "requested_date": "2027-01-02",
  "lines": [{"line_no": 1, "product_code": "P-1004", "raw_name": "皿ネジ M5x20",
-            "quantity": 50, "unit": "本", "unit_price": 9}],
+            "quantity": 50, "unit": "本", "unit_price": 9, "code_printed": true}],
  "variations": ["name_abbrev", "date_no_year", "template:grid", "dpi:300", "skew:+0.3"]}
 ```
 
-- `product_code` は、紙の品番欄が空でも**本当のマスタの品番**。`raw_name` は紙に**印字された**品名（表記ゆれ後）。
+- `product_code` は、紙の品番欄が空でも**本当のマスタの品番**。`code_printed` はその行の品番欄に印字があったか（`false` なら欄は空）。`raw_name` は紙に**印字された**品名（表記ゆれ後）。
 - 項目単位の抽出正解率: 抽出結果の `raw_name`・`quantity`・`unit`・`unit_price`・`requested_date`・`order_number` を行ごとに比べる。
 - 品番照合の正解率（上位1件・上位3件）: 抽出した `raw_name`（と品番欄）から照合した候補を `product_code` と比べる。
-- `variations` ごとに正解率を分けて集計すると、どのゆらぎに弱いかが分かる（例: `empty_code` の行だけ、`name_fullwidth` の注文だけ）。
-- `requested_date` は ISO 形式の本当の日付。紙に年が無い（`date_no_year`）ときは、発行日の年から補うのが正しい読み方。
+- `variations` ごとに正解率を分けて集計すると、どのゆらぎに弱いかが分かる（例: `code_printed` が `false` の行だけ、`name_fullwidth` の注文だけ）。
+- `issue_date`（YYYY-MM-DD）は紙の発行日。評価では、これを受け取った日として扱う。
+- `requested_date` は ISO 形式の本当の日付で、生成器は常に `requested_date` ≥ `issue_date` にする。紙に年が無い（`date_no_year`）ときの正しい読み方は、「受け取った日（= `issue_date`）以降の、最も近いその月日」（読取の指示と同じ規則）。年をまたぐこともある（例: 12月10日発行で「1月2日」は翌年）。
