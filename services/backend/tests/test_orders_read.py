@@ -165,6 +165,81 @@ def test_list_q_matches_receipt_no_customer_or_order_number(env: Env) -> None:
     assert env.get("/orders", q="99999999999999999999").json()["total"] == 0
 
 
+def _line(env: Env, order_id: UUID, raw_name: str, product_name: str | None = None) -> None:
+    """明細を1行足す。product_name があれば、その名前の品番を作って照合済みにする。"""
+    with env.engine.begin() as c:
+        product = None
+        if product_name is not None:
+            product = c.execute(
+                text(
+                    "INSERT INTO products (tenant_id, code, name, unit, kind)"
+                    " VALUES (:t, :c, :n, '個', 'stock') RETURNING id"
+                ),
+                {"t": env.tenant, "c": uuid4().hex[:8], "n": product_name},
+            ).scalar_one()
+        c.execute(
+            text(
+                "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name, product_id)"
+                " VALUES (:t, :o, (SELECT coalesce(max(line_no), 0) + 1 FROM order_lines"
+                " WHERE order_id = :o), :n, :p)"
+            ),
+            {"t": env.tenant, "o": order_id, "n": raw_name, "p": product},
+        )
+
+
+def test_list_q_digits_match_receipt_no_exactly_or_order_number_partly(env: Env) -> None:
+    by_no = env.order(receipt_no=1234)
+    by_num = env.order(order_number="4501234", receipt_no=7)
+    po77 = env.order(order_number="PO-77", receipt_no=8)
+    env.order(receipt_no=17)
+    assert set(_ids(env.get("/orders", q="1234"))) == {str(by_no), str(by_num)}
+    # 受付番号は完全一致のまま（17 は当たらない）。注文番号は部分一致（PO-77）
+    assert set(_ids(env.get("/orders", q="7"))) == {str(by_num), str(po77)}
+    assert _ids(env.get("/orders", q="45012")) == [str(by_num)]
+
+
+def test_list_q_matches_line_raw_name_or_matched_product_name(env: Env) -> None:
+    by_raw = env.order(receipt_no=1)
+    _line(env, by_raw, "六角ボルト M8x30")
+    by_product = env.order(receipt_no=2)
+    _line(env, by_product, "ナット", product_name="フランジナット 特注")
+    _line(env, by_product, "ワッシャー")
+    env.order(receipt_no=3)
+    assert _ids(env.get("/orders", q="ボルト")) == [str(by_raw)]
+    assert _ids(env.get("/orders", q="フランジ")) == [str(by_product)]
+    # 2行とも当たっても、注文は1件
+    assert _ids(env.get("/orders", q="ナット")) == [str(by_product)]
+    assert env.get("/orders", q="ナット").json()["counts"]["all"] == 1
+
+
+def test_list_q_does_not_leak_other_tenant_lines_or_numbers(
+    env: Env, make_tenant: MakeTenant, operator_engine: Engine
+) -> None:
+    mine = env.order(receipt_no=1)
+    other = Env(operator_engine, env.client, {}, make_tenant("other-search"))
+    theirs = other.order(order_number="98765", receipt_no=98765)
+    _line(other, theirs, "他社のボルト", product_name="他社のナット")
+    other.customer("他社商事")
+    assert env.get("/orders", q="ボルト").json()["total"] == 0
+    assert env.get("/orders", q="他社のナット").json()["total"] == 0
+    assert env.get("/orders", q="98765").json()["total"] == 0
+    assert env.get("/orders", q="876").json()["total"] == 0
+    assert _ids(env.get("/orders")) == [str(mine)]
+
+
+def test_list_rejects_dates_out_of_range(env: Env) -> None:
+    env.order()
+    for params in (
+        {"date_to": "9999-12-31"},
+        {"date_from": "0001-01-01"},
+        {"date_from": "2101-01-01"},
+        {"date_to": "1999-12-31"},
+    ):
+        r = env.get("/orders", **params)
+        assert r.status_code == 422, (params, r.text)
+    assert env.get("/orders", date_from="2000-01-01", date_to="2100-12-31").json()["total"] == 1
+
+
 def test_list_paginates_20_newest_first(env: Env) -> None:
     for i in range(25):
         env.order(received_at=f"2026-12-01T{i // 5:02d}:{(i % 5) * 10:02d}:00+09:00")

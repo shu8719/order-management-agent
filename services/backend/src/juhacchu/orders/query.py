@@ -67,10 +67,51 @@ def _like_escape(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+# 期間の絞り込みで受け付ける日付（date_to + 1日 のあふれなど、ありえない日付は 422 にする）
+MIN_DATE = date(2000, 1, 1)
+MAX_DATE = date(2100, 12, 31)
+
+
+class DateOutOfRange(ValueError):
+    pass
+
+
+def _text_match(term: str) -> ColumnElement[bool]:
+    """検索語（注文番号・取引先・品名）。数字だけなら受付番号の完全一致も当てる。
+
+    品名は、明細の読み取った品名と、照合で決まった品番の品名の両方を見る。どれも RLS で
+    今の会社の行だけが見える。
+    """
+    pat = f"%{_like_escape(term)}%"
+    by_customer = Order.customer_id.in_(
+        select(Customer.id).where(Customer.name.ilike(pat, escape="\\"))
+    )
+    by_line = (
+        select(OrderLine.id)
+        .outerjoin(Product, OrderLine.product_id == Product.id)
+        .where(
+            OrderLine.order_id == Order.id,
+            or_(OrderLine.raw_name.ilike(pat, escape="\\"), Product.name.ilike(pat, escape="\\")),
+        )
+        .exists()
+    )
+    conds: list[ColumnElement[bool]] = [
+        by_customer,
+        Order.order_number.ilike(pat, escape="\\"),
+        by_line,
+    ]
+    if term.isascii() and term.isdigit() and int(term) <= _INT_MAX:
+        conds.append(Order.receipt_no == int(term))
+    return or_(*conds)
+
+
 def _filters(
     date_from: date | None, date_to: date | None, q: str | None
 ) -> list[ColumnElement[bool]]:
     """status 以外の絞り込み。Order と Document を結合した問い合わせに当てる。"""
+    for d in (date_from, date_to):
+        if d is not None and not MIN_DATE <= d <= MAX_DATE:
+            raise DateOutOfRange(d.isoformat())
     conds: list[ColumnElement[bool]] = []
     if date_from is not None:
         conds.append(Document.received_at >= datetime.combine(date_from, time.min, tzinfo=JST))
@@ -79,15 +120,7 @@ def _filters(
         conds.append(Document.received_at < end)
     term = (q or "").strip()
     if term:
-        if term.isascii() and term.isdigit():
-            n = int(term)
-            conds.append(Order.receipt_no == n if n <= _INT_MAX else Order.id.is_(None))
-        else:
-            pat = f"%{_like_escape(term)}%"
-            by_customer = Order.customer_id.in_(
-                select(Customer.id).where(Customer.name.ilike(pat, escape="\\"))
-            )
-            conds.append(or_(by_customer, Order.order_number.ilike(pat, escape="\\")))
+        conds.append(_text_match(term))
     return conds
 
 

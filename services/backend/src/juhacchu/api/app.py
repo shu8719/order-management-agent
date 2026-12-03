@@ -43,7 +43,7 @@ from juhacchu.exports import csv as exports_csv
 from juhacchu.orders import actions as order_actions
 from juhacchu.orders import query as orders_query
 from juhacchu.orders.edits import InvalidEdit
-from juhacchu.orders.query import UnknownStatus, parse_statuses
+from juhacchu.orders.query import DateOutOfRange, UnknownStatus, parse_statuses
 from juhacchu.pipeline.outbox import dispatch_outbox
 from juhacchu.ports import BlobStore, Clock, IdentityAdmin, SummaryStore, TaskQueue
 from juhacchu.settings import Settings
@@ -191,15 +191,18 @@ def create_api(deps: ApiDeps) -> FastAPI:
             statuses = parse_statuses(status)
         except UnknownStatus:
             raise HTTPException(status_code=422, detail="unknown status") from None
-        with tenant_session(_engine(), principal.tenant_id) as session:
-            result = orders_query.list_orders(
-                session,
-                statuses=statuses,
-                date_from=date_from,
-                date_to=date_to,
-                q=q,
-                page=page,
-            )
+        try:
+            with tenant_session(_engine(), principal.tenant_id) as session:
+                result = orders_query.list_orders(
+                    session,
+                    statuses=statuses,
+                    date_from=date_from,
+                    date_to=date_to,
+                    q=q,
+                    page=page,
+                )
+        except DateOutOfRange:
+            raise HTTPException(status_code=422, detail="date out of range") from None
         return OrderListResponse(
             items=result.items,
             total=result.total,
