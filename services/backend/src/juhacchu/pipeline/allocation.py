@@ -14,11 +14,12 @@ handler は何も読まず、すべてを書き込みのトランザクション
      止める。
    - 受注生産品: 受信日（日本時間）+ 製作日数（営業日）を回答納期の案にし、希望納期に
      間に合わなければ止める。
+   - 品番があって数量の無い明細は、引き当てずに止める（結果は書かない）。
    明細ごとの結果を `allocation_outcome` に書く（画面は、これで回答納期の欄を出し分ける）。
 
 回答納期: 人が承認で入れた回答納期（`reply_date_locked`）はそのまま残す。それ以外は在庫係が
-毎回決め直す（引き当てた在庫品は希望納期、無ければ受信日の翌営業日。受注生産品は案の日。
-止めた在庫品は空にして、人が決める）。人の回答納期がある明細が足りない・間に合わないときは、
+毎回決め直す（引き当てた在庫品は、希望納期と受信日の翌営業日の遅いほう。希望納期が無ければ
+翌営業日。受注生産品は案の日。止めた在庫品は空にして、人が決める）。人の回答納期がある明細が足りない・間に合わないときは、
 その日でよいかを確かめてもらう文にする。
 """
 
@@ -44,6 +45,10 @@ TOKYO = ZoneInfo("Asia/Tokyo")
 
 def no_product(line_no: int) -> str:
     return f"{line_no}行目の品番が決まっていません。品番を選んでください。"
+
+
+def no_quantity(line_no: int) -> str:
+    return f"{line_no}行目の数量がありません。数量を入れてください。"
 
 
 def no_inventory(line_no: int) -> str:
@@ -166,7 +171,8 @@ def _allocate(
             line.allocation_outcome = "no_product"
             continue
         quantity = line.quantity
-        if quantity is None:  # 読取の理由で止まっているはず
+        if quantity is None:  # 黙って通さない（結果は書かない。人が数量を入れて再開する）
+            reasons.append(no_quantity(line.line_no))
             continue
         product = products[line.product_id]
         entered = line.reply_date if line.reply_date_locked else None  # 人が入れた回答納期
@@ -190,7 +196,9 @@ def _allocate(
                 )
                 available[product.id] = before - quantity
                 allocated = quantity
-                proposal = order.requested_date or add_business_days(received, 1)
+                # 希望納期。ただし受信日の翌営業日より前にはしない
+                earliest_date = add_business_days(received, 1)
+                proposal = max(order.requested_date or earliest_date, earliest_date)
                 line.allocation_outcome = "allocated"
             else:
                 reasons.append(

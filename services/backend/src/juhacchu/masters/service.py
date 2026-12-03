@@ -163,7 +163,8 @@ def put_inventory(
             )
     if errors:
         raise RowErrors(errors)
-    for r in rows:
+    # 品番IDの順に書く（在庫係が在庫の行を FOR UPDATE する順と同じにし、デッドロックを避ける）
+    for r in sorted(rows, key=lambda r: r.product_id):
         as_of = r.as_of or now
         if as_of.tzinfo is None:  # 時刻帯の無い日時は日本時間として読む（CSV 取り込みと同じ）
             as_of = as_of.replace(tzinfo=_JST)

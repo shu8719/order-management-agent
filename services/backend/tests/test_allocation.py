@@ -284,6 +284,20 @@ def test_stock_reply_date_without_requested_date_is_next_business_day(a: A) -> N
     assert a.lines(order)[0].reply_date == NEXT_BUSINESS_DAY
 
 
+def test_stock_reply_date_is_not_before_the_next_business_day(a: A) -> None:
+    """希望納期が受信日より前（読み違い・過ぎた日付）でも、在庫品の回答納期は受信日の翌営業日より
+    前にしない。"""
+    bolt = a.product("六角ボルト", on_hand=10)
+    past = a.order((bolt, 1), requested_date=date(2026, 12, 1))
+    later = a.order((bolt, 1), requested_date=date(2026, 12, 15))
+
+    assert a.run(past) == "committed"
+    assert a.run(later) == "committed"
+
+    assert a.lines(past)[0].reply_date == NEXT_BUSINESS_DAY
+    assert a.lines(later)[0].reply_date == date(2026, 12, 15)
+
+
 def test_available_counts_other_orders_allocations(a: A) -> None:
     bolt = a.product("六角ボルト", on_hand=10)
     first = a.order((bolt, 7))
@@ -347,15 +361,22 @@ def test_no_inventory_info_needs_review(a: A) -> None:
 
 def test_missing_product_and_quantity(a: A) -> None:
     bolt = a.product("六角ボルト", on_hand=100)
-    order = a.order((None, 5), (bolt, None), (bolt, 3))
+    made = a.product("特注金具", kind="make_to_order", lead_time_days=3)
+    order = a.order((None, 5), (bolt, None), (bolt, 3), (made, None))
 
     assert a.run(order) == "committed"
 
     state = a.state(order)
     assert (state.stage, state.status) == ("allocation", "needs_review")
-    # 数量の無い行は何もしない（読取の理由で止まっているはずのため）
-    assert state.review_reasons == ["1行目の品番が決まっていません。品番を選んでください。"]
+    # 品番があって数量の無い行は、黙って通さずに止める（引き当てず、結果も書かない）
+    assert state.review_reasons == [
+        "1行目の品番が決まっていません。品番を選んでください。",
+        "2行目の数量がありません。数量を入れてください。",
+        "4行目の数量がありません。数量を入れてください。",
+    ]
     assert [(r.line_no, r.quantity) for r in a.allocations(order)] == [(3, 3)]
+    assert outcomes(a, order) == ["no_product", None, "allocated", None]
+    assert [ln.reply_date for ln in a.lines(order)] == [None, None, NEXT_BUSINESS_DAY, None]
 
 
 def outcomes(a: A, order_id: UUID) -> list[str | None]:
@@ -378,7 +399,7 @@ def test_allocation_outcome_is_written_for_every_line(a: A) -> None:
         (late, 1),
         (no_lead, 1),
         (None, 1),
-        (enough, None),  # 数量の無い行は何もしない
+        (enough, None),  # 数量の無い行は止める（結果は書かない）
         requested_date=date(2026, 12, 10),
     )
 

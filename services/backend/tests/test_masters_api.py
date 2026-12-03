@@ -1,11 +1,15 @@
 from collections.abc import Callable
-from typing import Any
-from uuid import UUID
+from datetime import UTC, datetime
+from typing import Any, cast
+from uuid import UUID, uuid4
 
 import httpx
 from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
 
 from juhacchu.auth.principal import Role
+from juhacchu.contract.api_schemas import InventoryEdit
+from juhacchu.masters.service import put_inventory
 from juhacchu.testing.fakes import FakeTokenVerifier
 
 MakeTenant = Callable[[str], UUID]
@@ -328,3 +332,36 @@ def test_put_without_id_is_accepted_and_trims_text(
     )
     assert r.status_code == 200, r.text
     assert r.json()[0]["name"] == "社"
+
+
+class _RecordingSession:
+    """put_inventory が DB に送る文を記録する（品番の確かめは全件が見える扱い）。"""
+
+    def __init__(self, known: list[UUID]) -> None:
+        self.known = known
+        self.upserted: list[UUID] = []
+
+    def execute(self, stmt: Any, params: dict[str, Any]) -> Any:
+        if "product_id" in params:
+            self.upserted.append(params["product_id"])
+            return None
+        return _Scalars(self.known)
+
+
+class _Scalars:
+    def __init__(self, values: list[UUID]) -> None:
+        self.values = values
+
+    def scalars(self) -> list[UUID]:
+        return self.values
+
+
+def test_put_inventory_updates_rows_in_product_id_order() -> None:
+    """在庫の行は品番IDの順に書く（在庫係の FOR UPDATE と同じ順。デッドロックしない）。"""
+    ids = [uuid4() for _ in range(5)]
+    session = _RecordingSession(ids)
+    rows = [InventoryEdit(product_id=p, on_hand=1) for p in reversed(sorted(ids))]
+
+    put_inventory(cast(Session, session), uuid4(), rows, datetime(2026, 12, 4, tzinfo=UTC))
+
+    assert session.upserted == sorted(ids)
