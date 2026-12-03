@@ -1,0 +1,45 @@
+{
+  "file": "C006-ledger.pdf",
+  "customer_code": "C006",
+  "order_number": "C006-83DCEF-022",
+  "issue_date": "2027-01-01",
+  "requested_date": "2027-01-26",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-1003",
+      "raw_name": "六角ナット M8",
+      "quantity": 50,
+      "unit": "個",
+      "unit_price": 6,
+      "code_printed": true
+    },
+    {
+      "line_no": 2,
+      "product_code": "P-2006",
+      "raw_name": "ゴムブッシュ φ12",
+      "quantity": 20,
+      "unit": "個",
+      "unit_price": 150,
+      "code_printed": true
+    },
+    {
+      "line_no": 3,
+      "product_code": "P-1011",
+      "raw_name": "六角穴付きボルト M6*20",
+      "quantity": 5,
+      "unit": "本",
+      "unit_price": 14,
+      "code_printed": true
+    }
+  ],
+  "variations": [
+    "name_separator",
+    "date_no_year",
+    "template:ledger",
+    "dpi:200",
+    "skew:+0.6"
+  ],
+  "template": "ledger",
+  "skew_deg": 0.6
+}

@@ -1,0 +1,28 @@
+{
+  "file": "C010-ledger.pdf",
+  "customer_code": "C010",
+  "order_number": "C010.83DCEF.008",
+  "issue_date": "2027-01-06",
+  "requested_date": "2027-01-22",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-2007",
+      "raw_name": "リニアブッシュ　ＬＭ１２ＵＵ",
+      "quantity": 100,
+      "unit": "個",
+      "unit_price": 1180,
+      "code_printed": false
+    }
+  ],
+  "variations": [
+    "name_fullwidth",
+    "no_code_column",
+    "template:ledger",
+    "dpi:200",
+    "skew:+1.7",
+    "noise"
+  ],
+  "template": "ledger",
+  "skew_deg": 1.7
+}

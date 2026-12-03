@@ -1,0 +1,82 @@
+{
+  "file": "C005-memo.pdf",
+  "customer_code": "C005",
+  "order_number": "M2026121083DCEF04",
+  "issue_date": "2026-12-10",
+  "requested_date": "2026-12-23",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-2003",
+      "raw_name": "ベアリング 6304ZZ",
+      "quantity": 2,
+      "unit": "個",
+      "unit_price": null,
+      "code_printed": true
+    },
+    {
+      "line_no": 2,
+      "product_code": "P-1005",
+      "raw_name": "スプリングワッシャー M8",
+      "quantity": 24,
+      "unit": "枚",
+      "unit_price": null,
+      "code_printed": true
+    },
+    {
+      "line_no": 3,
+      "product_code": "P-3012",
+      "raw_name": "アルミ放熱フィン 150角",
+      "quantity": 2,
+      "unit": "個",
+      "unit_price": null,
+      "code_printed": false
+    },
+    {
+      "line_no": 4,
+      "product_code": "P-2002",
+      "raw_name": "ベアリング 6205ZZ",
+      "quantity": 10,
+      "unit": "個",
+      "unit_price": null,
+      "code_printed": false
+    },
+    {
+      "line_no": 5,
+      "product_code": "P-1006",
+      "raw_name": "六角穴付きボルト M6x25",
+      "quantity": 50,
+      "unit": "本",
+      "unit_price": null,
+      "code_printed": true
+    },
+    {
+      "line_no": 6,
+      "product_code": "P-2004",
+      "raw_name": "オイルシール TC 25x40x7",
+      "quantity": 3,
+      "unit": "個",
+      "unit_price": null,
+      "code_printed": true
+    },
+    {
+      "line_no": 7,
+      "product_code": "P-3001",
+      "raw_name": "アルミ固定ブラケット A型",
+      "quantity": 24,
+      "unit": "個",
+      "unit_price": null,
+      "code_printed": false
+    }
+  ],
+  "variations": [
+    "empty_code",
+    "no_price_column",
+    "template:memo",
+    "dpi:200",
+    "skew:-2.6",
+    "blur"
+  ],
+  "template": "memo",
+  "skew_deg": -2.6
+}

@@ -1,0 +1,93 @@
+{
+  "file": "C007-grid.pdf",
+  "customer_code": "C007",
+  "order_number": "20270101-C007-83DCEF-01",
+  "issue_date": "2027-01-01",
+  "requested_date": "2027-01-11",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-3003",
+      "raw_name": "ステンレス取付板 t3 100x200",
+      "quantity": 30,
+      "unit": "枚",
+      "unit_price": null,
+      "code_printed": false
+    },
+    {
+      "line_no": 2,
+      "product_code": "P-2013",
+      "raw_name": "オイルシール　ＴＣ　２５ｘ４０ｘ８",
+      "quantity": 200,
+      "unit": "個",
+      "unit_price": null,
+      "code_printed": false
+    },
+    {
+      "line_no": 3,
+      "product_code": "P-1004",
+      "raw_name": "皿ネジ　Ｍ５ｘ２０",
+      "quantity": 5,
+      "unit": "本",
+      "unit_price": null,
+      "code_printed": true
+    },
+    {
+      "line_no": 4,
+      "product_code": "P-1005",
+      "raw_name": "スプリングワッシャー　Ｍ８",
+      "quantity": 2,
+      "unit": "枚",
+      "unit_price": null,
+      "code_printed": true
+    },
+    {
+      "line_no": 5,
+      "product_code": "P-3009",
+      "raw_name": "ステンレス取付板　ｔ３　１００ｘ２５０",
+      "quantity": 1,
+      "unit": "枚",
+      "unit_price": null,
+      "code_printed": true
+    },
+    {
+      "line_no": 6,
+      "product_code": "P-1007",
+      "raw_name": "六角ボルト　Ｍ８ｘ３５",
+      "quantity": 24,
+      "unit": "本",
+      "unit_price": null,
+      "code_printed": true
+    },
+    {
+      "line_no": 7,
+      "product_code": "P-2003",
+      "raw_name": "ベアリング　６３０４ＺＺ",
+      "quantity": 10,
+      "unit": "個",
+      "unit_price": null,
+      "code_printed": true
+    },
+    {
+      "line_no": 8,
+      "product_code": "P-3011",
+      "raw_name": "真鍮ブッシュ　内径１６",
+      "quantity": 30,
+      "unit": "個",
+      "unit_price": null,
+      "code_printed": true
+    }
+  ],
+  "variations": [
+    "name_fullwidth",
+    "empty_code",
+    "no_price_column",
+    "date_wareki",
+    "template:grid",
+    "dpi:300",
+    "skew:-3.1",
+    "fade"
+  ],
+  "template": "grid",
+  "skew_deg": -3.1
+}

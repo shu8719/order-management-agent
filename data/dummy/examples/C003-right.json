@@ -1,0 +1,100 @@
+{
+  "file": "C003-right.pdf",
+  "customer_code": "C003",
+  "order_number": "C003/83DCEF/007",
+  "issue_date": "2027-01-01",
+  "requested_date": "2027-01-22",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-3005",
+      "raw_name": "アルミ放熱フィン 120角",
+      "quantity": 5,
+      "unit": "個",
+      "unit_price": 3200,
+      "code_printed": true
+    },
+    {
+      "line_no": 2,
+      "product_code": "P-1012",
+      "raw_name": "皿ネジ M5x25",
+      "quantity": 500,
+      "unit": "本",
+      "unit_price": 10,
+      "code_printed": false
+    },
+    {
+      "line_no": 3,
+      "product_code": "P-2015",
+      "raw_name": "リニアブッシュ LM16UU",
+      "quantity": 5,
+      "unit": "個",
+      "unit_price": 1480,
+      "code_printed": false
+    },
+    {
+      "line_no": 4,
+      "product_code": "P-2001",
+      "raw_name": "ベアリング 6204ZZ",
+      "quantity": 500,
+      "unit": "個",
+      "unit_price": 480,
+      "code_printed": false
+    },
+    {
+      "line_no": 5,
+      "product_code": "P-2002",
+      "raw_name": "ベアリング 6205ZZ",
+      "quantity": 500,
+      "unit": "個",
+      "unit_price": 560,
+      "code_printed": true
+    },
+    {
+      "line_no": 6,
+      "product_code": "P-1011",
+      "raw_name": "六角穴付きボルト M6x20",
+      "quantity": 5,
+      "unit": "本",
+      "unit_price": 14,
+      "code_printed": true
+    },
+    {
+      "line_no": 7,
+      "product_code": "P-1008",
+      "raw_name": "六角ボルト M10x30",
+      "quantity": 24,
+      "unit": "本",
+      "unit_price": 20,
+      "code_printed": true
+    },
+    {
+      "line_no": 8,
+      "product_code": "P-3002",
+      "raw_name": "特注シャフト φ20 L150",
+      "quantity": 20,
+      "unit": "本",
+      "unit_price": 3800,
+      "code_printed": false
+    },
+    {
+      "line_no": 9,
+      "product_code": "P-3008",
+      "raw_name": "特注シャフト φ20 L200",
+      "quantity": 30,
+      "unit": "本",
+      "unit_price": 4200,
+      "code_printed": true
+    }
+  ],
+  "variations": [
+    "empty_code",
+    "date_wareki",
+    "template:right",
+    "dpi:250",
+    "skew:+2.5",
+    "noise"
+  ],
+  "template": "right",
+  "skew_deg": 2.5
+}
