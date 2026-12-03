@@ -1,10 +1,12 @@
-import type {
-  ApplyImportRequest,
-  InventoryImportDraft,
-  InventoryRow,
-  Product,
-  TenantSettings,
-  User,
+import {
+  InvalidRowsError,
+  type ApplyImportRequest,
+  type InventoryImportDraft,
+  type InventoryRow,
+  type Product,
+  type RowFieldError,
+  type TenantSettings,
+  type User,
 } from './data-source';
 
 // 架空データ版の在庫・在庫の取り込み・設定・利用者。本物版ではサーバーが行う。
@@ -184,4 +186,56 @@ export const fixtureUsers: readonly User[] = [
 export function isLastAdmin(users: readonly User[], uid: string): boolean {
   const admins = users.filter((u) => u.role === 'admin' && u.active);
   return admins.length === 1 && admins[0]?.uid === uid;
+}
+
+/**
+ * 登録する行を、backend (masters/service.py) と同じ規則で確かめる。code は前後の空白を除いて比べ、
+ * 大文字小文字を区別する。空・重なり、空の文字の項目、0 未満や整数でない数は行の誤り (InvalidRowsError)。
+ */
+export function checkRows(
+  rows: readonly Readonly<Record<string, unknown>>[],
+  fields: {
+    readonly codes?: boolean;
+    readonly text: readonly string[];
+    readonly numbers: readonly string[];
+  },
+): void {
+  const errors = [
+    ...(fields.codes ? codeErrors(rows) : []),
+    ...rows.flatMap((row, index) => fieldErrors(row, index, fields)),
+  ];
+  if (errors.length > 0) throw new InvalidRowsError(errors);
+}
+
+const valueError = (index: number, field: string): RowFieldError => ({
+  index,
+  field,
+  type: 'value_error',
+});
+
+// 品番・コードが空か、前の行と重なる行
+function codeErrors(rows: readonly Readonly<Record<string, unknown>>[]): RowFieldError[] {
+  const seen = new Set<string>();
+  return rows.flatMap((row, index) => {
+    const code = String(row['code'] ?? '').trim();
+    const bad = code === '' || seen.has(code);
+    seen.add(code);
+    return bad ? [valueError(index, 'code')] : [];
+  });
+}
+
+function isBadNumber(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  return !(Number.isInteger(value) && Number(value) >= 0);
+}
+
+// 空の文字の項目と、0 未満や整数でない数の項目
+function fieldErrors(
+  row: Readonly<Record<string, unknown>>,
+  index: number,
+  fields: { readonly text: readonly string[]; readonly numbers: readonly string[] },
+): RowFieldError[] {
+  const blank = fields.text.filter((field) => String(row[field] ?? '').trim() === '');
+  const bad = fields.numbers.filter((field) => isBadNumber(row[field]));
+  return [...blank, ...bad].map((field) => valueError(index, field));
 }

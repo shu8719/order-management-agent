@@ -1,6 +1,8 @@
-import { useId, useState, type SubmitEvent } from 'react';
+import { useId, useRef, useState, type SubmitEvent } from 'react';
 import { useDataSource } from '../shared/data/data-source-context';
-import type { Customer } from '../shared/data/data-source';
+import { InvalidRowsError, type Customer } from '../shared/data/data-source';
+import { customerFieldLabels, rowErrorLines } from '../shared/domain/row-errors';
+import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
 import { customerDuplicatesOf, newCustomerOf, type CustomerFields } from './settings-form';
 import { SaveActions, SettingsSection } from './SettingsSection';
 import { useSaving } from './use-saving';
@@ -83,7 +85,14 @@ function AddCustomerForm({
 }) {
   const dataSource = useDataSource();
   const [fields, setFields] = useState(emptyFields);
-  const { saving, saved, error, save, edited } = useSaving();
+  // 送った行 (断られた行の文を作るのに使う)
+  const sent = useRef<readonly unknown[]>([]);
+  // 断られた行 (422) は項目ごとの文、役割が足りなければ「この操作の権限がありません」
+  const { saving, saved, error, save, edited } = useSaving((caught) =>
+    caught instanceof InvalidRowsError
+      ? rowErrorLines(caught, customerFieldLabels, sent.current).join('。')
+      : forbiddenMessageOf(caught),
+  );
   const duplicates = customerDuplicatesOf(customers, fields);
 
   function change(key: keyof CustomerFields) {
@@ -95,10 +104,12 @@ function AddCustomerForm({
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const customer = newCustomerOf(customers, fields, `customer-${crypto.randomUUID()}`);
+    const customer = newCustomerOf(customers, fields);
     if (!customer) return;
+    sent.current = [customer];
+    // backend はコードで入れるか更新し、送らなかった取引先を消さないので、足す 1 件だけを送る
     void save(async () => {
-      onAdded(await dataSource.putCustomers([...customers, customer]));
+      onAdded(await dataSource.putCustomers([customer]));
       setFields(emptyFields);
     });
   }

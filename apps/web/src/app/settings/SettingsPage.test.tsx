@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { renderApp } from '../../test/render-app';
 import {
   ForbiddenError,
+  InvalidRowsError,
   InviteError,
-  UnavailableFeatureError,
   type Role,
 } from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
@@ -106,11 +106,12 @@ describe('設定: 取引先', () => {
     expect(added).toMatchObject({ code: 'K-100', email: 'order@shinmachi.example.com' });
   });
 
-  it('取引先の登録がまだ使えなければ (501)、「この機能はまだ使えません」と出す', async () => {
+  it('サーバーが取引先を断ったら (422)、項目の文を出して足さない', async () => {
     const fixture = createFixtureDataSource({ role: 'admin' });
     const dataSource = {
       ...fixture,
-      putCustomers: () => Promise.reject(new UnavailableFeatureError()),
+      putCustomers: () =>
+        Promise.reject(new InvalidRowsError([{ index: 0, field: 'email', type: 'value_error' }])),
     };
     renderApp({ path: '/settings', dataSource });
     const user = userEvent.setup();
@@ -118,8 +119,21 @@ describe('設定: 取引先', () => {
     await user.type(await customers.findByRole('textbox', { name: '取引先コード' }), 'K-100');
     await user.type(customers.getByRole('textbox', { name: '取引先の名前' }), '新町商事');
     await user.click(customers.getByRole('button', { name: '取引先を追加' }));
-    expect(await customers.findByText('この機能はまだ使えません')).toBeInTheDocument();
+    expect(
+      await customers.findByText('注文を受けるメールアドレスを受け付けられませんでした'),
+    ).toBeInTheDocument();
     expect(customers.queryByText('追加しました')).not.toBeInTheDocument();
+  });
+
+  it('取引先を足すときは、足す 1 件だけを送る (ほかの取引先は送らない)', async () => {
+    const { user, dataSource } = renderSettings();
+    const put = vi.spyOn(dataSource, 'putCustomers');
+    const customers = await section('取引先');
+    await user.type(await customers.findByRole('textbox', { name: '取引先コード' }), 'c001');
+    await user.type(customers.getByRole('textbox', { name: '取引先の名前' }), '新町商事');
+    await user.click(customers.getByRole('button', { name: '取引先を追加' }));
+    expect(await customers.findByRole('cell', { name: '新町商事' })).toBeInTheDocument();
+    expect(put).toHaveBeenCalledWith([{ code: 'c001', name: '新町商事', email: null, fax: null }]);
   });
 
   it('取引先コードは必須で、空のままでは足せない', async () => {

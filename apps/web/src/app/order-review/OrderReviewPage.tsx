@@ -21,7 +21,7 @@ import {
   type LineDraft,
   type OrderDraft,
 } from '../shared/domain/order-edit';
-import { lineIssue, speechOf } from '../shared/domain/review-detail';
+import { allocationRan, lineIssue, speechOf } from '../shared/domain/review-detail';
 import { forbiddenMessage } from '../shared/ui/forbidden-message';
 import { HeaderFields } from './HeaderFields';
 import { LinesTable } from './LinesTable';
@@ -170,7 +170,7 @@ function ReviewView({
   const editable = canOperate && editableStatuses.has(detail.status);
   const { rest } = speechOf(detail.review_reasons);
   const issueLines = detail.lines
-    .filter((line) => lineIssue(line) !== null)
+    .filter((line) => lineIssue(line, allocationRan(detail)) !== null)
     .map((line) => line.line_no);
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {

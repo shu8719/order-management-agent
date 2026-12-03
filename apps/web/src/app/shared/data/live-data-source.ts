@@ -5,8 +5,10 @@ import { ApiError, unwrap, type ApiClient, type FetchResult } from '../live/api-
 import type { FirestoreReader } from '../live/firestore-reader';
 import { subscribeActivity, subscribeStats, subscribeSummaries } from '../live/live-subscriptions';
 import type { Session } from '../live/session';
+import { tokyoDateOf } from '../time/tokyo-time';
 import {
   InvalidEditError,
+  InvalidRowsError,
   InviteError,
   LastAdminError,
   NothingToExportError,
@@ -16,15 +18,17 @@ import {
   VersionConflictError,
   type DataSource,
   type HeaderField,
+  type IncomingStock,
   type InventoryRow,
   type OrderDetail,
   type OrderListQuery,
   type OrderReview,
   type OrderSummary,
+  type RowFieldError,
 } from './data-source';
 
 // 本物版の入口。API は openapi-fetch (contract の生成型)、表示用の写しは Firestore の購読で読む。
-// contract にまだ無い値 (候補の在庫数と推奨・入荷予定・仮引当) は空で返す。
+// contract にまだ無い値 (取引先と受信日時の確信度) は空で返す。
 // 役割が足りず断られた (403) ときは、authorized-fetch が ForbiddenError を投げる。
 
 interface LiveOptions {
@@ -113,6 +117,32 @@ function exportError(error: ApiError): Error {
   return nothing ? new NothingToExportError() : error;
 }
 
+function propertyOf(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/** 422 RowErrorsOut の 1 件 ({loc: ["body", 行の位置, 項目名], msg, type})。msg は画面に出さない */
+function rowFieldErrorOf(item: unknown): RowFieldError {
+  const loc = propertyOf(item, 'loc');
+  const type = propertyOf(item, 'type');
+  const [, index, field] = Array.isArray(loc) ? loc : [];
+  return {
+    index: typeof index === 'number' ? index : null,
+    field: typeof field === 'string' ? field : null,
+    type: typeof type === 'string' ? type : '',
+  };
+}
+
+/** マスタ・在庫数の登録の 422 は、行の誤り (InvalidRowsError) */
+function rowsError(error: ApiError): Error {
+  if (error.status !== 422) return error;
+  const body = error.body as { detail?: unknown } | null;
+  const detail = Array.isArray(body?.detail) ? body.detail : [];
+  return new InvalidRowsError(detail.map(rowFieldErrorOf));
+}
+
 /** サーバーにまだ無い機能 (501) は UnavailableFeatureError */
 function unavailableError(error: ApiError): Error {
   return error.status === 501 ? new UnavailableFeatureError() : error;
@@ -138,19 +168,52 @@ function headerConfidenceOf(detail: OrderDetail): OrderReview['headerConfidence'
   );
 }
 
-function reviewOf(detail: OrderDetail): OrderReview {
+// 候補の在庫数と推奨 (product_id ごと)
+function candidateExtrasOf(detail: OrderDetail): OrderReview['candidateExtras'] {
+  return Object.fromEntries(
+    detail.lines.flatMap((line) =>
+      line.candidates.map((c) => [c.product_id, { stock: c.on_hand, recommended: c.recommended }]),
+    ),
+  );
+}
+
+// 明細の品目の入荷予定と、ほかの注文の仮引当 (在庫の行がある品目の明細だけ。行番号ごと)
+function incomingOf(detail: OrderDetail): Record<number, IncomingStock> {
+  return Object.fromEntries(
+    detail.lines.flatMap((line) =>
+      line.stock
+        ? [
+            [
+              line.line_no,
+              { arrivals: line.stock.incoming, provisional: line.stock.provisional_others },
+            ],
+          ]
+        : [],
+    ),
+  );
+}
+
+/** 注文の詳細から、確認画面の内容を作る */
+export function orderReviewOf(detail: OrderDetail): OrderReview {
   return {
     detail,
     receivedAt: detail.received_at,
     headerConfidence: headerConfidenceOf(detail),
-    candidateExtras: {},
-    incoming: {},
+    candidateExtras: candidateExtrasOf(detail),
+    incoming: incomingOf(detail),
     failureReason: detail.failure_reason,
   };
 }
 
+// 在庫の行が無い品目は、在庫数・時点・仮引当数を null にする。時点は東京の日付にする
 function stockOf(item: components['schemas']['InventoryItemOut'] | undefined) {
-  return item ? { onHand: item.on_hand, asOf: item.as_of } : { onHand: null, asOf: null };
+  if (!item) return { onHand: null, asOf: null, provisional: null, incoming: [] };
+  return {
+    onHand: item.on_hand,
+    asOf: tokyoDateOf(item.as_of),
+    provisional: item.provisional,
+    incoming: item.incoming,
+  };
 }
 
 function inventoryRows(
@@ -162,13 +225,7 @@ function inventoryRows(
   const text = q.trim();
   return products
     .filter((p) => text === '' || p.code.includes(text) || p.name.includes(text))
-    .map((product) => ({
-      product,
-      ...stockOf(byProduct.get(product.id)),
-      // 仮引当数と入荷予定は、contract (GET /inventory) にまだ無い
-      provisional: null,
-      incoming: [],
-    }));
+    .map((product) => ({ product, ...stockOf(byProduct.get(product.id)) }));
 }
 
 /** ファイルを multipart/form-data の file として送る */
@@ -216,7 +273,7 @@ export function createLiveDataSource({
   async function listInventory(q: string) {
     const [products, inventory] = await Promise.all([
       api.GET('/products').then(unwrap),
-      call(api.GET('/inventory'), unavailableError),
+      api.GET('/inventory').then(unwrap),
     ]);
     return inventoryRows(products, inventory, q);
   }
@@ -256,7 +313,7 @@ export function createLiveDataSource({
           parseAs: 'blob',
         }),
       ),
-    getOrderReview: async (id) => reviewOf(await getOrder(id)),
+    getOrderReview: async (id) => orderReviewOf(await getOrder(id)),
     approveOrder: (id, input) =>
       call(
         api.POST('/orders/{order_id}/approve', {
@@ -283,12 +340,13 @@ export function createLiveDataSource({
         orderActionError,
       ),
     listCustomers: async () => unwrap(await api.GET('/customers')),
-    putCustomers: (customers) =>
-      call(api.PUT('/customers', { body: [...customers] }), unavailableError),
+    putCustomers: (customers) => call(api.PUT('/customers', { body: [...customers] }), rowsError),
     listProducts: async () => unwrap(await api.GET('/products')),
-    putProducts: (products) =>
-      call(api.PUT('/products', { body: [...products] }), unavailableError),
+    putProducts: (products) => call(api.PUT('/products', { body: [...products] }), rowsError),
     listInventory,
+    putInventory: async (edits) => {
+      await call(api.PUT('/inventory', { body: [...edits] }), rowsError);
+    },
     createInventoryImport: (file) =>
       call(api.POST('/inventory/imports', fileBody(file)), unavailableError),
     applyInventoryImport: (id, request) =>

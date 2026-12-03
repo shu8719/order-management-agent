@@ -84,11 +84,23 @@ describe('取引先を足すフォーム', () => {
     );
   });
 
+  it('コードの重なりは backend と同じ規則 (前後の空白を除き、大文字小文字を区別する)', () => {
+    const listed = [{ id: 'c1', code: ' C001 ', name: '東山製作所', email: null, fax: null }];
+    expect(customerDuplicatesOf(listed, { code: 'C001', name: '', email: '' }).code).toBe(true);
+    expect(customerDuplicatesOf(listed, { code: 'c001', name: '', email: '' }).code).toBe(false);
+  });
+
+  it('足す取引先は ID を持たない (backend がコードで入れる)', () => {
+    expect(newCustomerOf(customers, { code: 'c001', name: '新町商事', email: '' })).toEqual({
+      code: 'c001',
+      name: '新町商事',
+      email: null,
+      fax: null,
+    });
+  });
+
   it('コードと名前があり、重ならなければ取引先を作る (メールが空なら null)', () => {
-    expect(
-      newCustomerOf(customers, { code: ' K-1 ', name: ' 新町商事 ', email: '' }, 'c2'),
-    ).toEqual({
-      id: 'c2',
+    expect(newCustomerOf(customers, { code: ' K-1 ', name: ' 新町商事 ', email: '' })).toEqual({
       code: 'K-1',
       name: '新町商事',
       email: null,
@@ -102,6 +114,6 @@ describe('取引先を足すフォーム', () => {
     ['コードが重なる', { code: 'C001', name: '新町商事', email: '' }],
     ['名前が重なる', { code: 'K-1', name: '東山製作所', email: '' }],
   ])('%s なら作らない (null)', (_label, fields) => {
-    expect(newCustomerOf(customers, fields, 'c2')).toBeNull();
+    expect(newCustomerOf(customers, fields)).toBeNull();
   });
 });

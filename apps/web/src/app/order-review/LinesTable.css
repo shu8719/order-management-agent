@@ -50,6 +50,14 @@
     white-space: nowrap;
   }
 
+  /* 明細の品目の在庫数 (引当の上に 1 行で) */
+  .lines-stock {
+    display: block;
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+    white-space: nowrap;
+  }
+
   .lines-quantity {
     display: inline-flex;
     gap: var(--s-space-layout-3xs);

@@ -12,6 +12,11 @@ export function formatTokyoTime(iso: string): string {
   return `${time.hour}:${String(time.minute).padStart(2, '0')}`;
 }
 
+/** ISO 8601 の時刻を、東京の日付 (YYYY-MM-DD) にする。 */
+export function tokyoDateOf(iso: string): string {
+  return Temporal.Instant.from(iso).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+}
+
 /** 日付 (YYYY-MM-DD) を「月/日」(例: 12/8) にする。 */
 export function formatMonthDay(date: string): string {
   const day = Temporal.PlainDate.from(date);

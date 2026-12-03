@@ -1,4 +1,4 @@
-import type { Customer, TenantSettings } from '../shared/data/data-source';
+import type { Customer, CustomerInput, TenantSettings } from '../shared/data/data-source';
 
 type ReviewCriteria = TenantSettings['review_criteria'];
 
@@ -78,30 +78,34 @@ export interface CustomerFields {
   readonly email: string;
 }
 
-/** コードと名前が、一覧の取引先と重なるか (前後の空白は除いて比べる) */
+/**
+ * コードと名前が、一覧の取引先と重なるか。backend (PUT /customers) と同じく、前後の空白を除いて比べ、
+ * 大文字小文字を区別する (C001 と c001 は別のコード)
+ */
 export function customerDuplicatesOf(
   customers: readonly Customer[],
   fields: CustomerFields,
 ): { readonly code: boolean; readonly name: boolean } {
+  const code = fields.code.trim();
+  const name = fields.name.trim();
   return {
-    code: customers.some((customer) => customer.code === fields.code.trim()),
-    name: customers.some((customer) => customer.name === fields.name.trim()),
+    code: customers.some((customer) => customer.code.trim() === code),
+    name: customers.some((customer) => customer.name.trim() === name),
   };
 }
 
 /**
- * 足す取引先。コード (必須・一覧の中で重ならない) と名前 (必須・重ならない) が揃わなければ null。
- * メールが空なら null にする
+ * 足す取引先 (PUT /customers の 1 件。ID は持たない)。コード (必須・一覧の中で重ならない) と
+ * 名前 (必須・重ならない) が揃わなければ null。メールが空なら null にする
  */
 export function newCustomerOf(
   customers: readonly Customer[],
   fields: CustomerFields,
-  id: string,
-): Customer | null {
+): CustomerInput | null {
   const code = fields.code.trim();
   const name = fields.name.trim();
   const duplicates = customerDuplicatesOf(customers, fields);
   const blocked = [code === '', name === '', duplicates.code, duplicates.name];
   if (blocked.some(Boolean)) return null;
-  return { id, code, name, email: fields.email.trim() || null, fax: null };
+  return { code, name, email: fields.email.trim() || null, fax: null };
 }

@@ -70,6 +70,9 @@
   }
 
   .master-dialog-error {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
     color: var(--s-color-danger-text);
     font-weight: var(--s-font-weight-bold);
   }

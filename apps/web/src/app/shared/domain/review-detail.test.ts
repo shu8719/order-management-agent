@@ -1,4 +1,4 @@
-import { lineIssue, speechOf, stageProgress } from './review-detail';
+import { allocationRan, lineIssue, speechOf, stageProgress } from './review-detail';
 
 describe('stageProgress (段階の進み具合)', () => {
   it('止まっている段階より前は終わった、後はまだ', () => {
@@ -68,8 +68,10 @@ describe('lineIssue (確認が必要な明細)', () => {
     product_id: 'p1',
     quantity: 100,
     allocated_quantity: 100,
+    stock: null,
     confidence: { quantity: 0.99, product: 0.95 },
   };
+  const stock = { on_hand: 30, as_of: '2026-12-03T00:00:00Z', provisional_others: 0, incoming: [] };
 
   it('問題なければ null', () => {
     expect(lineIssue(line)).toBeNull();
@@ -83,7 +85,29 @@ describe('lineIssue (確認が必要な明細)', () => {
     expect(lineIssue({ ...line, allocated_quantity: 40 })).toBe('shortage');
   });
 
+  it('在庫係が 1 つも引き当てなかった在庫品 (引当が無く在庫の行がある) は、在庫係のあとなら shortage', () => {
+    const unallocated = { ...line, allocated_quantity: null, stock };
+    expect(lineIssue(unallocated, true)).toBe('shortage');
+    // 在庫係がまだ (照合で止まっているなど) なら、足りないとは言わない
+    expect(lineIssue(unallocated, false)).toBeNull();
+    // 在庫の行が無い品目 (受注生産品など) は、引当が無くても足りないとは言わない
+    expect(lineIssue({ ...line, allocated_quantity: null }, true)).toBeNull();
+  });
+
   it('確信度が 0.8 未満の項目があれば low-confidence', () => {
     expect(lineIssue({ ...line, confidence: { quantity: 0.62 } })).toBe('low-confidence');
+  });
+});
+
+describe('allocationRan (在庫係が引当を済ませたか)', () => {
+  it.each([
+    ['allocation', 'needs_review', true],
+    ['reply', 'processing', true],
+    ['done', 'awaiting_approval', true],
+    ['done', 'confirmed', true],
+    ['allocation', 'processing', false],
+    ['matching', 'needs_review', false],
+  ] as const)('%s・%s なら %s', (stage, status, ran) => {
+    expect(allocationRan({ stage, status })).toBe(ran);
   });
 });

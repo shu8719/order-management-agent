@@ -56,13 +56,37 @@ export function speechOf(reasons: readonly string[]): { speech: string | null; r
   return { speech: sentences(first).slice(0, maxSentences).join(''), rest };
 }
 
-/** 引当が数量に足りないか */
-export function isShort(line: {
+/**
+ * 在庫係が引当を済ませたか (在庫係で止まった、または回答係より先へ進んだ)。
+ * 済ませる前の明細は、引当が無くても足りないとは言わない
+ */
+export function allocationRan(order: {
+  readonly stage: OrderSummary['stage'];
+  readonly status: OrderSummary['status'];
+}): boolean {
+  if (order.stage === 'allocation') return order.status === 'needs_review';
+  return order.stage === 'reply' || order.stage === 'done';
+}
+
+interface StockLine {
   readonly quantity: number | null;
   readonly allocated_quantity: number | null;
-}): boolean {
-  const { quantity, allocated_quantity: allocated } = line;
-  return quantity !== null && allocated !== null && allocated < quantity;
+  /** 品目の在庫の行 (OrderLineOut.stock)。在庫の行が無い品目は null */
+  readonly stock?: object | null;
+}
+
+/**
+ * 引当が数量に足りないか。在庫係が 1 つも引き当てなかった在庫品 (引当が無く在庫の行がある) は、
+ * 在庫係が済んでいれば (allocated) 引当 0 として数える
+ */
+export function isShort(line: StockLine, allocated = false): boolean {
+  const got = line.allocated_quantity ?? unallocatedOf(line, allocated);
+  return line.quantity !== null && got !== null && got < line.quantity;
+}
+
+// 引当が無い明細の引当の数。在庫係が済んだ在庫品なら 0、ほかは分からない (null)
+function unallocatedOf(line: StockLine, allocated: boolean): number | null {
+  return allocated && line.stock ? 0 : null;
 }
 
 export type LineIssue = 'unmatched' | 'shortage' | 'low-confidence';
@@ -70,15 +94,19 @@ export type LineIssue = 'unmatched' | 'shortage' | 'low-confidence';
 /** 確信度がこれ未満の項目は、確認が必要 (設定の確認の基準の初期値) */
 export const confidenceThreshold = 0.8;
 
-/** 確認が必要な明細か。品番が決まらない・在庫が足りない・確信度が低い、の順に見る。 */
-export function lineIssue(line: {
-  readonly product_id: string | null;
-  readonly quantity: number | null;
-  readonly allocated_quantity: number | null;
-  readonly confidence: Readonly<Record<string, number>>;
-}): LineIssue | null {
+/**
+ * 確認が必要な明細か。品番が決まらない・在庫が足りない・確信度が低い、の順に見る。
+ * allocated は在庫係が引当を済ませたか (allocationRan)
+ */
+export function lineIssue(
+  line: StockLine & {
+    readonly product_id: string | null;
+    readonly confidence: Readonly<Record<string, number>>;
+  },
+  allocated = false,
+): LineIssue | null {
   if (line.product_id === null) return 'unmatched';
-  if (isShort(line)) return 'shortage';
+  if (isShort(line, allocated)) return 'shortage';
   const low = Object.values(line.confidence).some((value) => value < confidenceThreshold);
   return low ? 'low-confidence' : null;
 }

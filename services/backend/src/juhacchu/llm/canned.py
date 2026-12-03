@@ -1,6 +1,10 @@
 """手元用の決まった応答を返す Llm（`JUHACCHU_LLM=canned`）。本物の Gemini を呼ばずに通しで動かす。
 
-受付は「注文書、取引先 = 手元の種の1社目」。読取は「2行の注文、確信度 0.95」。
+受付は「注文書、取引先 = 手元の種の1社目」。
+読取は、見本の注文書（data/samples/order-sample-01.pdf）と同じ3行の注文
+（品番・品名・単位・単価は見本の品番マスタの値、確信度 0.95）。
+照合は品番の完全一致で通り、在庫係は見本の在庫（P-1001・P-2001）と
+製作日数（P-3001）で回答納期を決める。
 埋め込みは、文の文字 n-gram（1〜3文字）を 768 次元に振り分けた正規化済みのベクトル
 （同じ文なら同じ、似た文ほど近い。手元で照合を通しで動かすための代わりで、意味は見ない）。
 """
@@ -28,20 +32,21 @@ _RESPONSES: dict[type[BaseModel], BaseModel] = {
         doc_type="order", customer_code=FIRST_CUSTOMER_CODE, multiple_orders=False
     ),
     ExtractionOutput: ExtractionOutput(
-        order_number=_v("PO-0001"),
-        requested_date=_v("2026-12-20"),
+        order_number=_v("KK-2026-1203-01"),
+        requested_date=_v("2026-12-18"),
         lines=[
             ExtractedLine(
                 line_no=n,
                 raw_name=_v(name),
                 raw_code=_v(code),
                 quantity=_v(qty),
-                unit=_v("個"),
+                unit=_v(unit),
                 unit_price=_v(price),
             )
-            for n, name, code, qty, price in (
-                (1, "六角ボルト M8x30", "BLT-M8-30", 100, 25),
-                (2, "平ワッシャ M8", "WSH-M8", 200, 8),
+            for n, name, code, qty, unit, price in (
+                (1, "六角ボルト M8x30", "P-1001", 200, "本", 12),
+                (2, "ベアリング 6204ZZ", "P-2001", 50, "個", 480),
+                (3, "アルミ固定ブラケット A型", "P-3001", 20, "個", 1250),
             )
         ],
     ),

@@ -1,7 +1,7 @@
 import { useId } from 'react';
-import type { OrderDetail, OrderReview, Product } from '../shared/data/data-source';
+import type { CandidateExtra, OrderDetail, OrderReview, Product } from '../shared/data/data-source';
 import type { LineDraft } from '../shared/domain/order-edit';
-import { lineIssue, type LineIssue } from '../shared/domain/review-detail';
+import { allocationRan, lineIssue, type LineIssue } from '../shared/domain/review-detail';
 import { formatMonthDay } from '../shared/time/tokyo-time';
 import './LinesTable.css';
 
@@ -31,6 +31,19 @@ const issueLabels = {
   shortage: '在庫が足りません',
   'low-confidence': '読み取りの確信度が低めです',
 } as const;
+
+// 候補の在庫数 (在庫の行がある候補だけ) と、推奨の候補の「おすすめ」の札
+function CandidateExtraNote({ extra }: { extra: CandidateExtra | undefined }) {
+  if (!extra) return null;
+  return (
+    <>
+      {extra.stock !== null && (
+        <span className="candidate-card-stock">在庫 {extra.stock.toLocaleString('ja-JP')}</span>
+      )}
+      {extra.recommended && <span className="candidate-card-tag">おすすめ</span>}
+    </>
+  );
+}
 
 // 品番が決まらない行の候補 (最大 3 件)。ラジオボタンの集まりで、矢印キーで選べる (ネイティブの振る舞い)
 function CandidateCards({
@@ -68,12 +81,7 @@ function CandidateCards({
               />
               <span className="candidate-card-code">{candidate.code}</span>
               <span className="candidate-card-name">{candidate.name}</span>
-              {extra && (
-                <span className="candidate-card-stock">
-                  在庫 {extra.stock.toLocaleString('ja-JP')}
-                </span>
-              )}
-              {extra?.recommended && <span className="candidate-card-tag">おすすめ</span>}
+              <CandidateExtraNote extra={extra} />
             </label>
           );
         })}
@@ -214,11 +222,14 @@ function IssueNote({ issue }: { issue: LineIssue | null }) {
   return issue ? <span className="lines-issue">{issueLabels[issue]}</span> : null;
 }
 
-// 引当の数と、在庫が足りない明細では入荷予定・仮引当・回答納期
+// 在庫数 (在庫の行がある品目)・引当の数と、在庫が足りない明細では入荷予定・仮引当・回答納期
 function AllocationCell(props: LineProps & { issue: LineIssue | null }) {
   const { line, draft, issue } = props;
   return (
     <td>
+      {line.stock && (
+        <span className="lines-stock">在庫 {line.stock.on_hand.toLocaleString('ja-JP')}</span>
+      )}
       <span className="lines-allocation">
         引当 {line.allocated_quantity ?? '—'} / {draft.quantity ?? '—'}
       </span>
@@ -240,7 +251,7 @@ function CandidatesRow(props: LineProps & { issue: LineIssue | null }) {
 }
 
 function LineRows(props: LineProps) {
-  const issue = lineIssue(props.line);
+  const issue = lineIssue(props.line, allocationRan(props.review.detail));
   return (
     <>
       <tr className="lines-row" data-issue={issue ?? undefined}>

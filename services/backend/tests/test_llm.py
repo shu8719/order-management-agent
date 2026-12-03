@@ -1,5 +1,6 @@
 """Llm の実装。VertexLlm はネットワークに出ず、偽の client と組み立てた応答で確かめる。"""
 
+import csv
 import math
 from typing import Any, cast
 
@@ -10,8 +11,9 @@ from google.genai import types
 from juhacchu.llm.canned import CannedLlm
 from juhacchu.llm.port import EMBED_DIM, LlmOutputError
 from juhacchu.llm.vertex import VertexLlm, parse_embed_response, parse_response
+from juhacchu.pipeline.extraction import ExtractionOutput
 from juhacchu.pipeline.intake import IntakeOutput
-from juhacchu.tenants.dev_seed import FIRST_CUSTOMER_CODE
+from juhacchu.tenants.dev_seed import FIRST_CUSTOMER_CODE, SAMPLES
 
 GOOD = '{"doc_type": "order", "customer_code": "C001", "multiple_orders": false}'
 
@@ -137,6 +139,41 @@ def test_canned_llm_answers_intake_with_first_seed_customer() -> None:
         doc_type="order", customer_code=FIRST_CUSTOMER_CODE, multiple_orders=False
     )
     assert result.model == "canned"
+
+
+def test_canned_extraction_reads_the_sample_order_with_sample_master_values() -> None:
+    """手元の通し（JUHACCHU_LLM=canned）が照合（品番の完全一致）と在庫を通るよう、読取の応答は
+    見本の注文書（data/samples/order-sample-01.pdf）と同じ明細を、見本の品番マスタの値で返す。"""
+    out = (
+        CannedLlm()
+        .generate(model="gemini-3.1-pro", prompt="", images=[b""], schema=ExtractionOutput)
+        .value
+    )
+    assert (out.order_number.value, str(out.requested_date.value)) == (
+        "KK-2026-1203-01",
+        "2026-12-18",
+    )
+    with (SAMPLES / "products.csv").open(encoding="utf-8") as f:
+        master = {r["code"]: r for r in csv.DictReader(f)}
+    lines = [
+        (
+            ln.raw_code.value,
+            ln.raw_name.value,
+            ln.quantity.value,
+            ln.unit.value,
+            ln.unit_price.value,
+        )
+        for ln in out.lines
+    ]
+    assert lines == [
+        ("P-1001", "六角ボルト M8x30", 200, "本", 12),
+        ("P-2001", "ベアリング 6204ZZ", 50, "個", 480),
+        ("P-3001", "アルミ固定ブラケット A型", 20, "個", 1250),
+    ]
+    for code, name, _qty, unit, price in lines:
+        assert code is not None
+        row = master[code]
+        assert (row["name"], row["unit"], int(row["unit_price"])) == (name, unit, price)
 
 
 # ---- 埋め込み（embed） ----

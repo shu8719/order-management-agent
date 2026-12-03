@@ -75,6 +75,9 @@ export type CustomerRef = components['schemas']['CustomerRef'];
 /** 取引先 (GET /customers)。名前のほか、メールと FAX の宛先を持つ */
 export type Customer = components['schemas']['CustomerOut'];
 
+/** 登録する取引先 (PUT /customers)。ID は持たず、サーバーがコードで入れるか更新する */
+export type CustomerInput = components['schemas']['CustomerIn'];
+
 export type TenantSettings = components['schemas']['TenantSettings'];
 
 export type User = components['schemas']['UserOut'];
@@ -86,15 +89,16 @@ export type InventoryImportDraft = components['schemas']['InventoryImportDraft']
 export type ApplyImportRequest = components['schemas']['ApplyImportRequest'];
 
 /**
- * 品番マスタ・在庫の一覧の 1 行。仮引当数と入荷予定は contract (GET /inventory) にまだ無いので、
- * 架空データ版だけが持つ (本物版では null と空)。
+ * 品番マスタ・在庫の一覧の 1 行。在庫の行が無い品目 (受注生産品など) は、在庫数・時点・仮引当数を null にする。
  */
 export interface InventoryRow {
   readonly product: components['schemas']['ProductOut'];
   readonly onHand: number | null;
-  /** 在庫数の時点 (日付) */
+  /** 在庫数の時点 (東京の日付、YYYY-MM-DD) */
   readonly asOf: string | null;
+  /** 有効な仮引当の合計 */
   readonly provisional: number | null;
+  /** 今日以降の入荷予定 (日付の順) */
   readonly incoming: readonly { readonly date: string; readonly quantity: number }[];
 }
 
@@ -108,13 +112,19 @@ export class LastAdminError extends Error {
 
 export type Product = components['schemas']['ProductOut'];
 
-/** 候補の在庫数と推奨の印 (contract の MatchCandidate にまだ無い。架空データ版だけが持つ) */
+/** 登録する品番 (PUT /products)。ID は持たず、サーバーが品番 (code) で入れるか更新する */
+export type ProductInput = components['schemas']['ProductIn'];
+
+/** 在庫数の手直し (PUT /inventory)。時点を送らなければ今 */
+export type InventoryEdit = components['schemas']['InventoryEdit'];
+
+/** 候補の在庫数と推奨の印 (MatchCandidate.on_hand・recommended)。在庫の行が無い候補の在庫数は null */
 export interface CandidateExtra {
-  readonly stock: number;
+  readonly stock: number | null;
   readonly recommended: boolean;
 }
 
-/** 在庫が足りない明細の、入荷予定とその品目の仮引当 (contract にまだ無い。架空データ版だけが持つ) */
+/** 明細の品目の、入荷予定とほかの注文の仮引当 (OrderLineOut.stock)。画面は在庫が足りない明細で出す */
 export interface IncomingStock {
   readonly arrivals: readonly { readonly date: string; readonly quantity: number }[];
   /** その品目の、ほかの注文の仮引当の合計 */
@@ -124,8 +134,8 @@ export interface IncomingStock {
 export type HeaderField = 'customer' | 'orderNumber' | 'requestedDate' | 'receivedAt';
 
 /**
- * 注文の確認画面が読む内容。contract の OrderDetail に、画面に要るのに contract にまだ無い値を添える
- * (架空データ版だけが持つ。本物版では空。contract の変更はバックエンドの段 2 で行う)。
+ * 注文の確認画面が読む内容。contract の OrderDetail と、そこから画面のために引き出した値
+ * (取引先と受信日時の確信度は contract にまだ無く、架空データ版だけが持つ)。
  */
 export interface OrderReview {
   readonly detail: OrderDetail;
@@ -135,7 +145,7 @@ export interface OrderReview {
   readonly headerConfidence: Readonly<Partial<Record<HeaderField, number>>>;
   /** 候補の在庫数と推奨 (product_id ごと) */
   readonly candidateExtras: Readonly<Record<string, CandidateExtra>>;
-  /** 在庫が足りない明細の入荷予定と仮引当 (行番号ごと) */
+  /** 明細の入荷予定とほかの注文の仮引当 (行番号ごと。在庫の行がある品目の明細だけ) */
   readonly incoming: Readonly<Record<number, IncomingStock>>;
   /** 失敗の理由 (failed の注文) */
   readonly failureReason: string | null;
@@ -208,8 +218,27 @@ export class ForbiddenError extends Error {
   }
 }
 
+/** 登録の 1 行の誤り。index は送った一覧の位置 (0 始まり)、field は項目の名前。分からなければ null */
+export interface RowFieldError {
+  readonly index: number | null;
+  readonly field: string | null;
+  /** 誤りの種類 (value_error・missing など)。画面の文はこれと項目から作る (サーバーの文は出さない) */
+  readonly type: string;
+}
+
+/** 品番マスタ・取引先・在庫数の登録を、行の誤りで断られたとき (422 RowErrorsOut) に投げる。何も登録されない */
+export class InvalidRowsError extends Error {
+  readonly rows: readonly RowFieldError[];
+
+  constructor(rows: readonly RowFieldError[]) {
+    super('invalid rows');
+    this.name = 'InvalidRowsError';
+    this.rows = rows;
+  }
+}
+
 /**
- * サーバーにまだ無い機能 (501。取引先・品番の登録、在庫、在庫の取り込みは段 3 で入る) を使おうとしたときに投げる。
+ * サーバーにまだ無い機能 (501。在庫の取り込みは段 5 で入る) を使おうとしたときに投げる。
  * 画面は「この機能はまだ使えません」と出す。
  */
 export class UnavailableFeatureError extends Error {
@@ -270,13 +299,21 @@ export interface DataSource {
   /** 失敗した段階を再実行する。もう failed でなければ OrderStateError */
   retryOrder(id: string): Promise<OrderDetail>;
   listCustomers(): Promise<readonly Customer[]>;
-  /** 取引先を登録し直す (一覧ごと置き換える) */
-  putCustomers(customers: readonly Customer[]): Promise<readonly Customer[]>;
+  /**
+   * 取引先を登録する。コードで入れるか更新し、送らなかった取引先は消さない。返すのは登録後の全件。
+   * 行の誤りは InvalidRowsError
+   */
+  putCustomers(customers: readonly CustomerInput[]): Promise<readonly Customer[]>;
   listProducts(): Promise<readonly Product[]>;
-  /** 品番マスタを登録し直す (一覧ごと置き換える) */
-  putProducts(products: readonly Product[]): Promise<readonly Product[]>;
+  /**
+   * 品番マスタを登録する。品番 (code) で入れるか更新し、送らなかった品番は消さない。返すのは登録後の全件。
+   * 行の誤りは InvalidRowsError
+   */
+  putProducts(products: readonly ProductInput[]): Promise<readonly Product[]>;
   /** 品番マスタ・在庫の一覧。品番・品名で探す (空なら全部) */
   listInventory(q: string): Promise<readonly InventoryRow[]>;
+  /** 在庫数を直す (admin)。行の誤り (負の数・マスタにない品目) は InvalidRowsError */
+  putInventory(edits: readonly InventoryEdit[]): Promise<void>;
   /** 在庫表のファイルから、差分の下書きを作る。反映するまで在庫も仮引当も変えない */
   createInventoryImport(file: File): Promise<InventoryImportDraft>;
   /** 差分の下書きを反映する (在庫数を置き換え、選んだ CSV 出力の分だけ仮引当を片付ける) */

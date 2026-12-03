@@ -32,6 +32,12 @@
     color: var(--s-color-danger-text);
     font-size: var(--s-font-size-sm);
     font-weight: var(--s-font-weight-bold);
+
+    /* 文の無い読み上げの場所 (role="status") は、flex の並びから外して間隔を増やさない。
+       display: none にしないので、アクセシビリティツリーには残る */
+    &:empty {
+      position: absolute;
+    }
   }
 
   .review-actions-main {
