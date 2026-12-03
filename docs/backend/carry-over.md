@@ -88,3 +88,31 @@
 - 期限切れ processing の再登録が A+1 を使い回す（tombstone 約1時間、1分ごとに outbox 1行）
 - commit_result が task_max > run_max のとき再利用するのは、将来の「差し戻し」で危ない
 - apps/web の `.mise.local.toml.template` が `*.local.*` で無視される、`.mcp.json` が npx を使う、step-technologies.sh --relative の基準
+
+## 段2の実装で見つかり、段3以降に持ち越すもの
+
+段2（`docs/superpowers/plans/2026-12-03-stage2-vertical-slice.md`）の各作業のレビューと、ブランチ全体のレビューで見つかった細かい指摘。
+
+### 段3で扱う
+
+- マスタの画面: `GET /inventory`・`PUT /customers`・`PUT /products` が 501 のため、本物版の品番マスタ・在庫の画面は「この機能はまだ使えません」を出す。それまでは運営者が `load-masters`（infra/deploy/README.md）で取引先・品番を入れる
+- 候補のカードの在庫数と「おすすめ」の印（`MatchCandidate` の契約の変更）、照合・在庫・回答の本物の処理
+- `load-masters`: 任意の列（fax・email）が CSV に無いと、更新時にその値を消す（README に書く）。見出しの重複を見逃す
+- 取引先コードの重複の確かめが大文字小文字を区別する（`PUT /customers` を作るときに backend の一意の規則とそろえる）
+- 画面: CSV のダウンロードの失敗と `useInventory` の失敗が、処理されない Promise の拒否になる
+- 検索の EXISTS（品名）は 1 ページ分に限らず絞り込み全体に効く。件数が増えたら trigram の索引を足す。注文一覧は 1 行ごとに要約を作る（1 ページ約60回の問い合わせ）
+- 読取の前処理: 傾き 0.5〜1.25° の密なページと、一部の ±3° の疎なページは補正しない（安全側）。白紙のページの推定値は意味がない（適用はしない）。段4で本物のスキャンを使って見直す
+- LLM の文字列に NUL（`\x00`）が入ると明細の保存に失敗する（`clean()` で取り除く）
+- `stage_runs.error` とログに、IntegrityError の SQL の値（業務の値。秘密ではない）が残る。`hide_parameters=True` と切り詰めを検討
+- 設定の 422（`InvalidSettings`）は `detail` が文字列で、OpenAPI の HTTPValidationError と形が違う
+- `LineEdit`・`HeaderEdit` は OpenAPI では null を許す型のまま（null の 422 は説明文にだけある）。`SkipReason` が契約の Literal と二重
+- `parse_role(...) or "viewer"` が読めない役割を黙って viewer にする（DB の CHECK で起きないはず）
+- テストの細部: 他社をまたぐ複合外部キーのテストは 9 本中 1 本、RLS のテストの重複、`models.py` が会社つきの一意制約を写していない、0002〜0004 の downgrade を試していない、`test_intake_is_idempotent` の台本が 2 件で使うのは 1 件、`httpx.Client` の型注釈が残る、`canned.py` の層の向き、単一値の parametrize、位置で比べる assert、`q` の `_`・`\` と組み合わせのテスト、CLAHE の効果のテスト、ページの置き場所の規則が 3 か所にある
+- 手元用: HttpTaskQueue のスレッドと既送の名前を片付けない・30秒の時間切れ・プロセスごとの重複除け、dev.py の終了待ちと例外の扱い、dev_seed と cli.py の重複、`root.py` が environment を直接見る
+- 空の `role="status"` の `<p>` が flex の gap を 1 つ増やす
+
+### 本番前に足す
+
+- smoke.sh: スモーク用管理者のパスワードと期限付き URL がコマンド引数に一時的に出る（`--rawfile`・`--config` にする）。needs_review の分岐は本物ではまだ通していない
+- 利用停止のあと、開いている Firestore の購読に新しい注文が届かないことを本物で確かめる（段2の Task 11 では本物のアカウントを止めることになるので見送った）
+- Hosting から Cloud Run への中継は約60秒で時間切れになる。遅い回線で 20MB を送ると届かないことがある

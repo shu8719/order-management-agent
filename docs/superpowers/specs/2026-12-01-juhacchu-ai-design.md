@@ -549,7 +549,7 @@ CSVの列（初期値・判断）: 受注番号, 取引先コード, 取引先�
 - **11章に足したこと**: 最後の有効な管理者（`admin`）を無効にしたり、役割を下げたりする操作は、409 `last_admin` で断る。
 - **アップロード**: 1ページの画素数は25,000,000まで。PDF は描く倍率を縮めてこの中に収め、画像で上限を超えるものは 400 `image_too_large` で断る。画像は EXIF の向きを反映してから保存する。
 - **Firestore**: `orderSummaries` の文書に `version`（`orders.version`）と `batchApprovable` を持たせる。`tenants/{t}/stats/today` に `StatsDoc` を置く。書き込みは、保存済みの `version` より古い版では上書きしない（遅れて届いた古い要約が新しい要約を消さないため）。
-- **Cloud Tasks のキュー**: 再試行は最大5回（maxAttempts 5）、間隔は10秒から300秒（maxDoublings 4）、同時配信は最大10（maxConcurrentDispatches 10）。
+- **Cloud Tasks のキュー**: 再試行は最大5回（maxAttempts 5）、間隔は10秒から300秒（maxDoublings 4）、同時配信は最大10（maxConcurrentDispatches 10。段2で worker の受け入れ能力に合わせて 4 に変更）。
 - **パスワード設定のメール**: Firebase の Web アプリの API キー（Browser key）で送る。
 
 ### 段2 の実装で決めたこと（追記）
