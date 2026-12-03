@@ -10,6 +10,7 @@
 | `bootstrap_db.py` | `setup.sh` から呼ぶ。DB ユーザー3つ・`vector` 拡張・権限を整え、確かめる |
 | `deploy.sh` | イメージの作成 → マイグレーション → worker → api → 見回り → Firebase |
 | `create_tenant.sh` | 会社と最初の admin を作る（`juhacchu.tenants.cli` を operator で実行） |
+| `load_masters.sh` | 取引先・品番マスタを CSV から入れる（`juhacchu.tenants.cli load-masters` を operator で実行） |
 | `smoke.sh` / `smoke_user.py` | 本物の通しの確認（アップロード → Firestore で `awaiting_approval`、最後にパスワード設定のリンクの形） |
 | `check_action_link.py` | パスワード設定のリンクの `apiKey` が空でなく、いまある API キーを指すかを確かめる（送らない・表示しない） |
 
@@ -28,11 +29,34 @@ gcloud projects create order-management-agent-26 --name="Juhacchu AI"   # 組織
 BILLING_ACCOUNT=XXXXXX-XXXXXX-XXXXXX infra/deploy/setup.sh
 infra/deploy/deploy.sh
 infra/deploy/create_tenant.sh --name 大阪精機 --admin-email <admin のメール>
+infra/deploy/load_masters.sh --tenant-id <会社ID> \
+    --customers data/samples/customers.csv --products data/samples/products.csv
 OWNER_EMAIL=<admin のメール> infra/deploy/smoke.sh --prepare   # 2回目以降は smoke.sh だけ
 ```
 
 `deploy.sh` は段階を選べる: `deploy.sh build migrate worker api scheduler web` のうち必要なもの。
 build を飛ばすと Artifact Registry の最新のイメージを使う。
+
+## 取引先・品番マスタを入れる（`load_masters.sh`）
+
+段2では画面からマスタを登録できない（`PUT /customers`・`PUT /products` は段3まで 501）。本番の会社には
+運営者がこのスクリプトで入れる。`--tenant-id` は `create_tenant.sh` が出した `tenant_id`。
+
+```bash
+infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --products products.csv
+# customers: 3 (new 3, updated 0)
+# products: 5 (new 5, updated 0)
+```
+
+- 取引先の CSV: 見出し `code,name[,fax,email]`。品番の CSV: 見出し `code,name,unit,unit_price,kind[,lead_time_days]`
+  （`kind` は `stock` か `make_to_order`。`unit_price`・`lead_time_days` は空でもよい）。列の順は問わない。
+- 文字コードは UTF-8（BOM 付きも可）か Shift_JIS（Excel の既定）。
+- (会社, `code`) で上書きし、CSV に無い行は残す（消さない）。片方の CSV だけでもよい。
+- すべての行を先に確かめ、誤りがあれば `products 4行目: kind は stock か make_to_order にしてください（parts）`
+  のように行番号付きでまとめて出し、**何も書かずに**終わる（終了コード 1）。
+- 見本: `data/samples/customers.csv`・`data/samples/products.csv`（架空の会社と品目）。
+- 手元（`scripts/dev.py` の DB）では、`OPERATOR_DATABASE_URL=... uv run python -m juhacchu.tenants.cli load-masters ...`
+  を `services/backend` で実行する。
 
 ## 置かれるもの
 
@@ -75,7 +99,7 @@ build を飛ばすと Artifact Registry の最新のイメージを使う。
   SET・INHERIT を持たない（ADMIN だけ。PG16 以降の仕様）。
 - `juhacchu_app`: api・worker。`BYPASSRLS` なし、`public` に `CREATE` なし、migrator のメンバーではない、
   `cloudsqlsuperuser` のメンバーでもない（`bootstrap_db.py` が毎回確かめ、違えば失敗する）。
-- `juhacchu_operator`: `BYPASSRLS`。手元の CLI（`create_tenant.sh`・`smoke.sh --prepare`）だけで使う。
+- `juhacchu_operator`: `BYPASSRLS`。手元の CLI（`create_tenant.sh`・`load_masters.sh`・`smoke.sh --prepare`）だけで使う。
 
 ## 注意
 
