@@ -75,7 +75,7 @@ from juhacchu.main import SystemClock, build_llm  # noqa: E402
 from juhacchu.pipeline import extraction, intake, reply  # noqa: E402
 from juhacchu.pipeline.build import build_handlers  # noqa: E402
 from juhacchu.pipeline.handlers import StageHandler  # noqa: E402
-from juhacchu.pipeline.matching import ensure_product_embeddings  # noqa: E402
+from juhacchu.pipeline.matching import embed_tokens, ensure_product_embeddings  # noqa: E402
 from juhacchu.pipeline.outbox import dispatch_outbox  # noqa: E402
 from juhacchu.pipeline.runner import run_stage  # noqa: E402
 from juhacchu.pipeline.stages import Stage  # noqa: E402
@@ -679,7 +679,7 @@ def run(
         "libraries": make_set.library_versions(),
         "master_embedding": {
             "model": embeds[-1].model if embeds else None,
-            "input_tokens": sum(e.input_tokens for e in embeds),
+            "input_tokens": embed_tokens(embeds),  # 数の無い応答があれば null（不明）
             "calls": len(embeds),
         },
         "started_at": started.isoformat(),

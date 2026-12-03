@@ -2,10 +2,11 @@ import type { Customer, CustomerInput, TenantSettings } from '../shared/data/dat
 
 type ReviewCriteria = TenantSettings['review_criteria'];
 
-/** 確認の基準の入力欄の値 (確信度と似ている度合いは %、数量は倍) */
+/** 確認の基準の入力欄の値 (確信度・似ている度合い・1位と2位の差は %、数量は倍) */
 export interface CriteriaFields {
   readonly confidence: string;
   readonly similarity: string;
+  readonly margin: string;
   readonly ratio: string;
 }
 
@@ -13,6 +14,7 @@ export function criteriaFieldsOf(criteria: ReviewCriteria): CriteriaFields {
   return {
     confidence: String(Math.round(criteria.extraction_confidence_min * 100)),
     similarity: String(Math.round(criteria.match_similarity_min * 100)),
+    margin: String(Math.round(criteria.match_margin_min * 100)),
     ratio: String(criteria.quantity_ratio_max),
   };
 }
@@ -33,12 +35,18 @@ function ratio(text: string): number | null {
 
 /** 入力欄の値を確認の基準に戻す。どれかが範囲の外や空なら null (保存できない)。 */
 export function criteriaOf(fields: CriteriaFields): ReviewCriteria | null {
-  const values = [percent(fields.confidence), percent(fields.similarity), ratio(fields.ratio)];
-  const [confidence, similarity, quantity] = values;
-  if (confidence == null || similarity == null || quantity == null) return null;
+  const values = [
+    percent(fields.confidence),
+    percent(fields.similarity),
+    percent(fields.margin),
+    ratio(fields.ratio),
+  ];
+  const [confidence, similarity, margin, quantity] = values;
+  if (confidence == null || similarity == null || margin == null || quantity == null) return null;
   return {
     extraction_confidence_min: confidence,
     match_similarity_min: similarity,
+    match_margin_min: margin,
     quantity_ratio_max: quantity,
   };
 }

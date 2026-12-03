@@ -507,6 +507,47 @@ def score_order(truth: dict[str, Any], result: dict[str, Any] | None) -> OrderSc
 # ---- 確認の基準の当たり具合 ----
 
 
+@dataclass(frozen=True)
+class Targets:
+    """止まった理由1つが指す項目。"""
+
+    keys: set[Key]  # 指した（正解の行の）項目。印字の無い項目は入れない
+    extra_line: bool  # 余分に読んだ行への指摘（当たりとみなす）
+    # 数えない指摘: 印字の無い項目（not_printed）・紙に無いのに出した値（unprinted_value）
+    skipped: Literal["not_printed", "unprinted_value"] | None = None
+
+
+def reason_targets(o: OrderScore, p: ParsedReason) -> Targets:
+    """理由（`parse_reason` で読んだもの）を、正解の（行・項目）に読み替える。理由の N行目は
+    読んだ行の番号なので、行の対応づけ（`got_to_truth`）で正解の行に直す。tune.py も使う。"""
+    if p.rule is None:
+        return Targets(set(), False)
+    if p.rule.scope == "header" and p.field is not None:
+        return Targets({(None, p.field)}, False)
+    if p.rule.scope == "line" and p.line is not None and p.field is not None:
+        n = o.got_to_truth.get(p.line)
+        if n is None:
+            return Targets(set(), p.line in o.extra_lines)
+        if (n, p.field) in o.unprinted_got:
+            return Targets(set(), False, "unprinted_value")
+        if (n, p.field) in o.not_printed:
+            return Targets(set(), False, "not_printed")
+        return Targets({(n, p.field)}, False)
+    if p.rule.scope == "lines":
+        fields = (p.field,) if p.field else LINE_FIELDS
+        return Targets(
+            {
+                (ln["line_no"], f)
+                for ln in o.truth["lines"]
+                for f in fields
+                if (ln["line_no"], f) not in o.not_printed
+            },
+            False,
+        )
+    # document: 書類の種類・注文の数は、評価の組ではいつも「注文1件」なので外れ
+    return Targets(set(), False)
+
+
 def _flag_stats(orders: Sequence[OrderScore]) -> dict[str, Any]:
     by_field = {f: {"errors": 0, "notified": 0} for f in FIELD_STAGE}
     by_reason: dict[str, dict[str, int]] = {}
@@ -538,33 +579,15 @@ def _flag_stats(orders: Sequence[OrderScore]) -> dict[str, Any]:
             if p.rule.kind == "business":
                 business[p.rule.label] += 1
                 continue
-            targets: set[Key] = set()
-            hit = False
-            if p.rule.scope == "header" and p.field is not None:
-                targets = {(None, p.field)}
-            elif p.rule.scope == "line" and p.line is not None and p.field is not None:
-                n = o.got_to_truth.get(p.line)
-                if n is None:
-                    hit = p.line in o.extra_lines  # 余分に読んだ行への指摘は当たり
-                elif (n, p.field) in o.unprinted_got:
-                    unprinted_value_flags += 1  # 紙に無いのに出した値への指摘
-                    continue
-                elif (n, p.field) in o.not_printed:
-                    not_printed_flags += 1
-                    continue
-                else:
-                    targets = {(n, p.field)}
-            elif p.rule.scope == "lines":
-                fields = (p.field,) if p.field else LINE_FIELDS
-                targets = {
-                    (ln["line_no"], f)
-                    for ln in o.truth["lines"]
-                    for f in fields
-                    if (ln["line_no"], f) not in o.not_printed
-                }
-            # document: 書類の種類・注文の数は、評価の組ではいつも「注文1件」なので外れ
-            hit = hit or bool(targets & errors)
-            notified |= targets & errors
+            t = reason_targets(o, p)
+            if t.skipped == "unprinted_value":
+                unprinted_value_flags += 1  # 紙に無いのに出した値への指摘
+                continue
+            if t.skipped == "not_printed":
+                not_printed_flags += 1
+                continue
+            hit = t.extra_line or bool(t.keys & errors)  # 余分に読んだ行への指摘は当たり
+            notified |= t.keys & errors
             row = by_reason.setdefault(p.rule.label, {"flags": 0, "hits": 0})
             row["flags"] += 1
             row["hits"] += hit
@@ -653,12 +676,13 @@ def _cost_stats(
             row = rows.setdefault(
                 stage,
                 {"stage": stage, "models": set(), "runs": 0, "input_tokens": 0,
-                 "output_tokens": 0, "cost": 0.0, "unknown_runs": 0},
+                 "output_tokens": 0, "cost": 0.0, "unknown_runs": 0, "unknown_tokens": 0},
             )  # fmt: skip
             model = _priced_model(table, s.get("model"), models.get(STAGE_MODEL_KEY.get(stage, "")))
             row["models"].add(model)
             row["runs"] += 1
             row["input_tokens"] += s.get("input_tokens") or 0
+            row["unknown_tokens"] += s.get("input_tokens") is None
             row["output_tokens"] += s.get("output_tokens") or 0
             cost = _cost(s.get("input_tokens"), s.get("output_tokens"), unit_prices(table, model))
             if cost is None:
@@ -1226,15 +1250,18 @@ def render(report: Mapping[str, Any]) -> str:
         "費用（`stage_runs` に記録されたトークン数 × `prices.json` の単価）:",
         "",
     ]
+    # トークン数の無い（null の）試行がある段階の入力トークンは、合計が分からないので「不明」
     rows = [
-        [s["stage"], ", ".join(s["models"]), str(s["runs"]), f"{s['input_tokens']:,}",
+        [s["stage"], ", ".join(s["models"]), str(s["runs"]),
+         "不明" if s.get("unknown_tokens") else f"{s['input_tokens']:,}",
          f"{s['output_tokens']:,}", _money(s["cost"], cur)]
         for s in cost["stages"]
     ]  # fmt: skip
     me = cost["master_embedding"]
     rows.append(
         ["品番マスタの埋め込み（1回だけ）", str(me["model"]), "—",
-         f"{me['input_tokens'] or 0:,}", "0", _money(me["cost"], cur)]
+         "不明" if me["input_tokens"] is None else f"{me['input_tokens']:,}", "0",
+         _money(me["cost"], cur)]
     )  # fmt: skip
     out += _table(["段階", "モデル", "試行", "入力トークン", "出力トークン", "費用"], rows)
     out += [

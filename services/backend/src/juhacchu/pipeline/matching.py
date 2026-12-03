@@ -4,12 +4,16 @@
 2. 次に品名を正規化して、品名と1件だけ一致すれば決める。
 3. どちらでも決まらなければ「品番 品名」を埋め込み（`query`）、その会社の品番の埋め込みと
    cosine 類似度を比べる（索引は使わず、会社で絞って全件と比べる。設計書8.1）。上位3件を候補に
-   し、1位が `review_criteria.match_similarity_min` 以上で、2位との差が `MATCH_MARGIN_MIN` 以上
-   なら決める。
+   し、1位が `review_criteria.match_similarity_min` 以上で、2位との差が
+   `review_criteria.match_margin_min` 以上なら決める。判断は丸める前の類似度で行い、候補に残す
+   類似度だけ小数4桁に丸める。候補の品番・品名・単価は検索の問い合わせで取る（読んだ後に足された
+   品番も候補から落とさない）。
 
 品番の埋め込みが無い（または `embedded_text` が今の「code name」と違う）品番は、ベクトル検索の
 前に `Settings.embedding_batch_size` 件ずつ埋め込み、1回ごとに短いトランザクションで保存する
 （埋め込みの呼び出しはトランザクションの外。保存は冪等で、段階が失敗しても作った分は残る）。
+1回の保存が0件（呼び出しの間に品名が変わった等）なら、一部だけ埋め込まれた品番で探さずに、
+段階を再試行にする（`EmbeddingsChanged`）。
 
 明細の品番を変えたら、その明細の有効な仮引当を戻し、在庫係の結果を消す（古い品番の仮引当を
 残さない。品番が同じ明細は、在庫係が引き当て直す）。
@@ -43,13 +47,19 @@ from juhacchu.tenants.settings import load_settings
 if TYPE_CHECKING:
     from juhacchu.worker.app import WorkerDeps
 
-# 1位と2位の類似度の差がこれ未満なら決めない（判断。段4で評価データから決め直す）
-MATCH_MARGIN_MIN = 0.05
 TOP_K = 3
-# 類似度の比べ方の誤差（0.85 − 0.80 が 0.0499… になるのを差 0.05 とみなす）
-_EPS = 1e-9
+# 候補に残す類似度の桁（判断は丸める前の値で行う）
+SCORE_DIGITS = 4
+# 類似度の比べ方の誤差。埋め込みは float4（有効数字およそ7桁）で保存されるので、0.85 − 0.80 が
+# 0.04999997 になるような 1e-6 未満の差は同じとみなす（丸めた後の 0.0001 の差は区別する）
+_EPS = 1e-6
 
 EMPTY_MASTER = "品番マスタに品目がありません。品番マスタを登録してください。"
+
+
+class EmbeddingsChanged(RuntimeError):
+    """品番の埋め込みの1回の保存が0件だった（呼び出しの間に品番の文が変わった）。段階を再試行する。"""
+
 
 Method = Literal["code", "name", "vector", "locked", "undecided"]
 
@@ -120,7 +130,7 @@ def _candidate(product: _Product, score: float) -> dict[str, object]:
         "product_id": str(product.id),
         "code": product.code,
         "name": product.name,
-        "score": score,
+        "score": round(score, SCORE_DIGITS),
     }
 
 
@@ -142,15 +152,28 @@ def _exact(
     return None
 
 
-def _decide(scored: Sequence[tuple[_Product, float]], minimum: float) -> _Product | None:
-    if not scored:
+def decides(scores: Sequence[float], similarity_min: float, margin_min: float) -> bool:
+    """類似度の高い順の `scores` で、1位に決めるか: 1位が `similarity_min` 以上で、2位との差が
+    `margin_min` 以上（2位が無ければ差は見ない）。評価の基準の見直し（data/eval/tune.py）も使う。"""
+    if not scores or scores[0] < similarity_min - _EPS:
+        return False
+    return len(scores) < 2 or scores[0] - scores[1] >= margin_min - _EPS
+
+
+def _decide(
+    scored: Sequence[tuple[_Product, float]], similarity_min: float, margin_min: float
+) -> _Product | None:
+    if decides([s for _, s in scored], similarity_min, margin_min):
+        return scored[0][0]
+    return None
+
+
+def embed_tokens(results: Sequence[EmbedResult]) -> int | None:
+    """埋め込みの呼び出しのトークン数の合計。数の無い呼び出しが1つでもあれば None（不明）。"""
+    counts = [r.input_tokens for r in results]
+    if any(c is None for c in counts):
         return None
-    top_product, top = scored[0]
-    if top < minimum - _EPS:
-        return None
-    if len(scored) > 1 and top - scored[1][1] < MATCH_MARGIN_MIN - _EPS:
-        return None
-    return top_product
+    return sum(c for c in counts if c is not None)
 
 
 def _embed(llm: Llm, model: str, texts: Sequence[str], task: EmbedTask) -> EmbedResult:
@@ -166,7 +189,8 @@ def ensure_product_embeddings(
 
     読む・保存するのはそれぞれ短いトランザクション、埋め込みの呼び出しはその外。保存は、
     品番の文がまだ同じときだけ（呼び出しの間に名前が変わった品番は、次の回でまた拾う）。
-    1件も保存できなかった回で止める（名前が変わり続けても終わるように）。
+    1件も保存できなかった回は `EmbeddingsChanged` で止める（名前が変わり続けても終わり、
+    一部だけ埋め込まれた品番で探さない。段階の失敗として再試行される）。
     埋め込みの呼び出しが失敗したら例外のまま（段階の失敗として再試行される）。
     """
     stale = or_(
@@ -197,24 +221,28 @@ def ensure_product_embeddings(
                 product.embedded_text = doc
                 saved += 1
         if saved == 0:
-            return results
+            raise EmbeddingsChanged(
+                f"none of {len(rows)} product embeddings could be saved (products changed)"
+            )
 
 
 def _nearest(
-    session: Session, tenant_id: UUID, vector: list[float], products: dict[UUID, _Product]
+    session: Session, tenant_id: UUID, vector: list[float]
 ) -> list[tuple[_Product, float]]:
-    """その会社の品番から、cosine 類似度の高い順に `TOP_K` 件（類似度は小数4桁）。"""
+    """その会社の品番から、cosine 類似度の高い順に `TOP_K` 件（類似度は丸めない）。
+
+    品番・品名・単価もこの問い合わせで取る（段階の初めに読んだ一覧に無い品番も候補にする）。
+    """
     distance = Product.embedding.cosine_distance(vector)
     rows = session.execute(
-        select(Product.id, distance)
+        select(Product.id, Product.code, Product.name, Product.unit_price, distance)
         .where(Product.tenant_id == tenant_id, Product.embedding.is_not(None))
         .order_by(distance, Product.code)
         .limit(TOP_K)
     ).all()
     return [
-        (products[product_id], round(1.0 - float(d), 4))
-        for product_id, d in rows
-        if product_id in products
+        (_Product(product_id, code, name, unit_price), 1.0 - float(d))
+        for product_id, code, name, unit_price, d in rows
     ]
 
 
@@ -297,6 +325,7 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
 
         # ベクトル検索（埋め込みの呼び出しはトランザクションの外）
         embeds: list[EmbedResult] = []
+        searched: dict[UUID, _Product] = {}  # 検索で見つかった品番（読んだ後に足された品番も）
         if pending:
             embeds += ensure_product_embeddings(engine, ctx.tenant_id, llm, model, batch_size)
             vectors: list[list[float]] = []
@@ -307,8 +336,11 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
                 vectors += result.vectors
             with tenant_session(engine, ctx.tenant_id) as session:
                 for (line, _), vector in zip(pending, vectors, strict=True):
-                    scored = _nearest(session, ctx.tenant_id, vector, products)
-                    chosen = _decide(scored, criteria.match_similarity_min)
+                    scored = _nearest(session, ctx.tenant_id, vector)
+                    searched.update({p.id: p for p, _ in scored})
+                    chosen = _decide(
+                        scored, criteria.match_similarity_min, criteria.match_margin_min
+                    )
                     matches[line.id] = _Match(
                         "vector" if chosen is not None else "undecided",
                         chosen.id if chosen is not None else None,
@@ -338,7 +370,7 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
                 and line.quantity >= criteria.quantity_ratio_max * average - _EPS
             ):
                 reasons.append(quantity_far(line.line_no, average))
-            product = products.get(match.product_id)
+            product = products.get(match.product_id) or searched.get(match.product_id)
             master_price = product.unit_price if product is not None else None
             if (
                 master_price is not None
@@ -363,9 +395,7 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
             if moved:  # 注文の行は runner がロックしている
                 release_allocations(session, order.id, deps.clock.now(), line_ids=moved)
 
-        usage = (
-            StageUsage(embeds[-1].model, sum(e.input_tokens for e in embeds), 0) if embeds else None
-        )
+        usage = StageUsage(embeds[-1].model, embed_tokens(embeds), 0) if embeds else None
         return StageResult(
             output={
                 "lines": [
@@ -392,7 +422,7 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
                 "model": model,
                 "product_count": len(products),
                 "match_similarity_min": criteria.match_similarity_min,
-                "match_margin_min": MATCH_MARGIN_MIN,
+                "match_margin_min": criteria.match_margin_min,
                 "quantity_ratio_max": criteria.quantity_ratio_max,
             },
         )

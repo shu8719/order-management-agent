@@ -939,6 +939,11 @@ export interface components {
              */
             extraction_confidence_min: number;
             /**
+             * Match Margin Min
+             * @default 0.03
+             */
+            match_margin_min: number;
+            /**
              * Match Similarity Min
              * @default 0.5
              */
@@ -1016,6 +1021,7 @@ export interface components {
             /**
              * @default {
              *       "extraction_confidence_min": 0.85,
+             *       "match_margin_min": 0.03,
              *       "match_similarity_min": 0.5,
              *       "quantity_ratio_max": 5
              *     }

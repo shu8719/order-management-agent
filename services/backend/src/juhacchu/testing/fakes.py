@@ -173,10 +173,14 @@ class ScriptedLlm:
 
     埋め込み（`embed`）は、文ごとに台本のベクトル（`add_vectors`）を返す。台本に無い文は
     AssertionError。`add_embed_failure` で足した例外は、その task の呼び出しで順に投げる。
-    トークン数は1文あたり `embed_tokens_per_text`。"""
+    トークン数は1文あたり `embed_tokens_per_text`（None なら応答に数が無い）。"""
 
     def __init__(
-        self, *, input_tokens: int = 1000, output_tokens: int = 50, embed_tokens_per_text: int = 10
+        self,
+        *,
+        input_tokens: int = 1000,
+        output_tokens: int = 50,
+        embed_tokens_per_text: int | None = 10,
     ) -> None:
         self._input_tokens = input_tokens
         self._output_tokens = output_tokens
@@ -214,7 +218,9 @@ class ScriptedLlm:
         return EmbedResult(
             [list(self._vectors[t]) for t in texts],
             model,
-            self._embed_tokens_per_text * len(texts),
+            None
+            if self._embed_tokens_per_text is None
+            else self._embed_tokens_per_text * len(texts),
         )
 
     def add(self, model: str, schema: type[BaseModel], *responses: str | Exception) -> None:

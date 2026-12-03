@@ -11,28 +11,37 @@ describe('確認の基準のフォーム', () => {
   const criteria = {
     extraction_confidence_min: 0.85,
     match_similarity_min: 0.5,
+    match_margin_min: 0.05,
     quantity_ratio_max: 5,
   };
 
   it('割合を % にして入力欄に出す', () => {
-    expect(criteriaFieldsOf(criteria)).toEqual({ confidence: '85', similarity: '50', ratio: '5' });
+    expect(criteriaFieldsOf(criteria)).toEqual({
+      confidence: '85',
+      similarity: '50',
+      margin: '5',
+      ratio: '5',
+    });
   });
 
   it('入力欄の値を割合に戻す', () => {
-    expect(criteriaOf({ confidence: '90', similarity: '45', ratio: '3.5' })).toEqual({
+    expect(criteriaOf({ confidence: '90', similarity: '45', margin: '3', ratio: '3.5' })).toEqual({
       extraction_confidence_min: 0.9,
       match_similarity_min: 0.45,
+      match_margin_min: 0.03,
       quantity_ratio_max: 3.5,
     });
   });
 
   it.each([
-    { confidence: '', similarity: '50', ratio: '5' },
-    { confidence: '101', similarity: '50', ratio: '5' },
-    { confidence: '85', similarity: '-1', ratio: '5' },
-    { confidence: '85.5', similarity: '50', ratio: '5' },
-    { confidence: '85', similarity: '50', ratio: '1' },
-    { confidence: '85', similarity: '50', ratio: '101' },
+    { confidence: '', similarity: '50', margin: '5', ratio: '5' },
+    { confidence: '101', similarity: '50', margin: '5', ratio: '5' },
+    { confidence: '85', similarity: '-1', margin: '5', ratio: '5' },
+    { confidence: '85.5', similarity: '50', margin: '5', ratio: '5' },
+    { confidence: '85', similarity: '50', margin: '', ratio: '5' },
+    { confidence: '85', similarity: '50', margin: '101', ratio: '5' },
+    { confidence: '85', similarity: '50', margin: '5', ratio: '1' },
+    { confidence: '85', similarity: '50', margin: '5', ratio: '101' },
   ])('範囲の外や空なら null (%o)', (fields) => {
     expect(criteriaOf(fields)).toBeNull();
   });

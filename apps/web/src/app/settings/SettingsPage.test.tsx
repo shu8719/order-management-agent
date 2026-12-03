@@ -31,14 +31,22 @@ describe('設定: 確認の基準', () => {
         name: '品名の似ている度合いがこれより低ければ止める（%）',
       }),
     ).toHaveValue(50);
+    const margin = criteria.getByRole('spinbutton', {
+      name: '照合の1位と2位の差がこれより小さければ止める（%）',
+    });
+    expect(margin).toHaveValue(3);
     expect(
       criteria.getByRole('spinbutton', { name: '数量がいつもの何倍を超えたら止める' }),
     ).toHaveValue(5);
     await user.clear(confidence);
     await user.type(confidence, '90');
+    await user.clear(margin);
+    await user.type(margin, '4');
     await user.click(criteria.getByRole('button', { name: '保存' }));
     expect(await criteria.findByText('保存しました')).toBeInTheDocument();
-    expect((await dataSource.getSettings()).review_criteria.extraction_confidence_min).toBe(0.9);
+    const saved = (await dataSource.getSettings()).review_criteria;
+    expect(saved.extraction_confidence_min).toBe(0.9);
+    expect(saved.match_margin_min).toBe(0.04);
   });
 
   it('役割が足りず断られたら (403)、「この操作の権限がありません」と出す', async () => {
@@ -241,6 +249,10 @@ describe('設定: 役割による出し分け', () => {
       renderSettings(role);
       const criteria = await section('確認の基準');
       expect(await criteria.findByText('85%')).toBeInTheDocument();
+      expect(
+        criteria.getByText('照合の1位と2位の差がこれより小さければ止める（%）'),
+      ).toBeInTheDocument();
+      expect(criteria.getByText('3%')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
       expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: '取引先を追加' })).not.toBeInTheDocument();

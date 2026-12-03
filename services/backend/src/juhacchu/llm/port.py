@@ -34,7 +34,7 @@ EmbedTask = Literal["document", "query"]
 class EmbedResult:
     vectors: list[list[float]]  # texts と同じ順・同じ数。どれも EMBED_DIM 次元
     model: str
-    input_tokens: int
+    input_tokens: int | None  # 応答に数が無ければ None（0 とは数えない。費用は「不明」）
 
 
 class Llm(Protocol):

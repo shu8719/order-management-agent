@@ -1,5 +1,6 @@
 """読取の前処理（設計書7.1）: グレースケール化・傾きの補正・コントラストの補正・縮小。"""
 
+import math
 from typing import Any
 
 import cv2
@@ -29,18 +30,18 @@ def _row_score(mask: Any, angle: float) -> float:
     return float(np.var(rotated.sum(axis=1, dtype=np.float64)))  # pyright: ignore
 
 
-def estimate_skew(gray: Any) -> float:
-    """傾きを直す角度（度、`cv2.getRotationMatrix2D` に渡す向き）。
+def skew_search(gray: Any) -> tuple[float, float]:
+    """点数が最大の角度（度、`cv2.getRotationMatrix2D` に渡す向き）と、その点数が 0° の点数の
+    何倍か。文字の画素がほとんど無ければ (0, 1)。
 
-    文字の画素の行ごとの合計の分散が最大になる角度を、-20°〜20° で粗く（1°）から細かく（0.25°）
-    探す。0° の点数を `SKEW_MARGIN` 倍以上は上回らないとき（まばらな帳票など、はっきりしない
-    とき）は 0 を返す。範囲を 15° より広げて探すのは、大きく傾いた紙を端の角度に誤って
-    当てはめないため。
+    点数は文字の画素の行ごとの合計の分散。-20°〜20° を粗く（1°）から細かく（0.25°）探す。範囲を
+    15° より広げて探すのは、大きく傾いた紙を端の角度に誤って当てはめないため。倍率は 1 以上
+    （0° も探す角度に入るため）。
     """
     small = _shrink(gray, SEARCH_SIDE)
     _, mask = cv2.threshold(small, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)  # pyright: ignore
     if int(cv2.countNonZero(mask)) < 10:  # pyright: ignore
-        return 0.0
+        return 0.0, 1.0
     base = _row_score(mask, 0.0)
     coarse = {
         float(a): _row_score(mask, float(a)) for a in range(-SEARCH_DEGREES, SEARCH_DEGREES + 1)
@@ -50,9 +51,17 @@ def estimate_skew(gray: Any) -> float:
     for a in fine:
         fine[a] = _row_score(mask, a)
     best = max(fine, key=lambda a: fine[a])
-    if fine[best] < base * SKEW_MARGIN:
-        return 0.0
-    return best
+    return best, (fine[best] / base if base > 0 else math.inf)
+
+
+def estimate_skew(gray: Any, margin: float = SKEW_MARGIN) -> float:
+    """傾きを直す角度（度、`cv2.getRotationMatrix2D` に渡す向き。正は反時計回りに回して直す）。
+
+    `skew_search` の角度。0° の点数を `margin` 倍以上は上回らないとき（まばらな帳票など、
+    はっきりしないとき）は 0 を返す。
+    """
+    best, ratio = skew_search(gray)
+    return best if ratio >= margin else 0.0
 
 
 def _rotate(gray: Any, angle: float) -> Any:
@@ -74,17 +83,27 @@ def _rotate(gray: Any, angle: float) -> Any:
     )
 
 
+def page_gray(png: bytes) -> Any:
+    """ページの PNG をグレースケールにし、長い辺を `MAX_SIDE` 以下に縮める（傾きを探す前の形）。"""
+    gray = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)  # pyright: ignore
+    if gray is None:
+        raise ValueError("page is not a readable image")
+    return _shrink(gray, MAX_SIDE)
+
+
+def applies(skew: float) -> bool:
+    """推定した角度で実際に回すか（0.5°〜15° のときだけ）。"""
+    return MIN_SKEW_DEGREES <= abs(skew) <= MAX_SKEW_DEGREES
+
+
 def preprocess_page(png: bytes) -> bytes:
     """ページの PNG を、読み取りやすい PNG（グレースケール）にして返す。
 
     傾きは 0.5°〜15° のときだけ直す。コントラストは CLAHE。長い辺は 3000px 以下に縮める。
     """
-    gray = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)  # pyright: ignore
-    if gray is None:
-        raise ValueError("page is not a readable image")
-    gray = _shrink(gray, MAX_SIDE)
+    gray = page_gray(png)
     skew = estimate_skew(gray)
-    if MIN_SKEW_DEGREES <= abs(skew) <= MAX_SKEW_DEGREES:
+    if applies(skew):
         gray = _shrink(_rotate(gray, skew), MAX_SIDE)
     gray = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)  # pyright: ignore
     ok, buf = cv2.imencode(".png", gray)  # pyright: ignore

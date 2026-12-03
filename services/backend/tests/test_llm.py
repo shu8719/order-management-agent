@@ -207,6 +207,20 @@ def test_parse_embed_response_reads_vectors_and_tokens() -> None:
     assert (result.model, result.input_tokens) == ("gemini-embedding-001", 7)
 
 
+def test_parse_embed_response_without_token_counts_is_unknown() -> None:
+    """トークン数が応答のどこにも無ければ 0 ではなく None（費用は「不明」）。"""
+    a = [0.1] * EMBED_DIM
+    result = parse_embed_response(embed_reply([a]), "gemini-embedding-001", expected=1)
+    assert result.input_tokens is None
+    partial = parse_embed_response(
+        embed_reply([a, a], tokens=[3.0, None]), "gemini-embedding-001", expected=2
+    )
+    assert partial.input_tokens is None  # 一部の文だけ数があっても、合計は分からない
+    total = embed_reply([a, a], tokens=[3.0, None])
+    total.usage_metadata = types.UsageMetadata(prompt_token_count=9)
+    assert parse_embed_response(total, "gemini-embedding-001", expected=2).input_tokens == 9
+
+
 @pytest.mark.parametrize(
     ("bad", "expected"),
     [

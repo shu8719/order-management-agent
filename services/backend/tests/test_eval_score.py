@@ -815,6 +815,27 @@ def test_unverified_or_missing_prices_make_cost_unknown() -> None:
     assert stages["intake"]["unknown_runs"] == 1
 
 
+def test_unknown_token_counts_show_as_unknown() -> None:
+    """トークン数が null（埋め込みの応答に数が無かった）の試行は、0 と数えず「不明」と出す。"""
+    t = truth(lines=LINES2)
+    runs = _runs()
+    matching = next(r for r in runs if r["stage"] == "matching")
+    matching["input_tokens"] = None
+    report = run_score(
+        [t],
+        [result(t, stage_runs=runs)],
+        PRICES,
+        master_embedding={"model": "m-embed", "input_tokens": None, "calls": 1},
+    )
+    stages = {s["stage"]: s for s in report["cost"]["stages"]}
+    assert stages["matching"]["unknown_tokens"] == 1
+    assert stages["intake"]["unknown_tokens"] == 0
+    assert report["cost"]["master_embedding"]["cost"] is None
+    md = score.render(report)
+    assert "| matching | m-embed | 1 | 不明 | 0 | 不明 |" in md
+    assert "| 品番マスタの埋め込み（1回だけ） | m-embed | — | 不明 | 0 | 不明 |" in md
+
+
 def test_prices_file_cites_its_sources() -> None:
     table = json.loads((REPO / "data" / "eval" / "prices.json").read_text(encoding="utf-8"))
     assert table["currency"] == "USD"
