@@ -207,7 +207,7 @@ function ReviewView({
         <ReplyDraft review={review} />
         {hasActions(detail.status, canOperate) && (
           <ReviewActions
-            approval={approvalButton(detail.status, changesOf(original, draft))}
+            approval={approvalButton(detail.status, changesOf(original, draft, detail))}
             blocked={blankFieldsMessage(original, draft)}
             canReject={editable || detail.status === 'failed'}
             canRetry={detail.status === 'failed'}

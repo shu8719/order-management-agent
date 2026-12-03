@@ -44,18 +44,37 @@ function differs<T>(a: T, b: T, fields: readonly (keyof T)[]): boolean {
   return fields.some((field) => a[field] !== b[field]);
 }
 
-// 計算に関わる明細の修正。品番が決まっていなかった行で品番を選ぶのも含める (まだ引き当てていないので、
-// 在庫係からやり直す。services/backend の orders/edits.py `restart_stage` と同じ判定)
-function calcLineChange(before: LineDraft, line: LineDraft): boolean {
-  return (
-    before.productId !== line.productId ||
-    before.quantity !== line.quantity ||
-    before.unit !== line.unit
-  );
+/** 注文が今どこにいるか (承認でどこから再開するかを決める)。 */
+export type OrderPosition = Pick<OrderSummary, 'status' | 'stage'>;
+
+// needs_review でここに止まった注文は、承認すると在庫係かそれより前から再開する
+const resumesUpToAllocation: readonly OrderSummary['stage'][] = [
+  'intake',
+  'extraction',
+  'matching',
+];
+
+// 品番が決まっていなかった行で品番を選ぶのは、まだ引き当てていないので在庫係からやり直す。ただし
+// needs_review で照合以前に止まった注文は、どのみち在庫係より前から再開するので計算に関わる修正に
+// しない (「承認して再開」のまま。services/backend の orders/actions.py `approve` と同じ結果)
+function choosingRestarts(position: OrderPosition): boolean {
+  return !(position.status === 'needs_review' && resumesUpToAllocation.includes(position.stage));
 }
 
-/** 元の内容と比べて、直した項目を調べる。 */
-export function changesOf(original: OrderDraft, draft: OrderDraft): Changes {
+// 計算に関わる明細の修正
+function calcLineChange(before: LineDraft, line: LineDraft, position: OrderPosition): boolean {
+  const productChanged =
+    before.productId !== line.productId &&
+    (before.productId !== null || choosingRestarts(position));
+  return productChanged || before.quantity !== line.quantity || before.unit !== line.unit;
+}
+
+/** 元の内容と比べて、直した項目を調べる。`position` は注文の今の状態と段階。 */
+export function changesOf(
+  original: OrderDraft,
+  draft: OrderDraft,
+  position: OrderPosition,
+): Changes {
   const pairs = draft.lines.map((line) => ({
     line,
     before: original.lines.find((l) => l.lineNo === line.lineNo) ?? line,
@@ -64,7 +83,7 @@ export function changesOf(original: OrderDraft, draft: OrderDraft): Changes {
     .filter(({ line, before }) => differs(before, line, lineFields))
     .map(({ line }) => line.lineNo);
   const calc =
-    pairs.some(({ line, before }) => calcLineChange(before, line)) ||
+    pairs.some(({ line, before }) => calcLineChange(before, line, position)) ||
     differs(original.header, draft.header, calcHeaderFields);
   return {
     changed: changedLines.length > 0 || differs(original.header, draft.header, headerFields),

@@ -6,6 +6,7 @@ import {
   rejectReasonError,
   restartStageOf,
   type OrderDraft,
+  type OrderPosition,
 } from './order-edit';
 
 const original: OrderDraft = {
@@ -43,9 +44,12 @@ function editHeader(patch: Partial<OrderDraft['header']>): OrderDraft {
   return { ...original, header: { ...original.header, ...patch } };
 }
 
+const atMatching: OrderPosition = { status: 'needs_review', stage: 'matching' };
+const awaiting: OrderPosition = { status: 'awaiting_approval', stage: 'done' };
+
 describe('changesOf (直した項目)', () => {
   it('何も直していなければ、変更なし', () => {
-    expect(changesOf(original, original)).toEqual({
+    expect(changesOf(original, original, awaiting)).toEqual({
       changed: false,
       calc: false,
       changedLines: [],
@@ -60,7 +64,7 @@ describe('changesOf (直した項目)', () => {
     ['希望納期', editHeader({ requestedDate: '2026-12-20' })],
     ['取引先', editHeader({ customerId: 'c2' })],
   ])('%s は計算に関わる項目', (_name, draft) => {
-    expect(changesOf(original, draft)).toMatchObject({ changed: true, calc: true });
+    expect(changesOf(original, draft, awaiting)).toMatchObject({ changed: true, calc: true });
   });
 
   it.each([
@@ -68,10 +72,10 @@ describe('changesOf (直した項目)', () => {
     ['回答納期', editLine(2, { replyDate: '2026-12-15' })],
     ['注文番号', editHeader({ orderNumber: 'PO-1042-2' })],
   ])('%s は計算に関わらない項目', (_name, draft) => {
-    expect(changesOf(original, draft)).toMatchObject({ changed: true, calc: false });
+    expect(changesOf(original, draft, awaiting)).toMatchObject({ changed: true, calc: false });
   });
 
-  it('品番が決まっていなかった行で品番を選ぶのも計算に関わる修正 (まだ引き当てていないので在庫係から)', () => {
+  describe('品番が決まっていなかった行で品番を選ぶ', () => {
     const unmatched: OrderDraft = {
       ...original,
       lines: original.lines.map((l) =>
@@ -79,36 +83,65 @@ describe('changesOf (直した項目)', () => {
       ),
     };
     const chosen = editLine(1, { productId: 'p1', productCode: 'HB-M8-30' });
-    expect(changesOf(unmatched, chosen)).toMatchObject({
-      changed: true,
-      calc: true,
-      changedLines: [1],
+
+    it('awaiting_approval では計算に関わる修正 (まだ引き当てていないので在庫係から)', () => {
+      const changes = changesOf(unmatched, chosen, awaiting);
+      expect(changes).toMatchObject({ changed: true, calc: true, changedLines: [1] });
+      expect(approvalButton('awaiting_approval', changes)).toEqual({
+        kind: 'recompute',
+        label: '修正して再計算',
+      });
+      expect(restartStageOf(changes)).toBe('allocation');
     });
-    expect(approvalButton('awaiting_approval', changesOf(unmatched, chosen))).toEqual({
-      kind: 'recompute',
-      label: '修正して再計算',
+
+    it.each(['allocation', 'reply'] as const)(
+      'needs_review で %s に止まっていれば計算に関わる修正 (次の段階ではなく在庫係から)',
+      (stage) => {
+        const changes = changesOf(unmatched, chosen, { status: 'needs_review', stage });
+        expect(changes).toMatchObject({ changed: true, calc: true, changedLines: [1] });
+        expect(approvalButton('needs_review', changes)).toEqual({
+          kind: 'recompute',
+          label: '修正して再計算',
+        });
+      },
+    );
+
+    it.each(['intake', 'extraction', 'matching'] as const)(
+      'needs_review で %s に止まっていれば、どのみち在庫係より前から再開するので「承認して再開」',
+      (stage) => {
+        const changes = changesOf(unmatched, chosen, { status: 'needs_review', stage });
+        expect(changes).toMatchObject({ changed: true, calc: false, changedLines: [1] });
+        expect(approvalButton('needs_review', changes)).toEqual({
+          kind: 'resume',
+          label: '承認して再開',
+        });
+      },
+    );
+
+    it('決まっていた品番を別の品番に変えるのは、照合で止まっていても計算に関わる修正', () => {
+      const changes = changesOf(original, editLine(1, { productId: 'p9' }), atMatching);
+      expect(changes).toMatchObject({ calc: true });
     });
-    expect(approvalButton('needs_review', changesOf(unmatched, chosen))).toEqual({
-      kind: 'recompute',
-      label: '修正して再計算',
-    });
-    expect(restartStageOf(changesOf(unmatched, chosen))).toBe('allocation');
   });
 
   it('直した明細の行番号を返す', () => {
     const draft = editLine(2, { rawName: 'x' });
     expect(
-      changesOf(original, {
-        ...draft,
-        lines: draft.lines.map((l) => (l.lineNo === 1 ? { ...l, rawName: 'y' } : l)),
-      }).changedLines,
+      changesOf(
+        original,
+        {
+          ...draft,
+          lines: draft.lines.map((l) => (l.lineNo === 1 ? { ...l, rawName: 'y' } : l)),
+        },
+        awaiting,
+      ).changedLines,
     ).toEqual([1, 2]);
   });
 });
 
 describe('approvalButton (承認のボタン。docs/prd.md 「注文の確認」の 6 マス)', () => {
   it('needs_review・直していない → 承認して再開', () => {
-    expect(approvalButton('needs_review', changesOf(original, original))).toEqual({
+    expect(approvalButton('needs_review', changesOf(original, original, atMatching))).toEqual({
       kind: 'resume',
       label: '承認して再開',
     });
@@ -116,18 +149,21 @@ describe('approvalButton (承認のボタン。docs/prd.md 「注文の確認」
 
   it('needs_review・計算に関わらない項目だけ → 承認して再開 (修正を保存して再開)', () => {
     expect(
-      approvalButton('needs_review', changesOf(original, editLine(2, { rawName: 'x' }))),
+      approvalButton(
+        'needs_review',
+        changesOf(original, editLine(2, { rawName: 'x' }), atMatching),
+      ),
     ).toEqual({ kind: 'resume', label: '承認して再開' });
   });
 
   it('needs_review・計算に関わる項目 → 修正して再計算', () => {
     expect(
-      approvalButton('needs_review', changesOf(original, editLine(1, { quantity: 1 }))),
+      approvalButton('needs_review', changesOf(original, editLine(1, { quantity: 1 }), atMatching)),
     ).toEqual({ kind: 'recompute', label: '修正して再計算' });
   });
 
   it('awaiting_approval・直していない → 承認', () => {
-    expect(approvalButton('awaiting_approval', changesOf(original, original))).toEqual({
+    expect(approvalButton('awaiting_approval', changesOf(original, original, awaiting))).toEqual({
       kind: 'approve',
       label: '承認',
     });
@@ -135,34 +171,49 @@ describe('approvalButton (承認のボタン。docs/prd.md 「注文の確認」
 
   it('awaiting_approval・計算に関わらない項目だけ → {N}行目を修正して承認', () => {
     expect(
-      approvalButton('awaiting_approval', changesOf(original, editLine(2, { rawName: 'x' }))),
+      approvalButton(
+        'awaiting_approval',
+        changesOf(original, editLine(2, { rawName: 'x' }), awaiting),
+      ),
     ).toEqual({ kind: 'approve', label: '2行目を修正して承認' });
   });
 
   it('awaiting_approval・計算に関わる項目 → 修正して再計算', () => {
     expect(
-      approvalButton('awaiting_approval', changesOf(original, editHeader({ customerId: 'c2' }))),
+      approvalButton(
+        'awaiting_approval',
+        changesOf(original, editHeader({ customerId: 'c2' }), awaiting),
+      ),
     ).toEqual({ kind: 'recompute', label: '修正して再計算' });
   });
 
   it('awaiting_approval・明細でない項目 (注文番号) だけを直したら、修正して承認', () => {
     expect(
-      approvalButton('awaiting_approval', changesOf(original, editHeader({ orderNumber: 'x' }))),
+      approvalButton(
+        'awaiting_approval',
+        changesOf(original, editHeader({ orderNumber: 'x' }), awaiting),
+      ),
     ).toEqual({ kind: 'approve', label: '修正して承認' });
   });
 
   it.each(['queued', 'processing', 'confirmed', 'rejected', 'failed'] as const)(
     '%s の注文には承認のボタンを出さない',
     (status) => {
-      expect(approvalButton(status, changesOf(original, original))).toBeNull();
+      expect(
+        approvalButton(status, changesOf(original, original, { status, stage: 'matching' })),
+      ).toBeNull();
     },
   );
 });
 
 describe('restartStageOf (やり直す段階)', () => {
   it('取引先を直したら照合係から、ほかの計算に関わる項目なら在庫係から', () => {
-    expect(restartStageOf(changesOf(original, editHeader({ customerId: 'c2' })))).toBe('matching');
-    expect(restartStageOf(changesOf(original, editLine(1, { quantity: 1 })))).toBe('allocation');
+    expect(restartStageOf(changesOf(original, editHeader({ customerId: 'c2' }), awaiting))).toBe(
+      'matching',
+    );
+    expect(restartStageOf(changesOf(original, editLine(1, { quantity: 1 }), awaiting))).toBe(
+      'allocation',
+    );
   });
 });
 

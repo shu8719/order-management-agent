@@ -176,7 +176,7 @@ describe('注文の確認: 候補のカード', () => {
 });
 
 describe('注文の確認: 承認のボタン (docs/prd.md の 6 マス)', () => {
-  it('needs_review は「承認して再開」。品番の決まっていない行で候補を選ぶと「修正して再計算」', async () => {
+  it('needs_review は「承認して再開」。候補を選んでも「承認して再開」のまま', async () => {
     const user = userEvent.setup();
     renderReview('o1042');
     expect(
@@ -184,7 +184,7 @@ describe('注文の確認: 承認のボタン (docs/prd.md の 6 マス)', () =>
     ).toBeInTheDocument();
     const candidates = within(screen.getByRole('group', { name: '1行目の品番の候補' }));
     await user.click(candidates.getAllByRole('radio')[0]!);
-    expect((await actions()).getByRole('button', { name: '修正して再計算' })).toBeInTheDocument();
+    expect((await actions()).getByRole('button', { name: '承認して再開' })).toBeInTheDocument();
   });
 
   it('needs_review で数量を直すと「修正して再計算」', async () => {
@@ -219,7 +219,7 @@ describe('注文の確認: 承認のボタン (docs/prd.md の 6 マス)', () =>
     const { dataSource } = renderReview('o1042');
     const candidates = within(await screen.findByRole('group', { name: '1行目の品番の候補' }));
     await user.click(candidates.getAllByRole('radio')[0]!);
-    await user.click((await actions()).getByRole('button', { name: '修正して再計算' }));
+    await user.click((await actions()).getByRole('button', { name: '承認して再開' }));
     expect(await screen.findByText('承認しました。次の段階から再開します')).toBeInTheDocument();
     expect(dataSource.getOrderSummaries()[0]).toMatchObject({
       stage: 'allocation',
