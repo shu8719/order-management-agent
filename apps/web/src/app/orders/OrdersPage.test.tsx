@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { orderSummary } from '../../test/order-summary';
 import { renderApp } from '../../test/render-app';
@@ -262,5 +262,59 @@ describe('注文一覧: CSV 出力', () => {
     await user.click(again[0]!);
     await user.click(again[0]!);
     expect(download).toHaveBeenCalledTimes(2);
+  });
+
+  it('ダウンロードしたファイルの名前は、出力の時刻 (東京) の juchu-YYYYMMDD-HHMM.csv', async () => {
+    const user = userEvent.setup();
+    const { dataSource } = renderOrders();
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:csv'), revokeObjectURL: vi.fn() });
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    await user.click(await screen.findByRole('button', { name: 'CSVを出力（確定 1件）' }));
+    const history = within(await screen.findByRole('region', { name: '過去の出力' }));
+    await user.click(await history.findByRole('button', { name: /ダウンロード/ }));
+    const [record] = (await dataSource.getExportStatus()).exports;
+    const at = Temporal.Instant.from(record!.created_at).toZonedDateTimeISO('Asia/Tokyo');
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${at.year}${pad(at.month)}${pad(at.day)}-${pad(at.hour)}${pad(at.minute)}`;
+    await waitFor(() => expect(names).toEqual([`juchu-${stamp}.csv`]));
+    expect(names[0]).not.toContain(record!.id);
+  });
+
+  it('思いがけない失敗では「CSVを作れませんでした。しばらくしてからもう一度お試しください」と出し、また押せる', async () => {
+    const user = userEvent.setup();
+    const fixture = createFixtureDataSource({ orderSummaries: summaries });
+    const dataSource = { ...fixture, createExport: () => Promise.reject(new Error('network')) };
+    renderApp({ path: '/orders', dataSource });
+    const button = await screen.findByRole('button', { name: 'CSVを出力（確定 1件）' });
+    await user.click(button);
+    expect(
+      await screen.findByText('CSVを作れませんでした。しばらくしてからもう一度お試しください'),
+    ).toBeInTheDocument();
+    expect(button).toBeEnabled();
+  });
+
+  it('出力のあとの件数の読み直しに失敗しても、ボタンは押せる状態に戻る', async () => {
+    const user = userEvent.setup();
+    const fixture = createFixtureDataSource({ orderSummaries: summaries });
+    let created = false;
+    const dataSource = {
+      ...fixture,
+      createExport: async () => {
+        created = true;
+        return fixture.createExport();
+      },
+      getExportStatus: () =>
+        created ? Promise.reject(new Error('network')) : fixture.getExportStatus(),
+    };
+    renderApp({ path: '/orders', dataSource });
+    const button = await screen.findByRole('button', { name: 'CSVを出力（確定 1件）' });
+    await user.click(button);
+    await waitFor(() => expect(created).toBe(true));
+    await waitFor(() => expect(button).toBeEnabled());
   });
 });

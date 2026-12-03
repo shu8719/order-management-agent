@@ -2,13 +2,16 @@ import { addTransitionType, startTransition, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useDataSource } from '../shared/data/data-source-context';
 import {
+  ForbiddenError,
   NothingToExportError,
+  type ExportRecord,
   type ExportStatus,
   type OrderListPage,
   type OrderListQuery,
 } from '../shared/data/data-source';
 import { useOrderSummaries } from '../shared/data/use-subscriptions';
-import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
+import { exportFileName } from '../shared/time/tokyo-time';
+import { forbiddenMessage } from '../shared/ui/forbidden-message';
 import { ExportPanel } from './ExportPanel';
 import { OrderFilters } from './OrderFilters';
 import { parseOrderListQuery, toSearchParams } from './order-list-query';
@@ -93,10 +96,15 @@ function useExportStatus(enabled: boolean, summaries: unknown) {
   return [status, setStatus] as const;
 }
 
-// CSV の出力を断られたときの文。ほかの失敗は投げ直す
+/** CSV を作れなかったときの文 (断られた理由が分からないとき。ui-spec 2 章) */
+const exportFailedMessage = 'CSVを作れませんでした。しばらくしてからもう一度お試しください';
+
+// CSV の出力を断られたときの文
 function exportErrorMessage(error: unknown): string {
   if (error instanceof NothingToExportError) return '出力する確定の注文はありません';
-  return forbiddenMessageOf(error);
+  if (error instanceof ForbiddenError) return forbiddenMessage;
+  console.error(error);
+  return exportFailedMessage;
 }
 
 /**
@@ -118,18 +126,25 @@ export function OrdersPage() {
     setExporting(true);
     setExportError('');
     try {
-      await dataSource.createExport();
-    } catch (error) {
-      setExportError(exportErrorMessage(error));
+      try {
+        await dataSource.createExport();
+      } catch (error) {
+        setExportError(exportErrorMessage(error));
+      }
+      // 断られたときも、件数が古かったかもしれないので読み直す。読み直せなければ前の件数のまま
+      // (画面に戻ってきたときに、また読み直す)
+      try {
+        setExportStatus(await dataSource.getExportStatus());
+      } catch (error) {
+        console.error(error);
+      }
     } finally {
-      // 断られたときも、件数が古かったかもしれないので読み直す
-      setExportStatus(await dataSource.getExportStatus());
       setExporting(false);
     }
   }
 
-  async function handleDownload(id: string) {
-    saveFile(await dataSource.downloadExport(id), `orders-${id}.csv`);
+  async function handleDownload(record: ExportRecord) {
+    saveFile(await dataSource.downloadExport(record.id), exportFileName(record.created_at));
   }
 
   return (
@@ -149,7 +164,7 @@ export function OrdersPage() {
             exporting={exporting}
             error={exportError}
             onExport={() => void handleExport()}
-            onDownload={(id) => void handleDownload(id)}
+            onDownload={(record) => void handleDownload(record)}
           />
         )}
       </div>

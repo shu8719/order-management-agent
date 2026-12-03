@@ -8,7 +8,7 @@ interface ExportPanelProps {
   /** 出力を断られたときの文 (役割が足りないなど) */
   error: string;
   onExport: () => void;
-  onDownload: (id: string) => void;
+  onDownload: (record: ExportRecord) => void;
 }
 
 function ExportHistory({
@@ -16,7 +16,7 @@ function ExportHistory({
   onDownload,
 }: {
   exports: readonly ExportRecord[];
-  onDownload: (id: string) => void;
+  onDownload: (record: ExportRecord) => void;
 }) {
   if (exports.length === 0) return <p className="export-panel-empty">まだ出力していません</p>;
   return (
@@ -31,7 +31,7 @@ function ExportHistory({
             <button
               type="button"
               className="button button-secondary"
-              onClick={() => onDownload(record.id)}
+              onClick={() => onDownload(record)}
             >
               ダウンロード<span className="visually-hidden">（{at}）</span>
             </button>

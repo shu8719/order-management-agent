@@ -17,3 +17,13 @@ export function formatMonthDay(date: string): string {
   const day = Temporal.PlainDate.from(date);
   return `${day.month}/${day.day}`;
 }
+
+/**
+ * CSV の出力の時刻から、ダウンロードするファイルの名前 (東京の時刻で juchu-YYYYMMDD-HHMM.csv) を作る。
+ * サーバーの Content-Disposition (exports/csv.py の export_filename) と同じ形。
+ */
+export function exportFileName(iso: string): string {
+  const t = Temporal.Instant.from(iso).toZonedDateTimeISO(timeZone);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `juchu-${t.year}${pad(t.month)}${pad(t.day)}-${pad(t.hour)}${pad(t.minute)}.csv`;
+}
