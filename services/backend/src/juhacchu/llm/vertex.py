@@ -7,10 +7,17 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, ValidationError
 
-from juhacchu.llm.port import LlmOutputError, LlmResult
+from juhacchu.llm.port import EMBED_DIM, EmbedResult, EmbedTask, LlmOutputError, LlmResult
 
 # 最後まで書き終えた応答だけを使う（SAFETY・MAX_TOKENS 等で止まった応答は使わない）
 _FINISHED = {types.FinishReason.STOP}
+_TASK_TYPE: dict[EmbedTask, str] = {"document": "RETRIEVAL_DOCUMENT", "query": "RETRIEVAL_QUERY"}
+
+
+def _http_options(timeout_seconds: float | None) -> types.HttpOptions | None:
+    if timeout_seconds is None:
+        return None
+    return types.HttpOptions(timeout=int(timeout_seconds * 1000))  # ミリ秒
 
 
 class VertexLlm:
@@ -37,14 +44,29 @@ class VertexLlm:
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=schema,
-                http_options=(
-                    types.HttpOptions(timeout=int(timeout_seconds * 1000))  # ミリ秒
-                    if timeout_seconds is not None
-                    else None
-                ),
+                http_options=_http_options(timeout_seconds),
             ),
         )
         return parse_response(response, schema, model)
+
+    def embed(
+        self,
+        *,
+        model: str,
+        texts: Sequence[str],
+        task: EmbedTask,
+        timeout_seconds: float | None = None,
+    ) -> EmbedResult:
+        response = self._client.models.embed_content(
+            model=model,
+            contents=list(texts),
+            config=types.EmbedContentConfig(
+                task_type=_TASK_TYPE[task],
+                output_dimensionality=EMBED_DIM,
+                http_options=_http_options(timeout_seconds),
+            ),
+        )
+        return parse_embed_response(response, model, expected=len(texts))
 
 
 def parse_response[T: BaseModel](
@@ -75,3 +97,28 @@ def parse_response[T: BaseModel](
         (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0) if usage else 0
     )
     return LlmResult(value, response.model_version or model, input_tokens, output_tokens)
+
+
+def parse_embed_response(
+    response: types.EmbedContentResponse, model: str, *, expected: int
+) -> EmbedResult:
+    """埋め込みの応答を読む。
+
+    数が `expected` と違う・次元が `EMBED_DIM` でなければ `LlmOutputError`。
+    """
+    embeddings = response.embeddings or []
+    if len(embeddings) != expected:
+        raise LlmOutputError(f"expected {expected} embeddings, got {len(embeddings)}")
+    vectors: list[list[float]] = []
+    tokens = 0
+    for e in embeddings:
+        values = e.values or []
+        if len(values) != EMBED_DIM:
+            raise LlmOutputError(f"embedding has {len(values)} dimensions, expected {EMBED_DIM}")
+        vectors.append(list(values))
+        if e.statistics is not None and e.statistics.token_count is not None:
+            tokens += int(e.statistics.token_count)
+    usage = response.usage_metadata
+    if tokens == 0 and usage is not None and usage.prompt_token_count is not None:
+        tokens = usage.prompt_token_count
+    return EmbedResult(vectors, model, tokens)

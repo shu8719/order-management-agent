@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     llm: Literal["vertex", "canned"] = "vertex"
     intake_model: str = "gemini-3.1-flash-lite"
     extraction_model: str = "gemini-3.5-flash"
+    # 照合係の埋め込み（768 次元。products.embedding は vector(768)）
+    embedding_model: str = "gemini-embedding-001"
     llm_location: str = "global"
     # Vertex AI を呼ぶ project。空なら project_id（手元の project_id はエミュレータ用なので、
     # 手元で vertex を使うときは必ず指定する）

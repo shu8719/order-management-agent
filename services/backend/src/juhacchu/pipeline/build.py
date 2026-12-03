@@ -10,6 +10,7 @@ from juhacchu.llm.port import Llm
 from juhacchu.pipeline.extraction import extraction_handler
 from juhacchu.pipeline.handlers import PASSTHROUGH_HANDLERS, StageHandler
 from juhacchu.pipeline.intake import intake_handler
+from juhacchu.pipeline.matching import matching_handler
 from juhacchu.pipeline.stages import Stage
 
 if TYPE_CHECKING:
@@ -17,9 +18,10 @@ if TYPE_CHECKING:
 
 
 def build_handlers(deps: "WorkerDeps", llm: Llm) -> Mapping[Stage, StageHandler]:
-    """受付と読取は本物。ほかの段階はまだ素通り。"""
+    """受付・読取・照合は本物。ほかの段階はまだ素通り。"""
     return {
         **PASSTHROUGH_HANDLERS,
         Stage.intake: intake_handler(deps, llm),
         Stage.extraction: extraction_handler(deps, llm),
+        Stage.matching: matching_handler(deps, llm),
     }

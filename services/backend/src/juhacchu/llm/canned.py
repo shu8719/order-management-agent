@@ -1,13 +1,18 @@
 """手元用の決まった応答を返す Llm（`JUHACCHU_LLM=canned`）。本物の Gemini を呼ばずに通しで動かす。
 
 受付は「注文書、取引先 = 手元の種の1社目」。読取は「2行の注文、確信度 0.95」。
+埋め込みは、文の文字 n-gram（1〜3文字）を 768 次元に振り分けた正規化済みのベクトル
+（同じ文なら同じ、似た文ほど近い。手元で照合を通しで動かすための代わりで、意味は見ない）。
 """
 
+import hashlib
+import math
+import unicodedata
 from collections.abc import Sequence
 
 from pydantic import BaseModel
 
-from juhacchu.llm.port import LlmResult
+from juhacchu.llm.port import EMBED_DIM, EmbedResult, EmbedTask, LlmResult
 from juhacchu.pipeline.extraction import ExtractedLine, ExtractionOutput, ReadValue
 from juhacchu.pipeline.intake import IntakeOutput
 from juhacchu.tenants.dev_seed import FIRST_CUSTOMER_CODE
@@ -42,6 +47,27 @@ _RESPONSES: dict[type[BaseModel], BaseModel] = {
 }
 
 
+def _bucket(gram: str) -> tuple[int, float]:
+    """n-gram の振り分け先と符号（hash() は起動ごとに変わるので blake2b で決める）。"""
+    digest = hashlib.blake2b(gram.encode(), digest_size=8).digest()
+    n = int.from_bytes(digest, "big")
+    return n % EMBED_DIM, 1.0 if (n >> 32) & 1 else -1.0
+
+
+def canned_vector(text: str) -> list[float]:
+    s = unicodedata.normalize("NFKC", text).upper()
+    v = [0.0] * EMBED_DIM
+    for size in (1, 2, 3):
+        for i in range(len(s) - size + 1):
+            index, sign = _bucket(s[i : i + size])
+            v[index] += sign
+    norm = math.sqrt(math.fsum(x * x for x in v))
+    if norm == 0:  # 空の文: 0 ベクトルは cosine が決まらないので、決まった単位ベクトルにする
+        v[0] = 1.0
+        return v
+    return [x / norm for x in v]
+
+
 class CannedLlm:
     def generate[T: BaseModel](
         self,
@@ -56,3 +82,13 @@ class CannedLlm:
         if canned is None:
             raise LookupError(f"no canned response for {schema.__name__}")
         return LlmResult(schema.model_validate(canned.model_dump()), "canned", 0, 0)
+
+    def embed(
+        self,
+        *,
+        model: str,
+        texts: Sequence[str],
+        task: EmbedTask,
+        timeout_seconds: float | None = None,
+    ) -> EmbedResult:
+        return EmbedResult([canned_vector(t) for t in texts], "canned", 0)

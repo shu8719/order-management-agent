@@ -316,6 +316,43 @@ def test_approve_awaiting_with_name_only_edit_confirms_and_marks_edited(
     ]
 
 
+def test_approve_with_product_choice_locks_the_line(world: World, operator_engine: Engine) -> None:
+    """人が承認で品番を選んだ・変えた明細は `product_locked`（照合係が上書きしない）。"""
+    world.upload()
+    drive(world)
+    first = add_product(operator_engine, world.tenant_id)
+    add_lines(operator_engine, world, first)
+    with operator_engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name, quantity,"
+                " product_id) VALUES (:t, :o, 3, 'ピン', 1, :p)"
+            ),
+            {"t": world.tenant_id, "o": world.order_id, "p": first},
+        )
+    chosen = add_product(operator_engine, world.tenant_id)
+
+    r = approve(
+        world,
+        lines=[
+            {"line_no": 1, "product_id": str(chosen)},  # 変えた
+            {"line_no": 2, "product_id": str(chosen)},  # 選んだ
+            {"line_no": 3, "product_id": str(first), "quantity": 2},  # 品番は同じ
+        ],
+    )
+
+    assert r.status_code == 200, r.text
+    with operator_engine.connect() as c:
+        locked = c.execute(
+            text(
+                "SELECT line_no, product_locked FROM order_lines WHERE order_id = :o"
+                " ORDER BY line_no"
+            ),
+            {"o": world.order_id},
+        ).all()
+    assert [tuple(row) for row in locked] == [(1, True), (2, True), (3, False)]
+
+
 def test_approve_awaiting_with_quantity_edit_recomputes_from_allocation(
     world: World, operator_engine: Engine
 ) -> None:

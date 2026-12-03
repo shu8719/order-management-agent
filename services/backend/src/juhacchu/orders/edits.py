@@ -2,7 +2,8 @@
 
 - `restart_stage`: 修正から、やり直す段階を決める。画面の `apps/web/src/app/shared/domain/
   order-edit.ts`（`changesOf`・`calcLineChange`）の「計算に関わる修正」と同じ判定にする。
-- `apply_edits`: 修正を注文と明細に書き、`reviews.changes` に残す差分を返す。
+- `apply_edits`: 修正を注文と明細に書き、`reviews.changes` に残す差分を返す。品番を選んだ・
+  変えた明細は `product_locked` にする（照合係が上書きしない）。
 
 修正の項目を省略すると「直さない」（null を送れるのは回答納期だけで、消す。ほかの null は
 契約の検証で 422）。今と同じ値を送っても修正ではない。
@@ -125,6 +126,7 @@ def apply_edits(
         if _changed(e.product_id, line.product_id):
             diff |= _diff("product_id", line.product_id, e.product_id)
             line.product_id = e.product_id
+            line.product_locked = True  # 人が決めた品番は、照合のやり直しで上書きしない
         if _changed(e.quantity, line.quantity):
             diff |= _diff("quantity", line.quantity, e.quantity)
             line.quantity = e.quantity
