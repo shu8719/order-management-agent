@@ -85,9 +85,18 @@ def validate_upload(
     return DetectedFile(kind, pages)
 
 
+def _on_white(im: Image.Image) -> Image.Image:
+    """透明な部分は白にする（そのまま RGB にすると黒になる）。"""
+    if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info:
+        rgba = im.convert("RGBA")
+        base = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return Image.alpha_composite(base, rgba).convert("RGB")
+    return im.convert("RGB")
+
+
 def _png(im: Image.Image) -> bytes:
     buf = io.BytesIO()
-    ImageOps.exif_transpose(im).convert("RGB").save(buf, format="PNG")
+    _on_white(ImageOps.exif_transpose(im)).save(buf, format="PNG")
     return buf.getvalue()
 
 

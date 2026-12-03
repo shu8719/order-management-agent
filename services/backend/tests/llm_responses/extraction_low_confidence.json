@@ -1,0 +1,5 @@
+{"order_number": {"value": "PO-1001", "confidence": 0.97}, "requested_date": {"value": "2026-12-20", "confidence": 0.96},
+ "lines": [
+  {"line_no": 1, "raw_name": {"value": "六角ボルト M8x30", "confidence": 0.6}, "raw_code": {"value": "BLT-M8-30", "confidence": 0.95}, "quantity": {"value": 100, "confidence": 0.95}, "unit": {"value": "個", "confidence": 0.95}, "unit_price": {"value": 25, "confidence": 0.95}},
+  {"line_no": 2, "raw_name": {"value": "平ワッシャ M8", "confidence": 0.95}, "raw_code": {"value": "WSH-M8", "confidence": 0.95}, "quantity": {"value": 200, "confidence": 0.95}, "unit": {"value": "個", "confidence": 0.95}, "unit_price": {"value": 8, "confidence": 0.95}}
+ ]}
