@@ -260,6 +260,10 @@ describe('注文の確認: 空にした項目', () => {
     const button = (await actions()).getByRole('button', { name: '修正して再計算' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription('2行目の数量を入力してください');
+    // ボタンが押せなくなった理由を、読み上げで知らせる
+    expect((await actions()).getByRole('status')).toHaveTextContent(
+      '2行目の数量を入力してください',
+    );
     await user.type(quantity, '50');
     expect(button).toBeEnabled();
     expect(button).not.toHaveAccessibleDescription();

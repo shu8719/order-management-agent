@@ -1,5 +1,5 @@
 import { orderSummary } from '../../../test/order-summary';
-import type { OrderListQuery } from './data-source';
+import { NothingToExportError, type OrderListQuery } from './data-source';
 import { createFixtureDataSource } from './fixture-data-source';
 import { fixtureDetail, orderPageSize, queryOrders } from './fixture-orders';
 
@@ -126,6 +126,15 @@ describe('架空データ版の入口: CSV 出力', () => {
     const status = await source.getExportStatus();
     expect(status.pending).toBe(0);
     expect(status.exports.map((e) => e.id)).toEqual([created.id]);
+  });
+
+  it('まだ出力していない確定の注文が無ければ、出力せずに NothingToExportError', async () => {
+    const source = createFixtureDataSource({
+      orderSummaries: [orderSummary({ id: 'a', stage: 'done', status: 'confirmed' })],
+    });
+    await source.createExport();
+    await expect(source.createExport()).rejects.toBeInstanceOf(NothingToExportError);
+    expect((await source.getExportStatus()).exports).toHaveLength(1);
   });
 
   it('過去の出力は何度でも同じ CSV をダウンロードできる', async () => {

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { orderSummary } from '../../test/order-summary';
 import { renderApp } from '../../test/render-app';
@@ -205,6 +205,27 @@ describe('注文一覧: 表', () => {
 });
 
 describe('注文一覧: CSV 出力', () => {
+  it('ほかの担当者が先に出力していたら「出力する確定の注文はありません」と出し、件数を読み直す', async () => {
+    const user = userEvent.setup();
+    const { dataSource } = renderOrders('/orders');
+    const button = await screen.findByRole('button', { name: 'CSVを出力（確定 1件）' });
+    // ほかの担当者の出力は注文の要約を変えないので、この画面の件数は古いまま
+    await act(() => dataSource.createExport());
+    await user.click(button);
+    expect(await screen.findByText('出力する確定の注文はありません')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'CSVを出力（確定 0件）' })).toBeDisabled();
+  });
+
+  it('画面に戻ってきたら (focus)、出力の状況を読み直す', async () => {
+    const { dataSource } = renderOrders('/orders');
+    await screen.findByRole('button', { name: 'CSVを出力（確定 1件）' });
+    await act(() => dataSource.createExport());
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(await screen.findByRole('button', { name: 'CSVを出力（確定 0件）' })).toBeDisabled();
+  });
+
   it('役割が足りず断られたら (403)、「この操作の権限がありません」と出す', async () => {
     const user = userEvent.setup();
     const fixture = createFixtureDataSource({ orderSummaries: summaries });

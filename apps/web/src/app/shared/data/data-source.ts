@@ -162,6 +162,25 @@ export class VersionConflictError extends Error {
   }
 }
 
+/** まだ出力していない確定の注文が無く、CSV を出力できなかったとき (409 nothing_to_export) に投げる。 */
+export class NothingToExportError extends Error {
+  constructor() {
+    super('nothing to export');
+    this.name = 'NothingToExportError';
+  }
+}
+
+/** 招待を断られたとき。conflict は登録済みのメールアドレス、upstream_failure は招待のメールを送れなかった */
+export class InviteError extends Error {
+  readonly code: 'conflict' | 'upstream_failure';
+
+  constructor(code: 'conflict' | 'upstream_failure') {
+    super(`invite failed: ${code}`);
+    this.name = 'InviteError';
+    this.code = code;
+  }
+}
+
 /** 注文がもうその操作をできる状態にないとき (409 invalid_state。例: ほかの担当者が先に再実行した) に投げる。 */
 export class OrderStateError extends Error {
   constructor() {
@@ -221,7 +240,7 @@ export interface DataSource {
   /** 問題なしの最終承認待ちをまとめて承認する。版番号が違うものなどは skipped に入る */
   approveBatch(items: readonly BatchApproveItem[]): Promise<BatchApproveResult>;
   getExportStatus(): Promise<ExportStatus>;
-  /** まだ出力していない確定の注文を CSV に出力する */
+  /** まだ出力していない確定の注文を CSV に出力する。無ければ NothingToExportError */
   createExport(): Promise<ExportRecord>;
   /** 過去の出力の CSV を取り直す (何度でも同じ内容) */
   downloadExport(id: string): Promise<Blob>;
@@ -255,6 +274,7 @@ export interface DataSource {
   putSettings(settings: TenantSettings): Promise<TenantSettings>;
   /** 利用者の一覧 */
   listUsers(): Promise<readonly User[]>;
+  /** 招待する。登録済みのメールアドレスか、招待のメールを送れなければ InviteError */
   inviteUser(input: InviteInput): Promise<User>;
   /** 利用者を停止する。最後の有効な管理者なら LastAdminError */
   deactivateUser(uid: string): Promise<User>;

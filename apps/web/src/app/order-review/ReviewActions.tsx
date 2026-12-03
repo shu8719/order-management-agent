@@ -55,7 +55,7 @@ function RejectForm({ busy, onReject }: { busy: boolean; onReject: (reason: stri
   );
 }
 
-// 承認のボタン (親のフォームの送信)。空にした項目があれば押せず、入力を求める文を説明として結び付ける
+// 承認のボタン (親のフォームの送信)。空にした項目があれば押せず、入力を求める文を説明として結び付け、読み上げる
 function ApproveButton({
   approval,
   blocked,
@@ -68,11 +68,10 @@ function ApproveButton({
   const blockedId = useId();
   return (
     <>
-      {blocked && (
-        <p id={blockedId} className="review-actions-error">
-          {blocked}
-        </p>
-      )}
+      {/* 読み上げで知らせるため、文が無いときも置いておく (role="status") */}
+      <p id={blockedId} className="review-actions-error" role="status">
+        {blocked ?? ''}
+      </p>
       <button
         type="submit"
         className="button button-primary"

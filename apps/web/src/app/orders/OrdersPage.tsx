@@ -1,7 +1,12 @@
 import { addTransitionType, startTransition, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useDataSource } from '../shared/data/data-source-context';
-import type { ExportStatus, OrderListPage, OrderListQuery } from '../shared/data/data-source';
+import {
+  NothingToExportError,
+  type ExportStatus,
+  type OrderListPage,
+  type OrderListQuery,
+} from '../shared/data/data-source';
 import { useOrderSummaries } from '../shared/data/use-subscriptions';
 import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
 import { ExportPanel } from './ExportPanel';
@@ -59,8 +64,21 @@ function useOrderList(queryKey: string, summaries: unknown): OrderListPage | nul
   return page;
 }
 
+// 画面に戻ってきた (window の focus) 回数。ほかの担当者の CSV 出力は注文の要約を変えないので、
+// 戻ってきたときに出力の状況を読み直す合図にする
+function useFocusCount(): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const onFocus = () => setCount((n) => n + 1);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+  return count;
+}
+
 function useExportStatus(enabled: boolean, summaries: unknown) {
   const dataSource = useDataSource();
+  const focused = useFocusCount();
   const [status, setStatus] = useState<ExportStatus | null>(null);
   useEffect(() => {
     if (!enabled) return;
@@ -71,8 +89,14 @@ function useExportStatus(enabled: boolean, summaries: unknown) {
     return () => {
       active = false;
     };
-  }, [enabled, dataSource, summaries]);
+  }, [enabled, dataSource, summaries, focused]);
   return [status, setStatus] as const;
+}
+
+// CSV の出力を断られたときの文。ほかの失敗は投げ直す
+function exportErrorMessage(error: unknown): string {
+  if (error instanceof NothingToExportError) return '出力する確定の注文はありません';
+  return forbiddenMessageOf(error);
 }
 
 /**
@@ -95,10 +119,11 @@ export function OrdersPage() {
     setExportError('');
     try {
       await dataSource.createExport();
-      setExportStatus(await dataSource.getExportStatus());
     } catch (error) {
-      setExportError(forbiddenMessageOf(error));
+      setExportError(exportErrorMessage(error));
     } finally {
+      // 断られたときも、件数が古かったかもしれないので読み直す
+      setExportStatus(await dataSource.getExportStatus());
       setExporting(false);
     }
   }

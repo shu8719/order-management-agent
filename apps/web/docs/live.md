@@ -60,7 +60,7 @@ pnpm emulators:seed stop sato  # 利用者を停止 (購読が断られ、ログ
   - `401` (本人と認められない) なら、`getIdToken(true)` で取り直して 1 回だけ再試行し、それでも `401` ならログアウトしてログイン画面 (`/login?next=…`) へ戻す。ログイン後は `next` の画面へ戻る。
   - `403` (役割が足りない) は、ログアウトも再試行もせず `ForbiddenError` を投げる。画面はその操作の場所に `この操作の権限がありません` を出す。
 - Firestore の購読がルールで断られたら (停止された利用者など)、ログアウトする。
-- 注文の操作 (承認・差し戻し・再実行) は、表示していた版番号を送る。`409` の `ConflictResponse.code` で分ける。`version_conflict` は `VersionConflictError` (`ほかの担当者が先に更新しました`)、`invalid_state` は `OrderStateError` (`この注文は今の状態では操作できません`)。承認の修正をサーバーが受け付けない `422` は `InvalidEditError`。どれも最新の内容を読み直す。
+- 注文の操作 (承認・差し戻し・再実行) は、表示していた版番号を送る。`409` の `ConflictResponse.code` で分ける。`version_conflict` は `VersionConflictError` (`ほかの担当者が先に更新しました`)、`invalid_state` は `OrderStateError` (`この注文は今の状態では操作できません`)。承認の修正をサーバーが受け付けない `422` は `InvalidEditError` (承認だけ。差し戻し・再実行の `422` は `ApiError` のまま)。どれも最新の内容を読み直す。
 - 承認の修正は、直した項目だけを送る。`null` を送るのは回答納期を消すとき (`reply_date: null`) だけ。値のあった項目 (取引先・注文番号・希望納期、明細の品番・数量・単位・品名) を空にしたら送らず、承認のボタンを止めて `{項目}を入力してください` を出す (backend はほかの項目の `null` を `422` で断る)。
 
 ## contract に入ったもの (backend 段 2)
@@ -68,9 +68,9 @@ pnpm emulators:seed stop sato  # 利用者を停止 (購読が断られ、ログ
 - 注文一覧 (`GET /orders`): 1 回の問い合わせで、`items` (各行の `version`)・`total`・`page`・`page_size`・タブごとの件数 `counts` を読む。`status` はタブに入る status をカンマでつなぐ (「すべて」は送らない)。並び順は送らない (backend は受信の新しい順)。
 - 注文の確認 (`GET /orders/{id}`): 受信日時 `received_at`・受信方法 `source`・確信度 `header_confidence` (注文番号・希望納期)・失敗の理由 `failure_reason`。
 - 承認の修正: `LineEdit.reply_date` (回答納期)。
-- CSV 出力 (`GET /exports`): まだ出していない件数 `pending_count` と過去の出力。`POST /exports` は出すものが無ければ `409 nothing_to_export`。
+- CSV 出力 (`GET /exports`): まだ出していない件数 `pending_count` と過去の出力。`POST /exports` は出すものが無ければ `409 nothing_to_export` で、`NothingToExportError` (`出力する確定の注文はありません`) にして件数を読み直す。ほかの担当者の出力は注文の要約を変えないので、注文一覧は画面に戻ってきたとき (focus) にも件数を読み直す。
 - 設定: `GET /settings`・`GET /customers`・`GET /products`・`GET /users` は閲覧者から読める。取引先は `code` を持つ。
-- 利用者の停止・招待の失敗は `ErrorOut {code, message}` (`last_admin` は `最後の管理者は停止できません`)。
+- 利用者の停止・招待の失敗は `ErrorOut {code, message}`。停止の `last_admin` は `LastAdminError` (`最後の管理者は停止できません`)、招待の `conflict` と `upstream_failure` は `InviteError` (`このメールアドレスはすでに登録されています` / `招待を送れませんでした。しばらくしてからもう一度お試しください`)。
 
 ## まだ無いもの
 
@@ -79,5 +79,4 @@ pnpm emulators:seed stop sato  # 利用者を停止 (購読が断られ、ログ
 - 注文の確認: 候補の在庫数と推奨の印 (`MatchCandidate` に無い)、在庫が足りない明細の入荷予定と仮引当、取引先と受信日時の確信度。
 - 品番マスタ・在庫: 仮引当数と入荷予定。在庫 (`GET /inventory`) と在庫の取り込み (`/inventory/imports`) は backend 段 3 まで `501` なので、品番マスタ・在庫の画面は本物版ではまだ読み込めない。
 - マスタの登録 (`PUT /customers`・`PUT /products`) は backend 段 3 まで `501`。取引先の追加は、コード (必須・一覧の中で重ならない) を入れて送るが、今は断られる。
-- 利用者の招待の `409 conflict`・`502 upstream_failure` は、画面の文がまだ無い。
 - 会社名: クレーム `tenantName` が無ければ空。

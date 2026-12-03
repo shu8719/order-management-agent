@@ -7,7 +7,9 @@ import { subscribeActivity, subscribeStats, subscribeSummaries } from '../live/l
 import type { Session } from '../live/session';
 import {
   InvalidEditError,
+  InviteError,
   LastAdminError,
+  NothingToExportError,
   OrderStateError,
   UploadRejectedError,
   VersionConflictError,
@@ -77,24 +79,42 @@ function errorCodeOf(body: unknown): string | null {
   return typeof body.code === 'string' ? body.code : null;
 }
 
-/**
- * 注文の操作 (承認・差し戻し・再実行)。409 の ConflictResponse.code が version_conflict のときだけ
- * VersionConflictError、invalid_state は OrderStateError、修正を受け付けない (422) は InvalidEditError にする
- */
-async function orderAction<T>(request: Promise<FetchResult<T>>): Promise<T> {
+/** 断られた応答を、画面が扱う失敗に置き換える (置き換えないなら ApiError のまま) */
+type ErrorMapping = (error: ApiError) => Error;
+
+/** API を呼び、断られたら mapping で画面が扱う失敗にする */
+async function call<T>(request: Promise<FetchResult<T>>, mapping: ErrorMapping): Promise<T> {
   try {
     return unwrap(await request);
   } catch (error) {
-    throw error instanceof ApiError ? orderActionError(error) : error;
+    throw error instanceof ApiError ? mapping(error) : error;
   }
 }
 
+/**
+ * 注文の操作 (承認・差し戻し・再実行) の 409。ConflictResponse.code が version_conflict のときだけ
+ * VersionConflictError、invalid_state は OrderStateError
+ */
 function orderActionError(error: ApiError): Error {
-  if (error.status === 422) return new InvalidEditError();
   const code = error.status === 409 ? errorCodeOf(error.body) : null;
   if (code === 'version_conflict') return new VersionConflictError();
   if (code === 'invalid_state') return new OrderStateError();
   return error;
+}
+
+/** 承認。修正を受け付けない (422) ときは InvalidEditError (修正を送るのは承認だけ) */
+function approveError(error: ApiError): Error {
+  return error.status === 422 ? new InvalidEditError() : orderActionError(error);
+}
+
+function exportError(error: ApiError): Error {
+  const nothing = error.status === 409 && errorCodeOf(error.body) === 'nothing_to_export';
+  return nothing ? new NothingToExportError() : error;
+}
+
+function inviteError(error: ApiError): Error {
+  const code = errorCodeOf(error.body);
+  return code === 'conflict' || code === 'upstream_failure' ? new InviteError(code) : error;
 }
 
 // API の確信度の名前 (読取係が付ける注文番号と希望納期) を、確認画面の項目の名前にする
@@ -222,7 +242,7 @@ export function createLiveDataSource({
       const status = unwrap(await api.GET('/exports'));
       return { pending: status.pending_count, exports: status.items };
     },
-    createExport: async () => unwrap(await api.POST('/exports')),
+    createExport: () => call(api.POST('/exports'), exportError),
     downloadExport: async (id) =>
       unwrap(
         await api.GET('/exports/{export_id}.csv', {
@@ -232,7 +252,7 @@ export function createLiveDataSource({
       ),
     getOrderReview: async (id) => reviewOf(await getOrder(id)),
     approveOrder: (id, input) =>
-      orderAction(
+      call(
         api.POST('/orders/{order_id}/approve', {
           params: { path: { order_id: id } },
           body: {
@@ -241,16 +261,21 @@ export function createLiveDataSource({
             ...(input.headerEdit && { header_edit: input.headerEdit }),
           },
         }),
+        approveError,
       ),
     rejectOrder: (id, input) =>
-      orderAction(
+      call(
         api.POST('/orders/{order_id}/reject', {
           params: { path: { order_id: id } },
           body: { reason: input.reason, version: input.version },
         }),
+        orderActionError,
       ),
     retryOrder: (id) =>
-      orderAction(api.POST('/orders/{order_id}/retry', { params: { path: { order_id: id } } })),
+      call(
+        api.POST('/orders/{order_id}/retry', { params: { path: { order_id: id } } }),
+        orderActionError,
+      ),
     listCustomers: async () => unwrap(await api.GET('/customers')),
     putCustomers: async (customers) =>
       unwrap(await api.PUT('/customers', { body: [...customers] })),
@@ -269,7 +294,7 @@ export function createLiveDataSource({
     getSettings: async () => unwrap(await api.GET('/settings')),
     putSettings: async (settings) => unwrap(await api.PUT('/settings', { body: settings })),
     listUsers: async () => unwrap(await api.GET('/users')),
-    inviteUser: async (input) => unwrap(await api.POST('/users/invite', { body: input })),
+    inviteUser: (input) => call(api.POST('/users/invite', { body: input }), inviteError),
     deactivateUser,
   };
 }

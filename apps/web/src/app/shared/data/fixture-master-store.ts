@@ -7,7 +7,7 @@ import type {
   TenantSettings,
   User,
 } from './data-source';
-import { LastAdminError } from './data-source';
+import { InviteError, LastAdminError } from './data-source';
 import {
   applyStock,
   draftFromCsv,
@@ -128,6 +128,8 @@ export function createMasterStore(context: MasterContext): MasterMethods {
     putSettings: async (next) => (settings = next),
     listUsers: async () => users,
     inviteUser: async (input) => {
+      // 本物版と同じく、登録済みのメールアドレスは断る (409 conflict)
+      if (users.some((u) => u.email === input.email)) throw new InviteError('conflict');
       const user: User = {
         uid: `invited-${users.length + 1}`,
         display_name: input.display_name,

@@ -1,5 +1,5 @@
 import { orderSummary } from '../../../test/order-summary';
-import { LastAdminError } from './data-source';
+import { InviteError, LastAdminError } from './data-source';
 import { createFixtureDataSource } from './fixture-data-source';
 
 function csvFile(text: string, name = 'stock.csv') {
@@ -121,5 +121,14 @@ describe('架空データ版の入口: 設定・取引先・利用者', () => {
     expect(invited).toMatchObject({ role: 'viewer', active: true });
     expect((await source.deactivateUser(invited.uid)).active).toBe(false);
     await expect(source.deactivateUser('fixture-admin')).rejects.toBeInstanceOf(LastAdminError);
+  });
+
+  it('登録済みのメールアドレスへの招待は InviteError (conflict)', async () => {
+    const source = createFixtureDataSource();
+    const error = await source
+      .inviteUser({ email: 'sato@example.com', display_name: '佐藤', role: 'viewer' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InviteError);
+    expect((error as InviteError).code).toBe('conflict');
   });
 });

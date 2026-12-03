@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderApp } from '../../test/render-app';
-import { ForbiddenError, type Role } from '../shared/data/data-source';
+import { ForbiddenError, InviteError, type Role } from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 function renderSettings(role: Role = 'admin') {
@@ -133,6 +133,35 @@ describe('設定: 利用者', () => {
     const row = within((await users.findByRole('rowheader', { name: '加藤 一' })).closest('tr')!);
     expect(row.getByText('受注担当')).toBeInTheDocument();
     expect(row.getByText('有効')).toBeInTheDocument();
+  });
+
+  it('登録済みのメールアドレスを招待すると「このメールアドレスはすでに登録されています」と出す', async () => {
+    const { user } = renderSettings();
+    const users = await section('利用者');
+    await user.type(await users.findByRole('textbox', { name: '名前' }), '佐藤 花子');
+    await user.type(users.getByRole('textbox', { name: 'メールアドレス' }), 'sato@example.com');
+    await user.click(users.getByRole('button', { name: '招待する' }));
+    expect(
+      await users.findByText('このメールアドレスはすでに登録されています'),
+    ).toBeInTheDocument();
+    expect(users.queryByText('招待しました')).not.toBeInTheDocument();
+  });
+
+  it('招待のメールを送れなかったら (upstream_failure)、時間をおいて試すよう出す', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin' });
+    const dataSource = {
+      ...fixture,
+      inviteUser: () => Promise.reject(new InviteError('upstream_failure')),
+    };
+    renderApp({ path: '/settings', dataSource });
+    const user = userEvent.setup();
+    const users = await section('利用者');
+    await user.type(await users.findByRole('textbox', { name: '名前' }), '加藤 一');
+    await user.type(users.getByRole('textbox', { name: 'メールアドレス' }), 'kato@example.com');
+    await user.click(users.getByRole('button', { name: '招待する' }));
+    expect(
+      await users.findByText('招待を送れませんでした。しばらくしてからもう一度お試しください'),
+    ).toBeInTheDocument();
   });
 
   it('利用者を停止できる。最後の管理者は停止できないと出す', async () => {

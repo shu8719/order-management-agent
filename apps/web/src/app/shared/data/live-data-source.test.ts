@@ -3,7 +3,9 @@ import type { DocSnapshot, FirestoreQuery, FirestoreReader } from '../live/fires
 import type { Session } from '../live/session';
 import {
   InvalidEditError,
+  InviteError,
   LastAdminError,
+  NothingToExportError,
   OrderStateError,
   UploadRejectedError,
   VersionConflictError,
@@ -328,6 +330,18 @@ describe('本物版の入口: 注文の API', () => {
     ).rejects.toBeInstanceOf(InvalidEditError);
   });
 
+  it('差し戻しと再実行の 422 は InvalidEditError にしない (修正を送るのは承認だけ)', async () => {
+    const { source } = setup(() => json({ detail: 'reason is empty' }, 422));
+    const rejected = await source
+      .rejectOrder('o1', { reason: 'x', version: 3 })
+      .catch((caught: unknown) => caught);
+    expect(rejected).not.toBeInstanceOf(InvalidEditError);
+    expect(rejected).toMatchObject({ name: 'ApiError', status: 422 });
+    const retried = await source.retryOrder('o1').catch((caught: unknown) => caught);
+    expect(retried).not.toBeInstanceOf(InvalidEditError);
+    expect(retried).toMatchObject({ name: 'ApiError', status: 422 });
+  });
+
   it('差し戻しは理由と版番号を送る。409 なら VersionConflictError', async () => {
     const { source, requests } = setup(() =>
       json({ code: 'version_conflict', current_version: 4 }, 409),
@@ -381,6 +395,11 @@ describe('本物版の入口: 注文の API', () => {
     expect(new URL(requests[0]!.url).pathname).toBe('/exports/e1.csv');
   });
 
+  it('CSV の出力は、出すものが無ければ (409 nothing_to_export) NothingToExportError', async () => {
+    const { source } = setup(() => json({ code: 'nothing_to_export', current_version: null }, 409));
+    await expect(source.createExport()).rejects.toBeInstanceOf(NothingToExportError);
+  });
+
   it('CSV の出力の状況は、まだ出していない件数と過去の出力を API から読む', async () => {
     const exports = [
       {
@@ -432,6 +451,18 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
       json({ code: 'last_admin', message: 'the last admin cannot be deactivated' }, 409),
     );
     await expect(source.deactivateUser('u9')).rejects.toBeInstanceOf(LastAdminError);
+  });
+
+  it.each([
+    [409, 'conflict'],
+    [502, 'upstream_failure'],
+  ] as const)('招待が %i %s で断られたら、その code を持つ InviteError', async (status, code) => {
+    const { source } = setup(() => json({ code, message: 'x' }, status));
+    const error = await source
+      .inviteUser({ email: 'sato@example.com', display_name: '佐藤', role: 'viewer' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InviteError);
+    expect((error as InviteError).code).toBe(code);
   });
 
   it('利用者の一覧は GET /users から読む', async () => {
