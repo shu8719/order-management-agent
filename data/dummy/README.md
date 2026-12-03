@@ -7,13 +7,14 @@
 ```
 uv run --project services/backend python data/dummy/generate.py \
     --font "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc" \
-    --count 50 --seed 1 --out data/dummy/out
+    --count 50 --seed 1 --out data/dummy/out --issue-from 2026-12-04
 ```
 
 - `--font` は日本語の出る `.ttf`/`.ttc`（commit しない）。
 - `--hand-font <path>` を足すと、数量を手書き風の書体で描くゆらぎが入る（無ければ省く）。例: `/System/Library/Fonts/Supplemental/Bradley Hand Bold.ttf`（英数字のみ）。
 - `--template grid|plain|right` で書式を1つに固定できる（省くと混ぜる）。
-- 同じ `--seed` なら、正解 JSON も PDF もバイト単位まで同じ物ができる。i 枚目は `--count` に依らない。
+- `--issue-from YYYY-MM-DD` は発行日の起点。発行日はそこから40日の幅に散る。省くと日本時間の今日（希望納期が、上げた日より前にならない）。
+- 同じ `--seed` と `--issue-from` なら、正解 JSON も PDF もバイト単位まで同じ物ができる（評価の組を作り直すときは `--issue-from` も同じ値を渡す）。i 枚目は `--count` に依らない。
 - 注文番号に seed から決まる短い印（例 `C005-20261210-6DD28E-001`）が入る。**アップロードの組ごとに `--seed` を変える**こと（同じ seed の物を2回上げると、同じ注文番号が重なる）。
 - `data/dummy/out/` は commit しない。見本は `data/dummy/examples/` に3枚だけ置いた。
 

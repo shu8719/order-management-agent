@@ -2,8 +2,9 @@
 
     uv run --project services/backend python data/dummy/generate.py \\
         --font "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc" \\
-        --count 50 --seed 1 --out data/dummy/out
+        --count 50 --seed 1 --out data/dummy/out [--issue-from 2026-12-04]
 
+発行日は `--issue-from`（既定は日本時間の今日）から40日の幅に散らす。
 取引先・品目は `data/samples/customers.csv`・`products.csv`（架空）から実行時に読む。
 同じ seed なら同じ正解 JSON ができる（i 枚目は枚数に依らず同じ）。使い方は README.md。
 """
@@ -20,6 +21,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 from PIL import Image, ImageFilter
@@ -31,6 +33,7 @@ SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 PDF_DATE = time.gmtime(
     datetime(2026, 12, 1, tzinfo=UTC).timestamp()
 )  # 固定（同じ seed でバイト単位まで同じ PDF にする）
+ISSUE_WINDOW_DAYS = 40  # 発行日は起点（--issue-from）からこの日数の幅に散らす
 DPIS = (150, 200, 250, 300)
 QUANTITIES = (1, 2, 3, 5, 10, 20, 24, 30, 50, 100, 120, 200, 500, 1000)
 ABBREVIATIONS = {
@@ -107,12 +110,13 @@ def plan_item(
     index: int,
     masters: Masters,
     *,
+    issue_from: date,
     hand_available: bool = False,
     template: str | None = None,
 ) -> Plan:
     rng = random.Random(f"{seed}/{index}")
     cust = rng.choice(masters.customers)
-    issue = date(2026, 11, 16) + timedelta(days=rng.randrange(0, 40))
+    issue = issue_from + timedelta(days=rng.randrange(0, ISSUE_WINDOW_DAYS))
     wanted = issue + timedelta(days=rng.randrange(7, 31))
     n = rng.randint(1, 12)
     prods = rng.sample(masters.products, n)
@@ -230,9 +234,9 @@ def plan_item(
     return Plan(order, truth, tmpl, dpi, skew, blur, noise, fade)
 
 
-def build_order(seed: int, index: int) -> templates.Order:
+def build_order(seed: int, index: int, issue_from: date) -> templates.Order:
     """マスタから注文1件を組み立てる（描かない）。テストと確認用。"""
-    return plan_item(seed, index, load_masters()).order
+    return plan_item(seed, index, load_masters(), issue_from=issue_from).order
 
 
 # ---- 画像のゆらぎ --------------------------------------------------------
@@ -269,6 +273,7 @@ def generate(
     out: Path,
     font: str | None,
     hand_font: str | None,
+    issue_from: date,
     template: str | None = None,
     masters: Masters | None = None,
 ) -> list[dict[str, Any]]:
@@ -278,7 +283,14 @@ def generate(
     out.mkdir(parents=True, exist_ok=True)
     result: list[dict[str, Any]] = []
     for i in range(count):
-        plan = plan_item(seed, i, masters, hand_available=hand_font is not None, template=template)
+        plan = plan_item(
+            seed,
+            i,
+            masters,
+            issue_from=issue_from,
+            hand_available=hand_font is not None,
+            template=template,
+        )
         name = f"order-{i + 1:04d}"
         pages = render(plan, font, hand_font, seed, i)
         pages[0].save(
@@ -298,7 +310,7 @@ def generate(
     return result
 
 
-def main() -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--font", required=True, help="日本語の出る .ttf/.ttc のパス")
     p.add_argument(
@@ -308,16 +320,27 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--out", type=Path, default=Path("data/dummy/out"))
     p.add_argument("--template", choices=sorted(templates.TEMPLATES), help="書式を1つに固定する")
-    a = p.parse_args()
+    p.add_argument(
+        "--issue-from",
+        type=date.fromisoformat,
+        default=datetime.now(ZoneInfo("Asia/Tokyo")).date(),
+        help=f"発行日の幅の起点 YYYY-MM-DD（既定は日本時間の今日。{ISSUE_WINDOW_DAYS}日の幅）",
+    )
+    return p.parse_args(argv)
+
+
+def main() -> None:
+    a = parse_args()
     truths = generate(
         count=a.count,
         seed=a.seed,
         out=a.out,
         font=a.font,
         hand_font=a.hand_font,
+        issue_from=a.issue_from,
         template=a.template,
     )
-    print(f"wrote {len(truths)} orders (PDF + JSON) to {a.out}")
+    print(f"wrote {len(truths)} orders (PDF + JSON) to {a.out} (issue dates from {a.issue_from})")
 
 
 if __name__ == "__main__":
