@@ -30,6 +30,12 @@
     font-size: var(--s-font-size-sm);
   }
 
+  .export-panel-error {
+    color: var(--s-color-danger-text);
+    font-size: var(--s-font-size-sm);
+    font-weight: var(--s-font-weight-bold);
+  }
+
   .export-panel-empty {
     color: var(--s-color-text-secondary);
     font-size: var(--s-font-size-sm);

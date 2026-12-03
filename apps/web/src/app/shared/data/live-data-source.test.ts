@@ -2,7 +2,9 @@ import { createApiClient } from '../live/api-client';
 import type { DocSnapshot, FirestoreQuery, FirestoreReader } from '../live/firestore-reader';
 import type { Session } from '../live/session';
 import {
+  InvalidEditError,
   LastAdminError,
+  OrderStateError,
   UploadRejectedError,
   VersionConflictError,
   type OrderSummary,
@@ -101,7 +103,10 @@ const apiSummary = {
   review_reason: '品番が決まらない',
   updated_at: '2026-12-02T00:40:00Z',
   batch_approvable: false,
+  version: 4,
 };
+
+const counts = { all: 9, processing: 2, review: 1, confirmed: 4, rejected: 1, failed: 1 };
 
 describe('本物版の入口: 利用者', () => {
   it('ログイン中の利用者は、トークンから読んだ役割と会社を返す', () => {
@@ -205,33 +210,26 @@ describe('本物版の入口: Firestore の購読', () => {
 });
 
 describe('本物版の入口: 注文の API', () => {
-  it('注文一覧は、タブの status・検索・期間・ページを送り、要約を画面の形にし、タブごとの件数を数える', async () => {
-    const { source, requests } = setup((request) => {
-      const status = new URL(request.url).searchParams.get('status');
-      const total = { 'needs_review,awaiting_approval': 1 }[status ?? ''] ?? 7;
-      return json({
-        items: status === 'needs_review,awaiting_approval' ? [apiSummary] : [],
-        page: 1,
-        total,
-      });
-    });
+  it('一覧は1回だけ問い合わせ counts を使う (タブの status・検索・期間・ページを送り、1 ページの件数も応答から読む)', async () => {
+    const { source, requests } = setup(() =>
+      json({ items: [apiSummary], total: 1, page: 2, page_size: 25, counts }),
+    );
     const page = await source.listOrders({
       tab: 'review',
       q: '東山',
       from: '2026-12-01',
       to: '2026-12-02',
       sort: 'newest',
-      page: 1,
+      page: 2,
     });
-    const reviewRequest = requests.find(
-      (r) => new URL(r.url).searchParams.get('status') === 'needs_review,awaiting_approval',
-    )!;
-    expect(Object.fromEntries(new URL(reviewRequest.url).searchParams)).toEqual({
+    expect(requests).toHaveLength(1);
+    expect(new URL(requests[0]!.url).pathname).toBe('/orders');
+    expect(Object.fromEntries(new URL(requests[0]!.url).searchParams)).toEqual({
       status: 'needs_review,awaiting_approval',
       q: '東山',
       date_from: '2026-12-01',
       date_to: '2026-12-02',
-      page: '1',
+      page: '2',
     });
     expect(page.items[0]).toMatchObject({
       id: 'o1',
@@ -242,24 +240,45 @@ describe('本物版の入口: 注文の API', () => {
       lineCount: 3,
     });
     expect(page.total).toBe(1);
-    expect(page.counts).toEqual({
-      all: 7,
-      processing: 7,
-      review: 1,
-      confirmed: 7,
-      rejected: 7,
-      failed: 7,
-    });
+    expect(page.page).toBe(2);
+    expect(page.pageSize).toBe(25);
+    expect(page.counts).toEqual(counts);
   });
 
-  it('承認は版番号と修正を送る。409 なら VersionConflictError', async () => {
-    const { source, requests } = setup(() => json({ detail: 'version_conflict' }, 409));
+  it('「すべて」のタブでは status を送らない', async () => {
+    const { source, requests } = setup(() =>
+      json({ items: [], total: 0, page: 1, page_size: 20, counts }),
+    );
+    await source.listOrders({ tab: 'all', q: '', from: '', to: '', sort: 'newest', page: 1 });
+    expect(Object.fromEntries(new URL(requests[0]!.url).searchParams)).toEqual({ page: '1' });
+  });
+
+  it('版番号は応答から読む (購読中の要約の版番号を使わない)', async () => {
+    const { source, firestore } = setup(() =>
+      json({ items: [apiSummary], total: 1, page: 1, page_size: 20, counts }),
+    );
+    source.subscribeOrderSummaries(noop);
+    firestore.queries[1]?.push([{ id: 'o1', data: summaryDoc(1042, '2026-12-02T00:30:00Z') }]);
+    const page = await source.listOrders({
+      tab: 'all',
+      q: '',
+      from: '',
+      to: '',
+      sort: 'newest',
+      page: 1,
+    });
+    expect(page.items[0]?.version).toBe(4);
+  });
+
+  it('承認は版番号と修正を送る。409 version_conflict なら VersionConflictError', async () => {
+    const { source, requests } = setup(() =>
+      json({ code: 'version_conflict', current_version: 4 }, 409),
+    );
     await expect(
       source.approveOrder('o1', {
         version: 3,
         lineEdits: [{ line_no: 1, product_id: 'p1' }],
         headerEdit: { order_number: 'PO-1' },
-        replyDates: [],
       }),
     ).rejects.toBeInstanceOf(VersionConflictError);
     expect(requests[0]?.method).toBe('POST');
@@ -271,22 +290,71 @@ describe('本物版の入口: 注文の API', () => {
     });
   });
 
+  it('承認で reply_date を送る (null は回答納期を消す)', async () => {
+    const { source, requests } = setup(() =>
+      json({ outcome: 'resumed', order: { id: 'o1', version: 4 } }),
+    );
+    await source.approveOrder('o1', {
+      version: 3,
+      lineEdits: [
+        { line_no: 1, reply_date: '2026-12-20' },
+        { line_no: 2, reply_date: null },
+      ],
+      headerEdit: null,
+    });
+    expect(await requests[0]?.json()).toEqual({
+      version: 3,
+      line_edits: [
+        { line_no: 1, reply_date: '2026-12-20' },
+        { line_no: 2, reply_date: null },
+      ],
+    });
+  });
+
+  it('409 invalid_state は VersionConflictError にしない (OrderStateError)', async () => {
+    const { source } = setup(() => json({ code: 'invalid_state', current_version: 3 }, 409));
+    const error = await source
+      .approveOrder('o1', { version: 3, lineEdits: [], headerEdit: null })
+      .catch((caught: unknown) => caught);
+    expect(error).not.toBeInstanceOf(VersionConflictError);
+    expect(error).toBeInstanceOf(OrderStateError);
+    await expect(source.retryOrder('o1')).rejects.toBeInstanceOf(OrderStateError);
+  });
+
+  it('承認の修正をサーバーが受け付けない (422) ときは InvalidEditError', async () => {
+    const { source } = setup(() => json({ detail: [{ msg: 'quantity: null' }] }, 422));
+    await expect(
+      source.approveOrder('o1', { version: 3, lineEdits: [], headerEdit: null }),
+    ).rejects.toBeInstanceOf(InvalidEditError);
+  });
+
   it('差し戻しは理由と版番号を送る。409 なら VersionConflictError', async () => {
-    const { source, requests } = setup(() => json({ detail: 'version_conflict' }, 409));
+    const { source, requests } = setup(() =>
+      json({ code: 'version_conflict', current_version: 4 }, 409),
+    );
     await expect(
       source.rejectOrder('o1', { reason: '数量が違う', version: 3 }),
     ).rejects.toBeInstanceOf(VersionConflictError);
     expect(await requests[0]?.json()).toEqual({ reason: '数量が違う', version: 3 });
   });
 
-  it('確認画面の受信日時は、購読中の注文の要約から引く', async () => {
-    const detail = { id: 'b', receipt_no: 1002, version: 2, lines: [] };
-    const { source, firestore } = setup(() => json(detail));
-    source.subscribeOrderSummaries(noop);
-    firestore.queries[1]?.push([{ id: 'b', data: summaryDoc(1002, '2026-12-02T00:10:00Z') }]);
+  it('確認画面の受信日時・確信度・失敗の理由は、注文の詳細から読む', async () => {
+    const detail = {
+      id: 'b',
+      receipt_no: 1002,
+      version: 2,
+      lines: [],
+      received_at: '2026-12-02T00:10:00Z',
+      header_confidence: { order_number: 0.97, requested_date: 0.74 },
+      failure_reason: '文字を読み取れませんでした',
+    };
+    const { source, requests } = setup(() => json(detail));
     const review = await source.getOrderReview('b');
+    expect(new URL(requests[0]!.url).pathname).toBe('/orders/b');
     expect(review.detail).toEqual(detail);
     expect(review.receivedAt).toBe('2026-12-02T00:10:00Z');
+    expect(review.headerConfidence).toEqual({ orderNumber: 0.97, requestedDate: 0.74 });
+    expect(review.failureReason).toBe('文字を読み取れませんでした');
     expect(review.candidateExtras).toEqual({});
   });
 
@@ -360,8 +428,25 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
   });
 
   it('最後の管理者の停止は 409 last_admin で断られ、LastAdminError になる', async () => {
-    const { source } = setup(() => json({ detail: 'last_admin' }, 409));
+    const { source } = setup(() =>
+      json({ code: 'last_admin', message: 'the last admin cannot be deactivated' }, 409),
+    );
     await expect(source.deactivateUser('u9')).rejects.toBeInstanceOf(LastAdminError);
+  });
+
+  it('利用者の一覧は GET /users から読む', async () => {
+    const users = [
+      {
+        uid: 'u1',
+        display_name: '佐藤 花子',
+        email: 'sato@example.com',
+        role: 'approver',
+        active: true,
+      },
+    ];
+    const { source, requests } = setup(() => json(users));
+    expect(await source.listUsers()).toEqual(users);
+    expect(new URL(requests[0]!.url).pathname).toBe('/users');
   });
 
   it('ほかの失敗は、状態コードを持つ ApiError になる', async () => {

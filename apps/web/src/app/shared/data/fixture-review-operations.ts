@@ -74,7 +74,13 @@ function applyLineEdit(line: Line, edit: LineEdit | undefined, products: readonl
   const next = edit.product_id ? withProduct(line, edit.product_id, products) : line;
   return {
     ...next,
-    ...defined({ quantity: edit.quantity, unit: edit.unit, raw_name: edit.raw_name ?? undefined }),
+    ...defined({
+      quantity: edit.quantity,
+      unit: edit.unit,
+      raw_name: edit.raw_name ?? undefined,
+      // 回答納期は null で消す
+      reply_date: edit.reply_date,
+    }),
   };
 }
 
@@ -94,15 +100,13 @@ export function applyEdits(
   catalog: Catalog,
 ): OrderDetail {
   const header = input.headerEdit ?? {};
-  const lines = detail.lines.map((line) => {
-    const edited = applyLineEdit(
+  const lines = detail.lines.map((line) =>
+    applyLineEdit(
       line,
       input.lineEdits.find((e) => e.line_no === line.line_no),
       catalog.products,
-    );
-    const reply = input.replyDates.find((r) => r.lineNo === line.line_no);
-    return reply ? { ...edited, reply_date: reply.replyDate } : edited;
-  });
+    ),
+  );
   return {
     ...detail,
     ...defined({ order_number: header.order_number, requested_date: header.requested_date }),

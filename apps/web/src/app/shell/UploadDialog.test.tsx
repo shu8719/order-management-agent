@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderApp } from '../../test/render-app';
+import { ForbiddenError } from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 import { maxUploadBytes } from '../shared/domain/upload';
 
@@ -38,6 +39,14 @@ describe('注文書のアップロード', () => {
       expect(await dialog.findByText(/^注文書を受け付けました（#\d+）$/)).toBeInTheDocument();
     },
   );
+
+  it('役割が足りず断られたら (403)、「この操作の権限がありません」と出す', async () => {
+    const { user, dialog, dataSource } = await openUpload();
+    vi.spyOn(dataSource, 'uploadDocument').mockRejectedValue(new ForbiddenError());
+    await user.upload(dialog.getByLabelText('注文書のファイル'), pdf());
+    await user.click(dialog.getByRole('button', { name: '送信' }));
+    expect(await dialog.findByText('この操作の権限がありません')).toBeInTheDocument();
+  });
 
   it('種類違いは送らずに知らせる', async () => {
     const { user, dialog, dataSource } = await openUpload();

@@ -2,6 +2,9 @@ import { useEffect, useState, type SubmitEvent } from 'react';
 import { useParams } from 'react-router';
 import { useDataSource } from '../shared/data/data-source-context';
 import {
+  ForbiddenError,
+  InvalidEditError,
+  OrderStateError,
   VersionConflictError,
   type ApproveResult,
   type CustomerRef,
@@ -12,12 +15,14 @@ import {
 import { agentIds, type AgentId } from '../shared/domain/agent-state';
 import {
   approvalButton,
+  blankFieldsMessage,
   changesOf,
   editsOf,
   type LineDraft,
   type OrderDraft,
 } from '../shared/domain/order-edit';
 import { lineIssue, speechOf } from '../shared/domain/review-detail';
+import { forbiddenMessage } from '../shared/ui/forbidden-message';
 import { HeaderFields } from './HeaderFields';
 import { LinesTable } from './LinesTable';
 import './OrderReviewPage.css';
@@ -33,7 +38,16 @@ const outcomeMessages: Record<ApproveResult['outcome'], string> = {
   recomputing: '直した内容でやり直します。結果が出たら、もう一度承認してください',
 };
 
-const conflictMessage = 'ほかの担当者が先に更新しました';
+// 操作を断られたときの文。ほかの失敗は投げ直す
+function failureMessage(error: unknown): string {
+  if (error instanceof VersionConflictError) return 'ほかの担当者が先に更新しました';
+  if (error instanceof OrderStateError) return 'この注文は今の状態では操作できません';
+  if (error instanceof InvalidEditError) {
+    return '直した内容を受け付けられませんでした。空の欄がないか確かめてください';
+  }
+  if (error instanceof ForbiddenError) return forbiddenMessage;
+  throw error;
+}
 
 interface Loaded {
   readonly review: OrderReview;
@@ -194,6 +208,7 @@ function ReviewView({
         {hasActions(detail.status, canOperate) && (
           <ReviewActions
             approval={approvalButton(detail.status, changesOf(original, draft))}
+            blocked={blankFieldsMessage(original, draft)}
             canReject={editable}
             canRetry={detail.status === 'failed'}
             busy={busy}
@@ -208,7 +223,8 @@ function ReviewView({
 
 /**
  * 注文の確認。左に原本、右に段階の進み具合・係のせりふ・注文の項目・明細・回答の下書き・操作。
- * 承認・差し戻しには画面に表示していた版番号を付け、版番号の違いで断られたら最新の内容を読み直す。
+ * 承認・差し戻しには画面に表示していた版番号を付け、断られたら理由を知らせて最新の内容を読み直す。
+ * 値のあった項目 (回答納期のほか) を空にしたら、承認を止めて入力を求める。
  */
 export function OrderReviewPage() {
   const { id = '' } = useParams();
@@ -224,8 +240,7 @@ export function OrderReviewPage() {
     try {
       setMessage(await action(load));
     } catch (error) {
-      if (!(error instanceof VersionConflictError)) throw error;
-      setMessage(conflictMessage);
+      setMessage(failureMessage(error));
     } finally {
       setBusy(false);
       reload();

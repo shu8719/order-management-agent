@@ -52,7 +52,7 @@ function NumberField({
 function CriteriaForm({ initial }: { initial: TenantSettings }) {
   const dataSource = useDataSource();
   const [fields, setFields] = useState(criteriaFieldsOf(initial.review_criteria));
-  const { saving, saved, save, edited } = useSaving();
+  const { saving, saved, error, save, edited } = useSaving();
   const criteria = criteriaOf(fields);
 
   function change(key: keyof CriteriaFields) {
@@ -98,7 +98,7 @@ function CriteriaForm({ initial }: { initial: TenantSettings }) {
         step={0.5}
         onChange={change('ratio')}
       />
-      <SaveActions saved={saved} disabled={saving || criteria === null} />
+      <SaveActions saved={saved} error={error} disabled={saving || criteria === null} />
     </form>
   );
 }

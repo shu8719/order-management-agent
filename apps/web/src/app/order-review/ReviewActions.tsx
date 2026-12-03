@@ -6,6 +6,8 @@ import './ReviewActions.css';
 interface ReviewActionsProps {
   /** 承認のボタン (出さない状態では null) */
   approval: ApprovalButton | null;
+  /** 承認できない理由 (空にした項目の入力を求める文)。あれば承認のボタンを押せない */
+  blocked: string | null;
   /** 差し戻しを出すか (needs_review と awaiting_approval) */
   canReject: boolean;
   /** 再実行を出すか (failed) */
@@ -53,9 +55,41 @@ function RejectForm({ busy, onReject }: { busy: boolean; onReject: (reason: stri
   );
 }
 
+// 承認のボタン (親のフォームの送信)。空にした項目があれば押せず、入力を求める文を説明として結び付ける
+function ApproveButton({
+  approval,
+  blocked,
+  busy,
+}: {
+  approval: ApprovalButton;
+  blocked: string | null;
+  busy: boolean;
+}) {
+  const blockedId = useId();
+  return (
+    <>
+      {blocked && (
+        <p id={blockedId} className="review-actions-error">
+          {blocked}
+        </p>
+      )}
+      <button
+        type="submit"
+        className="button button-primary"
+        disabled={busy || blocked !== null}
+        aria-describedby={blocked ? blockedId : undefined}
+        data-kind={approval.kind}
+      >
+        {approval.label}
+      </button>
+    </>
+  );
+}
+
 /** 下部の操作。承認のボタンは親のフォームの送信 (type="submit")。 */
 export function ReviewActions({
   approval,
+  blocked,
   canReject,
   canRetry,
   busy,
@@ -75,16 +109,7 @@ export function ReviewActions({
             再実行
           </button>
         )}
-        {approval && (
-          <button
-            type="submit"
-            className="button button-primary"
-            disabled={busy}
-            data-kind={approval.kind}
-          >
-            {approval.label}
-          </button>
-        )}
+        {approval && <ApproveButton approval={approval} blocked={blocked} busy={busy} />}
       </div>
     </section>
   );

@@ -1,5 +1,6 @@
 import {
   approvalButton,
+  blankFieldsMessage,
   changesOf,
   editsOf,
   rejectReasonError,
@@ -166,21 +167,63 @@ describe('editsOf (承認のリクエストに付ける修正)', () => {
     expect(editsOf(original, { ...draft, header: { ...draft.header, orderNumber: 'X' } })).toEqual({
       lineEdits: [{ line_no: 1, quantity: 300 }],
       headerEdit: { order_number: 'X' },
-      replyDates: [],
     });
   });
 
-  it('品番の変更は product_id で、回答納期は別に送る', () => {
+  it('品番の変更は product_id で、回答納期は同じ行の reply_date で送る', () => {
     expect(
       editsOf(
         original,
         editLine(2, { productId: 'p9', productCode: 'X', replyDate: '2026-12-15' }),
       ),
     ).toEqual({
-      lineEdits: [{ line_no: 2, product_id: 'p9' }],
+      lineEdits: [{ line_no: 2, product_id: 'p9', reply_date: '2026-12-15' }],
       headerEdit: null,
-      replyDates: [{ lineNo: 2, replyDate: '2026-12-15' }],
     });
+  });
+
+  it('回答納期を消したときは reply_date: null を送る', () => {
+    const withReply = editLine(1, { replyDate: '2026-12-15' });
+    expect(editsOf(withReply, editLine(1, { replyDate: null }))).toEqual({
+      lineEdits: [{ line_no: 1, reply_date: null }],
+      headerEdit: null,
+    });
+  });
+
+  it('回答納期のほかは null を送らない (空にした項目は送らず、承認を止める)', () => {
+    const draft = editLine(1, { quantity: null, unit: null, productId: null });
+    const edits = editsOf(original, {
+      ...draft,
+      header: { customerId: null, orderNumber: null, requestedDate: null },
+    });
+    expect(edits).toEqual({ lineEdits: [], headerEdit: null });
+  });
+});
+
+describe('blankFieldsMessage (空にした項目があると承認できない)', () => {
+  it('何も空にしていなければ null', () => {
+    expect(blankFieldsMessage(original, editLine(1, { quantity: 300 }))).toBeNull();
+  });
+
+  it('元は値があった項目を空にしたら、場所と項目を挙げて入力を求める', () => {
+    const draft = editLine(2, { quantity: null, rawName: '' });
+    expect(
+      blankFieldsMessage(original, { ...draft, header: { ...draft.header, orderNumber: null } }),
+    ).toBe('注文番号、2行目の数量、2行目の品名を入力してください');
+  });
+
+  it.each([
+    ['取引先', editHeader({ customerId: null })],
+    ['希望納期', editHeader({ requestedDate: null })],
+    ['1行目の品番', editLine(1, { productId: null, productCode: 'X-UNKNOWN' })],
+    ['1行目の単位', editLine(1, { unit: null })],
+  ])('%s を空にしても止める', (label, draft) => {
+    expect(blankFieldsMessage(original, draft)).toBe(`${label}を入力してください`);
+  });
+
+  it('元から空だった項目が空のままなら止めない。回答納期を消すのも止めない', () => {
+    const blankOriginal = editLine(1, { quantity: null, replyDate: '2026-12-15' });
+    expect(blankFieldsMessage(blankOriginal, editLine(1, { quantity: null }))).toBeNull();
   });
 });
 

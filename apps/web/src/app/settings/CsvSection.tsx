@@ -18,7 +18,7 @@ function CsvForm({ initial }: { initial: TenantSettings }) {
   const dataSource = useDataSource();
   const [encoding, setEncoding] = useState<Encoding>(initial.csv_encoding);
   const [columns, setColumns] = useState<readonly string[]>(initial.csv_columns);
-  const { saving, saved, save, edited } = useSaving();
+  const { saving, saved, error, save, edited } = useSaving();
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,7 +74,7 @@ function CsvForm({ initial }: { initial: TenantSettings }) {
           ))}
         </div>
       </fieldset>
-      <SaveActions saved={saved} disabled={saving || columns.length === 0} />
+      <SaveActions saved={saved} error={error} disabled={saving || columns.length === 0} />
     </form>
   );
 }

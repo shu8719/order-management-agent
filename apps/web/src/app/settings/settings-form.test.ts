@@ -1,4 +1,11 @@
-import { criteriaFieldsOf, criteriaOf, csvColumnChoices, toggleColumn } from './settings-form';
+import {
+  customerDuplicatesOf,
+  newCustomerOf,
+  criteriaFieldsOf,
+  criteriaOf,
+  csvColumnChoices,
+  toggleColumn,
+} from './settings-form';
 
 describe('確認の基準のフォーム', () => {
   const criteria = {
@@ -57,5 +64,44 @@ describe('CSV の列', () => {
     ]) {
       expect(csvColumnChoices).toContain(column);
     }
+  });
+});
+
+describe('取引先を足すフォーム', () => {
+  const customers = [
+    { id: 'c1', code: 'C001', name: '東山製作所', email: null, fax: null },
+  ] as const;
+
+  it('コードと名前が一覧と重なるかを調べる (前後の空白は除く)', () => {
+    expect(
+      customerDuplicatesOf(customers, { code: ' C001 ', name: '新町商事', email: '' }),
+    ).toEqual({ code: true, name: false });
+    expect(customerDuplicatesOf(customers, { code: 'K-1', name: '東山製作所', email: '' })).toEqual(
+      {
+        code: false,
+        name: true,
+      },
+    );
+  });
+
+  it('コードと名前があり、重ならなければ取引先を作る (メールが空なら null)', () => {
+    expect(
+      newCustomerOf(customers, { code: ' K-1 ', name: ' 新町商事 ', email: '' }, 'c2'),
+    ).toEqual({
+      id: 'c2',
+      code: 'K-1',
+      name: '新町商事',
+      email: null,
+      fax: null,
+    });
+  });
+
+  it.each([
+    ['コードが空', { code: ' ', name: '新町商事', email: '' }],
+    ['名前が空', { code: 'K-1', name: '', email: '' }],
+    ['コードが重なる', { code: 'C001', name: '新町商事', email: '' }],
+    ['名前が重なる', { code: 'K-1', name: '東山製作所', email: '' }],
+  ])('%s なら作らない (null)', (_label, fields) => {
+    expect(newCustomerOf(customers, fields, 'c2')).toBeNull();
   });
 });

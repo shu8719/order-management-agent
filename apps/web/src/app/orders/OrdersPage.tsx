@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router';
 import { useDataSource } from '../shared/data/data-source-context';
 import type { ExportStatus, OrderListPage, OrderListQuery } from '../shared/data/data-source';
 import { useOrderSummaries } from '../shared/data/use-subscriptions';
+import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
 import { ExportPanel } from './ExportPanel';
 import { OrderFilters } from './OrderFilters';
 import { parseOrderListQuery, toSearchParams } from './order-list-query';
@@ -87,12 +88,16 @@ export function OrdersPage() {
   const page = useOrderList(toSearchParams(query).toString(), summaries);
   const [exportStatus, setExportStatus] = useExportStatus(canExport, summaries);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   async function handleExport() {
     setExporting(true);
+    setExportError('');
     try {
       await dataSource.createExport();
       setExportStatus(await dataSource.getExportStatus());
+    } catch (error) {
+      setExportError(forbiddenMessageOf(error));
     } finally {
       setExporting(false);
     }
@@ -117,6 +122,7 @@ export function OrdersPage() {
           <ExportPanel
             status={exportStatus}
             exporting={exporting}
+            error={exportError}
             onExport={() => void handleExport()}
             onDownload={(id) => void handleDownload(id)}
           />

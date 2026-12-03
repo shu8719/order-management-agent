@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { orderSummary } from '../../test/order-summary';
 import { renderApp } from '../../test/render-app';
-import type { OrderSummary, Role } from '../shared/data/data-source';
+import { ForbiddenError, type OrderSummary, type Role } from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 const now = '2026-12-02T01:00:00Z';
@@ -171,6 +171,20 @@ describe('確認待ち: まとめて承認', () => {
     await user.click(await dialog.findByRole('button', { name: '#1039 の原本を拡大' }));
     const preview = within(await screen.findByRole('dialog', { name: '#1039 の原本' }));
     expect(preview.getByRole('img', { name: '#1039 の原本 1ページ目' })).toBeInTheDocument();
+  });
+
+  it('役割が足りず断られたら (403)、ダイアログを閉じて「この操作の権限がありません」と出す', async () => {
+    const user = userEvent.setup();
+    const fixture = createFixtureDataSource({ orderSummaries: summaries });
+    const dataSource = { ...fixture, approveBatch: () => Promise.reject(new ForbiddenError()) };
+    renderApp({ path: '/reviews', dataSource, now });
+    const awaiting = await section('最終承認待ち');
+    await user.click(awaiting.getByRole('checkbox', { name: '#1039 をまとめて承認に入れる' }));
+    await user.click(screen.getByRole('button', { name: 'まとめて承認' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'まとめて承認（1件）' }));
+    await user.click(await dialog.findByRole('button', { name: '1件を承認' }));
+    expect(await screen.findByText('この操作の権限がありません')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('viewer には「まとめて承認」もチェックボックスも出さない', async () => {

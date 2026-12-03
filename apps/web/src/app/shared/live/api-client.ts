@@ -28,12 +28,6 @@ export class ApiError extends Error {
   }
 }
 
-/** 応答の detail (FastAPI の HTTPException) */
-export function detailOf(body: unknown): string | null {
-  if (typeof body !== 'object' || body === null || !('detail' in body)) return null;
-  return typeof body.detail === 'string' ? body.detail : null;
-}
-
 export interface FetchResult<T> {
   readonly data?: T;
   readonly error?: unknown;

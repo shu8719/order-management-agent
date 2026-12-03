@@ -1,6 +1,7 @@
 import { useId, useState, type SubmitEvent } from 'react';
 import { useDataSource } from '../shared/data/data-source-context';
 import type { Customer } from '../shared/data/data-source';
+import { customerDuplicatesOf, newCustomerOf, type CustomerFields } from './settings-form';
 import { SaveActions, SettingsSection } from './SettingsSection';
 import { useSaving } from './use-saving';
 
@@ -13,6 +14,7 @@ function CustomerTable({ customers }: { customers: readonly Customer[] }) {
       <caption className="visually-hidden">取引先の一覧</caption>
       <thead>
         <tr>
+          <th scope="col">コード</th>
           <th scope="col">名前</th>
           <th scope="col">注文を受けるメールアドレス</th>
         </tr>
@@ -20,6 +22,7 @@ function CustomerTable({ customers }: { customers: readonly Customer[] }) {
       <tbody>
         {customers.map((customer) => (
           <tr key={customer.id}>
+            <td>{customer.code}</td>
             <td>{customer.name}</td>
             <td className="settings-email">
               {customer.email ?? <span className="settings-none">なし</span>}
@@ -31,6 +34,46 @@ function CustomerTable({ customers }: { customers: readonly Customer[] }) {
   );
 }
 
+interface TextFieldProps {
+  label: string;
+  value: string;
+  type: 'text' | 'email';
+  required: boolean;
+  /** 一覧と重なったときの文 (重ならなければ null) */
+  duplicateMessage: string | null;
+  onChange: (value: string) => void;
+}
+
+// 取引先の入力欄。一覧と重なる値なら aria-invalid にし、文を説明として結び付ける
+function TextField({ label, value, type, required, duplicateMessage, onChange }: TextFieldProps) {
+  const id = useId();
+  const errorId = useId();
+  const invalid = duplicateMessage !== null;
+  return (
+    <div className="settings-field">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        className="input"
+        type={type}
+        required={required}
+        autoComplete="off"
+        value={value}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? errorId : undefined}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+      {invalid && (
+        <p id={errorId} className="settings-error">
+          {duplicateMessage}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const emptyFields: CustomerFields = { code: '', name: '', email: '' };
+
 function AddCustomerForm({
   customers,
   onAdded,
@@ -39,67 +82,59 @@ function AddCustomerForm({
   onAdded: (next: readonly Customer[]) => void;
 }) {
   const dataSource = useDataSource();
-  const ids = { name: useId(), email: useId(), error: useId() };
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const { saving, saved, save, edited } = useSaving();
-  const duplicate = customers.some((customer) => customer.name === name.trim());
+  const [fields, setFields] = useState(emptyFields);
+  const { saving, saved, error, save, edited } = useSaving();
+  const duplicates = customerDuplicatesOf(customers, fields);
+
+  function change(key: keyof CustomerFields) {
+    return (value: string) => {
+      setFields({ ...fields, [key]: value });
+      edited();
+    };
+  }
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (duplicate || name.trim() === '') return;
-    const customer: Customer = {
-      id: `customer-${crypto.randomUUID()}`,
-      code: `C${String(customers.length + 1).padStart(3, '0')}`,
-      name: name.trim(),
-      email: email.trim() || null,
-      fax: null,
-    };
+    const customer = newCustomerOf(customers, fields, `customer-${crypto.randomUUID()}`);
+    if (!customer) return;
     void save(async () => {
       onAdded(await dataSource.putCustomers([...customers, customer]));
-      setName('');
-      setEmail('');
+      setFields(emptyFields);
     });
   }
 
   return (
     <form className="settings-form" onSubmit={handleSubmit}>
       <div className="settings-inline-form">
-        <div className="settings-field">
-          <label htmlFor={ids.name}>取引先の名前</label>
-          <input
-            id={ids.name}
-            className="input"
-            type="text"
-            required
-            value={name}
-            aria-invalid={duplicate}
-            aria-describedby={duplicate ? ids.error : undefined}
-            onChange={(event) => {
-              setName(event.currentTarget.value);
-              edited();
-            }}
-          />
-          {duplicate && (
-            <p id={ids.error} className="settings-error">
-              同じ名前の取引先があります
-            </p>
-          )}
-        </div>
-        <div className="settings-field">
-          <label htmlFor={ids.email}>注文を受けるメールアドレス</label>
-          <input
-            id={ids.email}
-            className="input"
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.currentTarget.value)}
-          />
-        </div>
+        <TextField
+          label="取引先コード"
+          type="text"
+          required
+          value={fields.code}
+          duplicateMessage={duplicates.code ? '同じコードの取引先があります' : null}
+          onChange={change('code')}
+        />
+        <TextField
+          label="取引先の名前"
+          type="text"
+          required
+          value={fields.name}
+          duplicateMessage={duplicates.name ? '同じ名前の取引先があります' : null}
+          onChange={change('name')}
+        />
+        <TextField
+          label="注文を受けるメールアドレス"
+          type="email"
+          required={false}
+          duplicateMessage={null}
+          value={fields.email}
+          onChange={change('email')}
+        />
       </div>
       <SaveActions
         saved={saved}
-        disabled={saving || duplicate}
+        error={error}
+        disabled={saving || duplicates.code || duplicates.name}
         label="取引先を追加"
         message="追加しました"
       />
@@ -107,7 +142,7 @@ function AddCustomerForm({
   );
 }
 
-/** 取引先。admin は足せて、ほかの役割は見るだけ */
+/** 取引先 (コード・名前・メールアドレス)。admin は足せて、ほかの役割は見るだけ。コードは一覧の中で重ならない */
 export function CustomersSection({
   initial,
   editable,

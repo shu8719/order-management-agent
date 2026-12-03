@@ -26,7 +26,7 @@ function source() {
   return createFixtureDataSource({ orderSummaries: [stopped, awaiting, failed] });
 }
 
-const noEdits = { lineEdits: [], headerEdit: null, replyDates: [] };
+const noEdits = { lineEdits: [], headerEdit: null };
 
 describe('架空データ版の入口: 確認画面の内容', () => {
   it('照合で止まった注文は、1 行目の品番が決まらず、候補 2 件に在庫数と推奨が付く', async () => {
@@ -72,6 +72,25 @@ describe('架空データ版の入口: 承認', () => {
       product_code: 'HB-M8-30',
     });
     expect((await s.getOrderReview('o1042')).detail.lines[0]?.product_code).toBe('HB-M8-30');
+  });
+
+  it('回答納期は明細の修正の reply_date で入れ、null で消す (計算に関わらない)', async () => {
+    const s = source();
+    const result = await s.approveOrder('o1039', {
+      version: 5,
+      ...noEdits,
+      lineEdits: [{ line_no: 1, reply_date: '2026-12-20' }],
+    });
+    expect(result.outcome).toBe('confirmed');
+    expect(result.order.lines[0]?.reply_date).toBe('2026-12-20');
+    expect(result.order.lines[1]?.reply_date).not.toBeNull();
+    const cleared = createFixtureDataSource({ orderSummaries: [awaiting] });
+    const next = await cleared.approveOrder('o1039', {
+      version: 5,
+      ...noEdits,
+      lineEdits: [{ line_no: 2, reply_date: null }],
+    });
+    expect(next.order.lines[1]?.reply_date).toBeNull();
   });
 
   it('awaiting_approval を直さずに承認すると確定 (confirmed)', async () => {

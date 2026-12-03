@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { orderSummary } from '../../test/order-summary';
 import { renderApp } from '../../test/render-app';
-import type { OrderSummary, Role } from '../shared/data/data-source';
+import { ForbiddenError, type OrderSummary, type Role } from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 const summaries: OrderSummary[] = [
@@ -205,14 +205,13 @@ describe('注文一覧: 表', () => {
 });
 
 describe('注文一覧: CSV 出力', () => {
-  it('まだ出していない件数が分からない (本物版) ときは、件数を付けずに出し、押せる', async () => {
+  it('役割が足りず断られたら (403)、「この操作の権限がありません」と出す', async () => {
+    const user = userEvent.setup();
     const fixture = createFixtureDataSource({ orderSummaries: summaries });
-    const dataSource = {
-      ...fixture,
-      getExportStatus: async () => ({ ...(await fixture.getExportStatus()), pending: null }),
-    };
+    const dataSource = { ...fixture, createExport: () => Promise.reject(new ForbiddenError()) };
     renderApp({ path: '/orders', dataSource });
-    expect(await screen.findByRole('button', { name: 'CSVを出力' })).toBeEnabled();
+    await user.click(await screen.findByRole('button', { name: 'CSVを出力（確定 1件）' }));
+    expect(await screen.findByText('この操作の権限がありません')).toBeInTheDocument();
   });
 
   it.each(['approver', 'admin'] as const)('%s には CSV 出力のボタンが出る', async (role) => {
