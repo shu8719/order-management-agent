@@ -405,51 +405,122 @@ describe('注文の確認: 本物版の在庫と回答の下書き', () => {
     expect(radios[1]).not.toHaveAccessibleName(/在庫|おすすめ/);
   });
 
-  it('明細に在庫数を出し、足りない明細には入荷予定とほかの注文の仮引当を出す', async () => {
-    const table = await renderLive((detail) => ({
-      ...detail,
-      lines: detail.lines.map((line) => ({
-        ...line,
-        stock: {
-          on_hand: line.line_no === 1 ? 40 : 1200,
-          as_of: '2026-12-02T15:00:00Z',
-          provisional_others: 160,
-          incoming: line.line_no === 1 ? [{ date: '2026-12-14', quantity: 200 }] : [],
-        },
-      })),
-    }));
-    const first = within(table.getByRole('rowheader', { name: '1' }).closest('tr')!);
-    expect(first.getByText('在庫 40')).toBeInTheDocument();
-    expect(first.getByText(/^入荷予定/)).toHaveTextContent('入荷予定 12/14・200');
-    expect(first.getByText('仮引当 160')).toBeInTheDocument();
-    const second = within(table.getByRole('rowheader', { name: '2' }).closest('tr')!);
-    expect(second.getByText('在庫 1,200')).toBeInTheDocument();
-    expect(second.queryByText(/^入荷予定/)).not.toBeInTheDocument();
+  type Outcome = OrderReview['detail']['lines'][number]['allocation_outcome'];
+
+  const stockOf = (onHand: number) => ({
+    on_hand: onHand,
+    as_of: '2026-12-02T15:00:00Z',
+    provisional_others: 160,
+    incoming: [{ date: '2026-12-14', quantity: 200 }],
   });
 
-  it('在庫係が 1 つも引き当てなかった明細 (引当が無い) も足りない明細として、入荷予定と回答納期の欄を出す', async () => {
-    const table = await renderLive((detail) => ({
+  // 1 行目の在庫係の結果を outcome にし、ほかの行は引き当て済みにした注文 (status は在庫で止まった注文のまま)
+  function withFirstLine(outcome: Outcome, status?: OrderReview['detail']['status']) {
+    return (detail: OrderReview['detail']): OrderReview['detail'] => ({
       ...detail,
+      status: status ?? detail.status,
       lines: detail.lines.map((line) =>
         line.line_no === 1
           ? {
               ...line,
               quantity: 50,
-              allocated_quantity: null,
-              stock: {
-                on_hand: 30,
-                as_of: '2026-12-03T00:00:00Z',
-                provisional_others: 0,
-                incoming: [{ date: '2026-12-14', quantity: 200 }],
-              },
+              allocated_quantity: outcome === 'allocated' ? 50 : null,
+              allocation_outcome: outcome,
+              stock: stockOf(30),
+              reply_date: null,
             }
-          : line,
+          : {
+              ...line,
+              allocated_quantity: line.quantity,
+              allocation_outcome: 'allocated',
+              stock: stockOf(1200),
+            },
       ),
-    }));
+    });
+  }
+
+  async function firstRow(edit: (detail: OrderReview['detail']) => OrderReview['detail']) {
+    const table = await renderLive(edit);
+    return within(table.getByRole('rowheader', { name: '1' }).closest('tr')!);
+  }
+
+  it('明細に在庫数を出し、在庫係の結果が short の明細には、入荷予定・ほかの注文の仮引当・引当 0 を出す', async () => {
+    const table = await renderLive(withFirstLine('short'));
     const first = within(table.getByRole('rowheader', { name: '1' }).closest('tr')!);
     expect(first.getByText('在庫が足りません')).toBeInTheDocument();
+    expect(first.getByText('在庫 30')).toBeInTheDocument();
+    expect(first.getByText(/^引当/)).toHaveTextContent('引当 0 / 50');
     expect(first.getByText(/^入荷予定/)).toHaveTextContent('入荷予定 12/14・200');
-    expect(first.getByLabelText('1行目の回答納期')).toBeInTheDocument();
+    expect(first.getByText('仮引当 160')).toBeInTheDocument();
+    const second = within(table.getByRole('rowheader', { name: '2' }).closest('tr')!);
+    expect(second.getByText('在庫 1,200')).toBeInTheDocument();
+    expect(second.queryByText(/^入荷予定/)).not.toBeInTheDocument();
+    expect(second.queryByLabelText('2行目の回答納期')).not.toBeInTheDocument();
+  });
+
+  it.each<Outcome>(['short', 'no_inventory_info', 'too_late', 'no_lead_time'])(
+    '在庫係の結果が %s の明細は、回答納期を入れられる',
+    async (outcome) => {
+      const first = await firstRow(withFirstLine(outcome));
+      expect(first.getByLabelText('1行目の回答納期')).toBeInTheDocument();
+      // 在庫が足りないと出すのは short だけ
+      expect(first.queryByText('在庫が足りません') !== null).toBe(outcome === 'short');
+      expect(first.queryByText(/^入荷予定/) !== null).toBe(outcome === 'short');
+    },
+  );
+
+  it.each<Outcome>(['allocated', 'make_to_order', null])(
+    '在庫係の結果が %s の明細には、回答納期の欄も「在庫が足りません」も出さない',
+    async (outcome) => {
+      const first = await firstRow(withFirstLine(outcome));
+      expect(first.queryByLabelText('1行目の回答納期')).not.toBeInTheDocument();
+      expect(first.queryByText('在庫が足りません')).not.toBeInTheDocument();
+    },
+  );
+
+  it('差し戻した注文は、引当が無く在庫の行があっても、足りない明細とも回答納期の欄とも出さない', async () => {
+    const first = await firstRow(withFirstLine(null, 'rejected'));
+    expect(first.queryByText('在庫が足りません')).not.toBeInTheDocument();
+    expect(first.queryByText(/^入荷予定/)).not.toBeInTheDocument();
+    expect(first.queryByLabelText('1行目の回答納期')).not.toBeInTheDocument();
+  });
+
+  it('確定した注文は、結果が short のままでも足りない明細と出さない', async () => {
+    const first = await firstRow(withFirstLine('short', 'confirmed'));
+    expect(first.queryByText('在庫が足りません')).not.toBeInTheDocument();
+    expect(first.queryByLabelText('1行目の回答納期')).not.toBeInTheDocument();
+  });
+
+  it('同じ品番がほかの行の候補にあっても、おすすめと在庫数はその行の候補から出す', async () => {
+    const p1001 = { ...candidate, product_id: 'p1', code: 'P-1001', score: 0.9 };
+    await renderLive((detail) => ({
+      ...detail,
+      stage: 'matching',
+      lines: detail.lines.map((line) => {
+        if (line.line_no === 1)
+          return {
+            ...line,
+            product_id: null,
+            product_code: null,
+            allocated_quantity: null,
+            allocation_outcome: null,
+            candidates: [{ ...p1001, on_hand: 1200, recommended: true }],
+          };
+        if (line.line_no === 2)
+          return {
+            ...line,
+            product_id: 'p1',
+            product_code: 'P-1001',
+            candidates: [{ ...p1001, on_hand: 1150, recommended: false }],
+          };
+        return line;
+      }),
+    }));
+    const first = within(await screen.findByRole('group', { name: '1行目の品番の候補' }));
+    expect(first.getByRole('radio')).toHaveAccessibleName(/P-1001.*在庫 1,200.*おすすめ/);
+    const second = within(screen.getByRole('group', { name: '2行目の品番の候補' }));
+    expect(second.getByRole('radio')).toHaveAccessibleName(/P-1001.*在庫 1,150/);
+    expect(second.getByRole('radio')).not.toHaveAccessibleName(/おすすめ/);
   });
 
   it('回答係の下書き (1 行目の件名と本文) を読める', async () => {

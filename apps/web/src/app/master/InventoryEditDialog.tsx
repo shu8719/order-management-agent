@@ -29,7 +29,7 @@ function editOf(row: InventoryRow | undefined, count: string): InventoryEdit | n
 
 // 保存を断られたときの文
 function failureText(error: unknown, edit: InventoryEdit): string {
-  if (error instanceof InvalidRowsError) {
+  if (error instanceof InvalidRowsError && error.rows.length > 0) {
     return rowErrorLines(error, inventoryFieldLabels, [edit]).join('。');
   }
   if (error instanceof ForbiddenError) return forbiddenMessage;

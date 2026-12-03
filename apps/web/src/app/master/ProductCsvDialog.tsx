@@ -26,7 +26,7 @@ const retryText = '登録できませんでした。しばらくしてからも�
 
 // 登録を断られたときの文。行の誤り (422) は、CSV の行番号と項目ごとの文にする
 function failureOf(error: unknown, parsed: Parsed): Failure {
-  if (error instanceof InvalidRowsError) {
+  if (error instanceof InvalidRowsError && error.rows.length > 0) {
     const rowNoOf = (index: number) => parsed.products[index]?.rowNo ?? index + 2;
     const sent = parsed.products.map(productInputOf);
     return {

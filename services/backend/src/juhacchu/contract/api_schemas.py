@@ -103,6 +103,20 @@ class LineStockOut(BaseModel):
     incoming: list[IncomingOut]  # 今日（日本時間）以降。日付の順
 
 
+AllocationOutcome = Literal[
+    "allocated",
+    "short",
+    "no_inventory_info",
+    "make_to_order",
+    "too_late",
+    "no_lead_time",
+    "no_product",
+]
+"""在庫係がその明細をどうしたか。allocated: 引き当てた、short: 在庫が足りない、
+no_inventory_info: 在庫情報なし、make_to_order: 受注生産品で間に合う、too_late: 間に合わない、
+no_lead_time: 製作日数なし、no_product: 品番が決まっていない。"""
+
+
 class OrderLineOut(BaseModel):
     line_no: int
     raw_name: str
@@ -117,6 +131,8 @@ class OrderLineOut(BaseModel):
     allocated_quantity: int | None
     stock: LineStockOut | None  # 在庫品で、在庫の行があるとき
     reply_date: date | None
+    # 在庫係の結果。在庫係がまだ・仮引当を戻した明細（差し戻し・再計算）は null
+    allocation_outcome: AllocationOutcome | None
 
 
 class PageImage(BaseModel):

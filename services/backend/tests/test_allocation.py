@@ -358,6 +358,69 @@ def test_missing_product_and_quantity(a: A) -> None:
     assert [(r.line_no, r.quantity) for r in a.allocations(order)] == [(3, 3)]
 
 
+def outcomes(a: A, order_id: UUID) -> list[str | None]:
+    return [ln.allocation_outcome for ln in a.lines(order_id)]
+
+
+def test_allocation_outcome_is_written_for_every_line(a: A) -> None:
+    """在庫係は明細ごとの結果を `allocation_outcome` に書く（画面が回答納期の欄を出すのに使う）。"""
+    enough = a.product("六角ボルト", on_hand=100)
+    short = a.product("六角ナット", on_hand=1)
+    unknown = a.product("在庫の行が無い品番")
+    in_time = a.product("特注金具", kind="make_to_order", lead_time_days=3)  # 12/9
+    late = a.product("特注シャフト", kind="make_to_order", lead_time_days=5)  # 12/11
+    no_lead = a.product("リード未登録", kind="make_to_order")
+    order = a.order(
+        (enough, 10),
+        (short, 5),
+        (unknown, 1),
+        (in_time, 1),
+        (late, 1),
+        (no_lead, 1),
+        (None, 1),
+        (enough, None),  # 数量の無い行は何もしない
+        requested_date=date(2026, 12, 10),
+    )
+
+    assert a.run(order) == "committed"
+
+    assert outcomes(a, order) == [
+        "allocated",
+        "short",
+        "no_inventory_info",
+        "make_to_order",
+        "too_late",
+        "no_lead_time",
+        "no_product",
+        None,
+    ]
+
+
+def test_allocation_outcome_without_inventory_management_is_no_inventory_info(a: A) -> None:
+    bolt = a.product("六角ボルト", on_hand=100)  # 在庫の行はあるが、在庫を管理しない会社
+    a.manage_inventory(False)
+    order = a.order((bolt, 1))
+
+    assert a.run(order) == "committed"
+
+    assert outcomes(a, order) == ["no_inventory_info"]
+    assert a.allocations(order) == []
+
+
+def test_allocation_outcome_is_rewritten_on_rerun(a: A) -> None:
+    bolt = a.product("六角ボルト", on_hand=10)
+    order = a.order((bolt, 20))
+    assert a.run(order) == "committed"
+    assert outcomes(a, order) == ["short"]
+
+    with a.db.begin() as c:
+        c.execute(text("UPDATE inventory SET on_hand = 50 WHERE product_id = :p"), {"p": bolt})
+    a.requeue(order)
+    assert a.run(order) == "committed"
+
+    assert outcomes(a, order) == ["allocated"]
+
+
 # ---- 受注生産品 ----
 
 

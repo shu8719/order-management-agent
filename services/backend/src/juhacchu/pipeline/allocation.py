@@ -14,6 +14,7 @@ handler は何も読まず、すべてを書き込みのトランザクション
      止める。
    - 受注生産品: 受信日（日本時間）+ 製作日数（営業日）を回答納期の案にし、希望納期に
      間に合わなければ止める。
+   明細ごとの結果を `allocation_outcome` に書く（画面は、これで回答納期の欄を出し分ける）。
 
 回答納期: 人が承認で入れた回答納期（`reply_date_locked`）はそのまま残す。それ以外は在庫係が
 毎回決め直す（引き当てた在庫品は希望納期、無ければ受信日の翌営業日。受注生産品は案の日。
@@ -85,14 +86,21 @@ def release_allocations(
 ) -> None:
     """注文（`line_ids` があればその明細だけ）の有効な仮引当を戻す。行は消さない（DELETE なし）。
 
+    戻した明細の在庫係の結果（`allocation_outcome`）も消す（差し戻した注文や直した明細を
+    「足りない」などと見せない。在庫係がやり直すときに書き直す）。
     呼び出し元は注文の行をロックしておくこと（同じ注文の在庫係と重ならないように）。
     """
     stmt = update(Allocation).where(
         Allocation.order_id == order_id, Allocation.cleared_at.is_(None)
     )
+    lines = update(OrderLine).where(OrderLine.order_id == order_id)
     if line_ids is not None:
         stmt = stmt.where(Allocation.order_line_id.in_(line_ids))
+        lines = lines.where(OrderLine.id.in_(line_ids))
     session.execute(stmt.values(cleared_at=now))
+    session.execute(
+        lines.values(allocation_outcome=None).execution_options(synchronize_session="fetch")
+    )
 
 
 def _lock_available(
@@ -152,8 +160,10 @@ def _allocate(
     reasons: list[str] = []
     out_lines: list[dict[str, object]] = []
     for line in lines:
+        line.allocation_outcome = None
         if line.product_id is None:
             reasons.append(no_product(line.line_no))
+            line.allocation_outcome = "no_product"
             continue
         quantity = line.quantity
         if quantity is None:  # 読取の理由で止まっているはず
@@ -166,6 +176,7 @@ def _allocate(
         if product.kind == "stock":
             if before is None:  # 在庫を管理しない会社、または在庫の行が無い品番
                 reasons.append(no_inventory(line.line_no))
+                line.allocation_outcome = "no_inventory_info"
             elif before >= quantity:
                 session.add(
                     Allocation(
@@ -180,16 +191,22 @@ def _allocate(
                 available[product.id] = before - quantity
                 allocated = quantity
                 proposal = order.requested_date or add_business_days(received, 1)
+                line.allocation_outcome = "allocated"
             else:
                 reasons.append(
                     shortage(line.line_no, product.name, quantity, max(before, 0), entered)
                 )
+                line.allocation_outcome = "short"
         elif product.lead_time_days is None:
             reasons.append(no_lead_time(line.line_no))
+            line.allocation_outcome = "no_lead_time"
         else:
             proposal = add_business_days(received, product.lead_time_days)
             if order.requested_date is not None and proposal > order.requested_date:
                 reasons.append(too_late(line.line_no, proposal, entered))
+                line.allocation_outcome = "too_late"
+            else:
+                line.allocation_outcome = "make_to_order"
         if entered is None:
             line.reply_date = proposal
         out_lines.append(

@@ -1,4 +1,4 @@
-import type { OrderSummary } from '../data/data-source';
+import type { IncomingStock, OrderDetail, OrderSummary } from '../data/data-source';
 import { agentIds, type AgentId } from './agent-state';
 
 // 注文の確認画面の、段階の進み具合・係のせりふ・確認が必要な明細。
@@ -56,37 +56,26 @@ export function speechOf(reasons: readonly string[]): { speech: string | null; r
   return { speech: sentences(first).slice(0, maxSentences).join(''), rest };
 }
 
-/**
- * 在庫係が引当を済ませたか (在庫係で止まった、または回答係より先へ進んだ)。
- * 済ませる前の明細は、引当が無くても足りないとは言わない
- */
-export function allocationRan(order: {
-  readonly stage: OrderSummary['stage'];
-  readonly status: OrderSummary['status'];
-}): boolean {
-  if (order.stage === 'allocation') return order.status === 'needs_review';
-  return order.stage === 'reply' || order.stage === 'done';
+type Outcome = OrderDetail['lines'][number]['allocation_outcome'];
+
+/** 確認できる (直せる・回答納期を入れられる) 注文の状態 */
+export function isReviewable(status: OrderSummary['status']): boolean {
+  return status === 'needs_review' || status === 'awaiting_approval';
 }
 
-interface StockLine {
-  readonly quantity: number | null;
-  readonly allocated_quantity: number | null;
-  /** 品目の在庫の行 (OrderLineOut.stock)。在庫の行が無い品目は null */
-  readonly stock?: object | null;
-}
+const replyDateOutcomes: ReadonlySet<Outcome> = new Set<Outcome>([
+  'short',
+  'no_inventory_info',
+  'too_late',
+  'no_lead_time',
+]);
 
 /**
- * 引当が数量に足りないか。在庫係が 1 つも引き当てなかった在庫品 (引当が無く在庫の行がある) は、
- * 在庫係が済んでいれば (allocated) 引当 0 として数える
+ * 回答納期を人が決める明細か。在庫係の結果 (allocation_outcome) が、在庫が足りない・在庫情報が無い・
+ * 製作日数を足すと間に合わない・製作日数が無い、のどれか (在庫係は「回答納期を決めてください」で止める)
  */
-export function isShort(line: StockLine, allocated = false): boolean {
-  const got = line.allocated_quantity ?? unallocatedOf(line, allocated);
-  return line.quantity !== null && got !== null && got < line.quantity;
-}
-
-// 引当が無い明細の引当の数。在庫係が済んだ在庫品なら 0、ほかは分からない (null)
-function unallocatedOf(line: StockLine, allocated: boolean): number | null {
-  return allocated && line.stock ? 0 : null;
+export function needsReplyDate(line: { readonly allocation_outcome: Outcome }): boolean {
+  return replyDateOutcomes.has(line.allocation_outcome);
 }
 
 export type LineIssue = 'unmatched' | 'shortage' | 'low-confidence';
@@ -96,17 +85,38 @@ export const confidenceThreshold = 0.8;
 
 /**
  * 確認が必要な明細か。品番が決まらない・在庫が足りない・確信度が低い、の順に見る。
- * allocated は在庫係が引当を済ませたか (allocationRan)
+ * 在庫が足りないかは在庫係の結果 (short) だけで決め (引当の数から推し量らない)、確認できる注文
+ * (needs_review・awaiting_approval) でだけ言う
  */
 export function lineIssue(
-  line: StockLine & {
+  line: {
     readonly product_id: string | null;
+    readonly allocation_outcome: Outcome;
     readonly confidence: Readonly<Record<string, number>>;
   },
-  allocated = false,
+  status: OrderSummary['status'],
 ): LineIssue | null {
   if (line.product_id === null) return 'unmatched';
-  if (isShort(line, allocated)) return 'shortage';
+  if (line.allocation_outcome === 'short' && isReviewable(status)) return 'shortage';
   const low = Object.values(line.confidence).some((value) => value < confidenceThreshold);
   return low ? 'low-confidence' : null;
+}
+
+/**
+ * 明細の品目の入荷予定と、ほかの注文の仮引当 (OrderLineOut.stock)。在庫の行がある品目の明細だけ、
+ * 行番号ごと。画面は在庫が足りない明細で出す
+ */
+export function incomingOf(detail: OrderDetail): Record<number, IncomingStock> {
+  return Object.fromEntries(
+    detail.lines.flatMap((line) =>
+      line.stock
+        ? [
+            [
+              line.line_no,
+              { arrivals: line.stock.incoming, provisional: line.stock.provisional_others },
+            ],
+          ]
+        : [],
+    ),
+  );
 }

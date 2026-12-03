@@ -371,10 +371,9 @@ describe('本物版の入口: 注文の API', () => {
     expect(review.receivedAt).toBe('2026-12-02T00:10:00Z');
     expect(review.headerConfidence).toEqual({ orderNumber: 0.97, requestedDate: 0.74 });
     expect(review.failureReason).toBe('文字を読み取れませんでした');
-    expect(review.candidateExtras).toEqual({});
   });
 
-  it('候補の在庫数とおすすめ、明細の入荷予定とほかの注文の仮引当を、注文の詳細から読む', async () => {
+  it('明細の入荷予定とほかの注文の仮引当を、注文の詳細の stock から読む (候補は明細の候補のまま)', async () => {
     const candidate = (product_id: string, on_hand: number | null, recommended: boolean) => ({
       product_id,
       code: product_id.toUpperCase(),
@@ -423,10 +422,10 @@ describe('本物版の入口: 注文の API', () => {
     };
     const { source } = setup(() => json(detail));
     const review = await source.getOrderReview('b');
-    expect(review.candidateExtras).toEqual({
-      p1: { stock: 1200, recommended: true },
-      p2: { stock: null, recommended: false },
-    });
+    expect(review.detail.lines[0]?.candidates.map((c) => [c.on_hand, c.recommended])).toEqual([
+      [1200, true],
+      [null, false],
+    ]);
     expect(review.incoming).toEqual({
       2: { arrivals: [{ date: '2026-12-14', quantity: 200 }], provisional: 160 },
     });
@@ -570,6 +569,13 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
       { index: 0, field: 'kind', type: 'literal_error' },
       { index: null, field: null, type: 'list_type' },
     ]);
+  });
+
+  it('422 の detail が配列でなければ、行の無い InvalidRowsError になる', async () => {
+    const { source } = setup(() => json({ detail: 'invalid' }, 422));
+    const error = await source.putProducts([]).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InvalidRowsError);
+    expect((error as InvalidRowsError).rows).toEqual([]);
   });
 
   it('PUT /customers・/inventory の 422 も InvalidRowsError になる', async () => {

@@ -125,6 +125,27 @@ describe('設定: 取引先', () => {
     expect(customers.queryByText('追加しました')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['思いがけない失敗', new Error('network')],
+    ['行の分からない 422', new InvalidRowsError([])],
+  ])('%sなら、処理しない拒否にせず、もう一度試すよう知らせる', async (_label, failure) => {
+    const fixture = createFixtureDataSource({ role: 'admin' });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderApp({
+      path: '/settings',
+      dataSource: { ...fixture, putCustomers: () => Promise.reject(failure) },
+    });
+    const user = userEvent.setup();
+    const customers = await section('取引先');
+    await user.type(await customers.findByRole('textbox', { name: '取引先コード' }), 'K-100');
+    await user.type(customers.getByRole('textbox', { name: '取引先の名前' }), '新町商事');
+    await user.click(customers.getByRole('button', { name: '取引先を追加' }));
+    expect(
+      await customers.findByText('保存できませんでした。しばらくしてからもう一度お試しください'),
+    ).toBeInTheDocument();
+    logged.mockRestore();
+  });
+
   it('取引先を足すときは、足す 1 件だけを送る (ほかの取引先は送らない)', async () => {
     const { user, dataSource } = renderSettings();
     const put = vi.spyOn(dataSource, 'putCustomers');

@@ -118,12 +118,6 @@ export type ProductInput = components['schemas']['ProductIn'];
 /** 在庫数の手直し (PUT /inventory)。時点を送らなければ今 */
 export type InventoryEdit = components['schemas']['InventoryEdit'];
 
-/** 候補の在庫数と推奨の印 (MatchCandidate.on_hand・recommended)。在庫の行が無い候補の在庫数は null */
-export interface CandidateExtra {
-  readonly stock: number | null;
-  readonly recommended: boolean;
-}
-
 /** 明細の品目の、入荷予定とほかの注文の仮引当 (OrderLineOut.stock)。画面は在庫が足りない明細で出す */
 export interface IncomingStock {
   readonly arrivals: readonly { readonly date: string; readonly quantity: number }[];
@@ -143,8 +137,6 @@ export interface OrderReview {
   readonly receivedAt: string | null;
   /** 取引先・注文番号・希望納期・受信日時の確信度 (0〜1) */
   readonly headerConfidence: Readonly<Partial<Record<HeaderField, number>>>;
-  /** 候補の在庫数と推奨 (product_id ごと) */
-  readonly candidateExtras: Readonly<Record<string, CandidateExtra>>;
   /** 明細の入荷予定とほかの注文の仮引当 (行番号ごと。在庫の行がある品目の明細だけ) */
   readonly incoming: Readonly<Record<number, IncomingStock>>;
   /** 失敗の理由 (failed の注文) */

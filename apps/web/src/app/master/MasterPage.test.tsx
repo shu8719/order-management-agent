@@ -140,6 +140,25 @@ describe('品番マスタ・在庫: 品番マスタの CSV 登録', () => {
     expect(await dataSource.listInventory('CB-100')).toEqual([]);
   });
 
+  it('行の分からない 422 は、もう一度試すよう知らせる', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const putProducts = () => Promise.reject(new InvalidRowsError([]));
+    renderApp({ path: '/master', dataSource: { ...fixture, putProducts } });
+    const user = userEvent.setup();
+    await masterTable();
+    await user.click(screen.getByRole('button', { name: '品番マスタをCSVで登録' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '品番マスタをCSVで登録' }));
+    const csv = [
+      '品番,品名,単位,単価,種類,製作日数',
+      'CB-100,特注ブラケット,個,2400,受注生産品,14',
+    ];
+    await user.upload(dialog.getByLabelText('品番マスタのCSV'), csvFile(csv.join('\n')));
+    await user.click(await dialog.findByRole('button', { name: '登録する' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      '登録できませんでした。しばらくしてからもう一度お試しください',
+    );
+  });
+
   it('登録できる行が無ければ、登録できない', async () => {
     const { user } = renderMaster();
     await masterTable();
@@ -181,6 +200,30 @@ describe('品番マスタ・在庫: 在庫数を直す', () => {
     if (value !== '')
       await user.type(dialog.getByRole('spinbutton', { name: '新しい在庫数' }), value);
     expect(dialog.getByRole('button', { name: '保存' })).toBeDisabled();
+  });
+
+  it.each([
+    ['読み込み中', () => new Promise<never>(() => undefined)],
+    ['読み込めなかった', () => Promise.reject(new Error('network'))],
+  ])('一覧が%sときは、在庫数を直すを押せない', async (_label, listInventory) => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderApp({ path: '/master', dataSource: { ...fixture, listInventory } });
+    expect(await screen.findByRole('button', { name: '在庫数を直す' })).toBeDisabled();
+    logged.mockRestore();
+  });
+
+  it('行の分からない 422 は、もう一度試すよう知らせる', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const putInventory = () => Promise.reject(new InvalidRowsError([]));
+    renderApp({ path: '/master', dataSource: { ...fixture, putInventory } });
+    const user = userEvent.setup();
+    const dialog = await openEdit(user);
+    await user.type(dialog.getByRole('spinbutton', { name: '新しい在庫数' }), '5');
+    await user.click(dialog.getByRole('button', { name: '保存' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      '保存できませんでした。しばらくしてからもう一度お試しください',
+    );
   });
 
   it('サーバーが断ったら (422)、項目の文を出して閉じない', async () => {

@@ -60,6 +60,7 @@ function withProduct(line: Line, productId: string, products: readonly Product[]
     product_code: product?.code ?? null,
     product_name: product?.name ?? null,
     allocated_quantity: line.quantity,
+    allocation_outcome: 'allocated',
     candidates: [],
   };
 }

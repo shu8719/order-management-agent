@@ -781,6 +781,8 @@ export interface components {
         OrderLineOut: {
             /** Allocated Quantity */
             allocated_quantity: number | null;
+            /** Allocation Outcome */
+            allocation_outcome: ("allocated" | "short" | "no_inventory_info" | "make_to_order" | "too_late" | "no_lead_time" | "no_product") | null;
             /** Candidates */
             candidates: components["schemas"]["MatchCandidate"][];
             /** Confidence */

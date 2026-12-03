@@ -168,6 +168,8 @@ class OrderLine(Base):
     product_locked: Mapped[bool] = mapped_column(server_default=text("false"))  # 人が品番を決めた
     # 人が承認で回答納期を入れた（在庫係は上書きしない）
     reply_date_locked: Mapped[bool] = mapped_column(server_default=text("false"))
+    # 在庫係の結果（0007。allocated・short など）。在庫係がまだ・仮引当を戻した明細は NULL
+    allocation_outcome: Mapped[str | None]
 
 
 class Review(Base):

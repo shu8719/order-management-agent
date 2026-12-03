@@ -103,7 +103,8 @@ function InventoryEditOperation({
   rows,
   onChanged,
 }: {
-  rows: readonly InventoryRow[];
+  /** 一覧に出ている品目。読み込み中・読み込めなかったときは null (押せない) */
+  rows: readonly InventoryRow[] | null;
   onChanged: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -112,13 +113,14 @@ function InventoryEditOperation({
       <button
         type="button"
         className="button button-secondary"
+        disabled={rows === null}
         onClick={() => ref.current?.showModal()}
       >
         在庫数を直す
       </button>
       <InventoryEditDialog
         ref={ref}
-        rows={rows}
+        rows={rows ?? []}
         onClose={() => ref.current?.close()}
         onSaved={onChanged}
       />
@@ -143,9 +145,9 @@ function InventoryImportOperation({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-// 一覧に出ている品目 (読み込み中・読み込めなかったときは無い)
-function listedRows(rows: InventoryLoad): readonly InventoryRow[] {
-  return rows === null || rows === 'failed' ? [] : rows;
+// 一覧に出ている品目 (読み込み中・読み込めなかったときは null)
+function listedRows(rows: InventoryLoad): readonly InventoryRow[] | null {
+  return rows === 'failed' ? null : rows;
 }
 
 // admin の操作 (品番マスタの CSV 登録・在庫数の手直し・在庫の取り込み)

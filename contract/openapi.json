@@ -1104,6 +1104,26 @@
             ],
             "title": "Allocated Quantity"
           },
+          "allocation_outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allocated",
+                  "short",
+                  "no_inventory_info",
+                  "make_to_order",
+                  "too_late",
+                  "no_lead_time",
+                  "no_product"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Outcome"
+          },
           "candidates": {
             "items": {
               "$ref": "#/components/schemas/MatchCandidate"
@@ -1229,7 +1249,8 @@
           "confidence",
           "allocated_quantity",
           "stock",
-          "reply_date"
+          "reply_date",
+          "allocation_outcome"
         ],
         "title": "OrderLineOut",
         "type": "object"

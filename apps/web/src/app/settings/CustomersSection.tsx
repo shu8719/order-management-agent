@@ -1,8 +1,8 @@
 import { useId, useRef, useState, type SubmitEvent } from 'react';
 import { useDataSource } from '../shared/data/data-source-context';
-import { InvalidRowsError, type Customer } from '../shared/data/data-source';
+import { ForbiddenError, InvalidRowsError, type Customer } from '../shared/data/data-source';
 import { customerFieldLabels, rowErrorLines } from '../shared/domain/row-errors';
-import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
+import { forbiddenMessage } from '../shared/ui/forbidden-message';
 import { customerDuplicatesOf, newCustomerOf, type CustomerFields } from './settings-form';
 import { SaveActions, SettingsSection } from './SettingsSection';
 import { useSaving } from './use-saving';
@@ -76,6 +76,19 @@ function TextField({ label, value, type, required, duplicateMessage, onChange }:
 
 const emptyFields: CustomerFields = { code: '', name: '', email: '' };
 
+const retryMessage = '保存できませんでした。しばらくしてからもう一度お試しください';
+
+// 足せなかったときの文。断られた行 (422) は項目ごとの文、役割が足りなければ「この操作の権限がありません」、
+// ほか (行の分からない 422 を含む) は、もう一度試すよう知らせる (処理しない拒否にしない)
+function failureMessage(error: unknown, sent: readonly unknown[]): string {
+  if (error instanceof InvalidRowsError && error.rows.length > 0) {
+    return rowErrorLines(error, customerFieldLabels, sent).join('。');
+  }
+  if (error instanceof ForbiddenError) return forbiddenMessage;
+  console.error(error);
+  return retryMessage;
+}
+
 function AddCustomerForm({
   customers,
   onAdded,
@@ -87,11 +100,8 @@ function AddCustomerForm({
   const [fields, setFields] = useState(emptyFields);
   // 送った行 (断られた行の文を作るのに使う)
   const sent = useRef<readonly unknown[]>([]);
-  // 断られた行 (422) は項目ごとの文、役割が足りなければ「この操作の権限がありません」
   const { saving, saved, error, save, edited } = useSaving((caught) =>
-    caught instanceof InvalidRowsError
-      ? rowErrorLines(caught, customerFieldLabels, sent.current).join('。')
-      : forbiddenMessageOf(caught),
+    failureMessage(caught, sent.current),
   );
   const duplicates = customerDuplicatesOf(customers, fields);
 

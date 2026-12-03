@@ -80,7 +80,7 @@ pnpm emulators:seed stop sato  # 利用者を停止 (購読が断られ、ログ
 - 登録 (admin): `PUT /products`・`PUT /customers` は ID の無い `ProductIn[]`・`CustomerIn[]` を送り、code で入れるか更新する (送らなかった行は消さない)。画面は CSV の行だけ・足す取引先 1 件だけを送る。`PUT /inventory` は `InventoryEdit[] {product_id, on_hand}` (時点はサーバーの今)。品番マスタ・在庫の `在庫数を直す` から送る。
 - 登録の `422` は `RowErrorsOut {detail: [{loc: ["body", 行の位置 (0 始まり), 項目名], msg, type}]}`。入口は `InvalidRowsError {rows: [{index, field, type}]}` にし、画面は `loc`・`type`・送った値から日本語の文を作る (`msg` は出さない。文の表は `docs/spec/ui-spec.md` 3.8)。
 - 取引先コードの重なりは、backend と同じく前後の空白を除いて比べ、大文字小文字を区別する (`C001` と `c001` は別)。
-- 注文の確認 (`GET /orders/{id}`): 候補の `MatchCandidate.on_hand`・`recommended` (入口の `candidateExtras`)、明細の `OrderLineOut.stock {on_hand, as_of, provisional_others, incoming}` (入口の `incoming`。画面は明細の在庫数と、足りない明細の入荷予定・ほかの注文の仮引当)、`allocated_quantity`、回答係の下書き `reply_draft` (1 行目が `件名: …`)。在庫係が 1 つも引き当てられなかった在庫品の明細は `allocated_quantity` が `null` なので、在庫係のあと (`allocationRan`) で在庫の行があれば、引当 0 の足りない明細として扱う。
+- 注文の確認 (`GET /orders/{id}`): 候補の `MatchCandidate.on_hand`・`recommended` (画面は各明細の候補からそのまま読む。同じ品番がほかの明細の候補にあっても混ざらない)、明細の `OrderLineOut.stock {on_hand, as_of, provisional_others, incoming}` (入口の `incoming`。画面は明細の在庫数と、足りない明細の入荷予定・ほかの注文の仮引当)、`allocated_quantity`、在庫係の結果 `allocation_outcome` (`allocated`・`short`・`no_inventory_info`・`make_to_order`・`too_late`・`no_lead_time`・`no_product`。仮引当を戻した明細と在庫係がまだの明細は `null`)、回答係の下書き `reply_draft` (1 行目が `件名: …`)。`在庫が足りません` と入荷予定は `short` だけ、回答納期の欄は `short`・`no_inventory_info`・`too_late`・`no_lead_time` で、どちらも確認できる注文 (`needs_review`・`awaiting_approval`) だけに出す。
 - 読み込み・ダウンロードの失敗: 品番マスタ・在庫の一覧を読み込めなければ `品番マスタ・在庫を読み込めませんでした。…`、CSV のダウンロードに失敗したら `CSVをダウンロードできませんでした。…` (`403` は `この操作の権限がありません`) を出す (処理しない Promise の拒否にしない)。
 
 ## まだ無いもの

@@ -585,6 +585,31 @@ def test_reply_date_locked_column(migrator_engine: Engine) -> None:
     assert "reply_date_locked" in OrderLine.__table__.columns
 
 
+def test_allocation_outcome_column(migrator_engine: Engine) -> None:
+    """明細ごとの在庫係の結果（0007）。NULL は在庫係がまだ・戻した明細。"""
+    with migrator_engine.begin() as c:
+        column = c.execute(
+            text(
+                "select data_type, is_nullable from information_schema.columns"
+                " where table_name = 'order_lines' and column_name = 'allocation_outcome'"
+            )
+        ).one_or_none()
+        checks = (
+            c.execute(
+                text(
+                    "select pg_get_constraintdef(oid) from pg_constraint"
+                    " where conrelid = 'order_lines'::regclass and contype = 'c'"
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert column is not None
+    assert tuple(column) == ("text", "YES")
+    assert any("allocation_outcome" in d and "no_lead_time" in d for d in checks)
+    assert "allocation_outcome" in OrderLine.__table__.columns
+
+
 def test_cross_tenant_fk_rejected(
     app_engine: Engine, two_tenants_with_new_rows: tuple[UUID, UUID, UUID, UUID]
 ) -> None:

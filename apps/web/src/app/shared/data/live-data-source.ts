@@ -5,6 +5,7 @@ import { ApiError, unwrap, type ApiClient, type FetchResult } from '../live/api-
 import type { FirestoreReader } from '../live/firestore-reader';
 import { subscribeActivity, subscribeStats, subscribeSummaries } from '../live/live-subscriptions';
 import type { Session } from '../live/session';
+import { incomingOf } from '../domain/review-detail';
 import { tokyoDateOf } from '../time/tokyo-time';
 import {
   InvalidEditError,
@@ -18,7 +19,6 @@ import {
   VersionConflictError,
   type DataSource,
   type HeaderField,
-  type IncomingStock,
   type InventoryRow,
   type OrderDetail,
   type OrderListQuery,
@@ -168,38 +168,12 @@ function headerConfidenceOf(detail: OrderDetail): OrderReview['headerConfidence'
   );
 }
 
-// 候補の在庫数と推奨 (product_id ごと)
-function candidateExtrasOf(detail: OrderDetail): OrderReview['candidateExtras'] {
-  return Object.fromEntries(
-    detail.lines.flatMap((line) =>
-      line.candidates.map((c) => [c.product_id, { stock: c.on_hand, recommended: c.recommended }]),
-    ),
-  );
-}
-
-// 明細の品目の入荷予定と、ほかの注文の仮引当 (在庫の行がある品目の明細だけ。行番号ごと)
-function incomingOf(detail: OrderDetail): Record<number, IncomingStock> {
-  return Object.fromEntries(
-    detail.lines.flatMap((line) =>
-      line.stock
-        ? [
-            [
-              line.line_no,
-              { arrivals: line.stock.incoming, provisional: line.stock.provisional_others },
-            ],
-          ]
-        : [],
-    ),
-  );
-}
-
 /** 注文の詳細から、確認画面の内容を作る */
 export function orderReviewOf(detail: OrderDetail): OrderReview {
   return {
     detail,
     receivedAt: detail.received_at,
     headerConfidence: headerConfidenceOf(detail),
-    candidateExtras: candidateExtrasOf(detail),
     incoming: incomingOf(detail),
     failureReason: detail.failure_reason,
   };

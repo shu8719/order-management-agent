@@ -1,11 +1,17 @@
 import { useId } from 'react';
-import type { CandidateExtra, OrderDetail, OrderReview, Product } from '../shared/data/data-source';
+import type { OrderDetail, OrderReview, Product } from '../shared/data/data-source';
 import type { LineDraft } from '../shared/domain/order-edit';
-import { allocationRan, lineIssue, type LineIssue } from '../shared/domain/review-detail';
+import {
+  isReviewable,
+  lineIssue,
+  needsReplyDate,
+  type LineIssue,
+} from '../shared/domain/review-detail';
 import { formatMonthDay } from '../shared/time/tokyo-time';
 import './LinesTable.css';
 
 type Line = OrderDetail['lines'][number];
+type Candidate = Line['candidates'][number];
 
 interface LinesTableProps {
   review: OrderReview;
@@ -32,38 +38,33 @@ const issueLabels = {
   'low-confidence': '読み取りの確信度が低めです',
 } as const;
 
-// 候補の在庫数 (在庫の行がある候補だけ) と、推奨の候補の「おすすめ」の札
-function CandidateExtraNote({ extra }: { extra: CandidateExtra | undefined }) {
-  if (!extra) return null;
+// その行の候補の在庫数 (在庫の行がある候補だけ) と、推奨の候補の「おすすめ」の札
+function CandidateNote({ candidate }: { candidate: Candidate }) {
   return (
     <>
-      {extra.stock !== null && (
-        <span className="candidate-card-stock">在庫 {extra.stock.toLocaleString('ja-JP')}</span>
+      {candidate.on_hand !== null && (
+        <span className="candidate-card-stock">
+          在庫 {candidate.on_hand.toLocaleString('ja-JP')}
+        </span>
       )}
-      {extra.recommended && <span className="candidate-card-tag">おすすめ</span>}
+      {candidate.recommended && <span className="candidate-card-tag">おすすめ</span>}
     </>
   );
 }
 
 // 品番が決まらない行の候補 (最大 3 件)。ラジオボタンの集まりで、矢印キーで選べる (ネイティブの振る舞い)
-function CandidateCards({
-  line,
-  draft,
-  review,
-  onChange,
-}: Omit<LineProps, 'products' | 'editable'>) {
+function CandidateCards({ line, draft, onChange }: Omit<LineProps, 'products' | 'editable'>) {
   const name = useId();
   return (
     <fieldset className="candidate-cards">
       <legend className="candidate-cards-legend">{line.line_no}行目の品番の候補</legend>
       <div className="candidate-cards-list">
         {line.candidates.slice(0, 3).map((candidate) => {
-          const extra = review.candidateExtras[candidate.product_id];
           return (
             <label
               key={candidate.product_id}
               className="candidate-card"
-              data-recommended={extra?.recommended}
+              data-recommended={candidate.recommended}
             >
               <input
                 className="candidate-card-input"
@@ -81,7 +82,7 @@ function CandidateCards({
               />
               <span className="candidate-card-code">{candidate.code}</span>
               <span className="candidate-card-name">{candidate.name}</span>
-              <CandidateExtraNote extra={extra} />
+              <CandidateNote candidate={candidate} />
             </label>
           );
         })}
@@ -162,23 +163,28 @@ function QuantityCell({ line, draft, editable, onChange }: LineProps) {
   );
 }
 
-// 在庫が足りない明細: 入荷予定とその品目の仮引当を並べ、回答納期を入れる
-function ShortageInfo({ line, draft, review, editable, onChange }: LineProps) {
-  const id = useId();
+// 在庫が足りない明細の参考: 入荷予定と、その品目のほかの注文の仮引当
+function IncomingInfo({ line, review }: LineProps) {
   const incoming = review.incoming[line.line_no];
+  if (!incoming) return null;
   return (
-    <div className="lines-shortage">
-      {incoming && (
-        <ul className="lines-incoming">
-          {incoming.arrivals.map((arrival) => (
-            <li key={arrival.date}>
-              入荷予定 <time dateTime={arrival.date}>{formatMonthDay(arrival.date)}</time>・
-              {arrival.quantity.toLocaleString('ja-JP')}
-            </li>
-          ))}
-          <li>仮引当 {incoming.provisional.toLocaleString('ja-JP')}</li>
-        </ul>
-      )}
+    <ul className="lines-incoming">
+      {incoming.arrivals.map((arrival) => (
+        <li key={arrival.date}>
+          入荷予定 <time dateTime={arrival.date}>{formatMonthDay(arrival.date)}</time>・
+          {arrival.quantity.toLocaleString('ja-JP')}
+        </li>
+      ))}
+      <li>仮引当 {incoming.provisional.toLocaleString('ja-JP')}</li>
+    </ul>
+  );
+}
+
+// 回答納期を人が決める明細 (在庫係の結果が short・no_inventory_info・too_late・no_lead_time) の回答納期
+function ReplyDateField({ line, draft, editable, onChange }: LineProps) {
+  const id = useId();
+  return (
+    <div className="lines-reply-date">
       <label htmlFor={id}>{line.line_no}行目の回答納期</label>
       {editable ? (
         <input
@@ -193,6 +199,18 @@ function ShortageInfo({ line, draft, review, editable, onChange }: LineProps) {
       )}
     </div>
   );
+}
+
+// 明細の品目の在庫数 (在庫の行がある品目だけ)
+function LineStock({ line }: { line: Line }) {
+  if (!line.stock) return null;
+  return <span className="lines-stock">在庫 {line.stock.on_hand.toLocaleString('ja-JP')}</span>;
+}
+
+// 引当の数。在庫が足りず在庫係が引き当てなかった明細 (short) は 0
+function allocatedText(line: Line): string {
+  if (line.allocated_quantity !== null) return String(line.allocated_quantity);
+  return line.allocation_outcome === 'short' ? '0' : '—';
 }
 
 function confidenceText(line: Line): string {
@@ -222,18 +240,19 @@ function IssueNote({ issue }: { issue: LineIssue | null }) {
   return issue ? <span className="lines-issue">{issueLabels[issue]}</span> : null;
 }
 
-// 在庫数 (在庫の行がある品目)・引当の数と、在庫が足りない明細では入荷予定・仮引当・回答納期
+// 在庫数 (在庫の行がある品目)・引当の数と、在庫が足りない明細の入荷予定・仮引当、
+// 回答納期を人が決める明細の回答納期 (確認できる注文だけ)
 function AllocationCell(props: LineProps & { issue: LineIssue | null }) {
-  const { line, draft, issue } = props;
+  const { line, draft, issue, review } = props;
+  const askDate = isReviewable(review.detail.status) && needsReplyDate(line);
   return (
     <td>
-      {line.stock && (
-        <span className="lines-stock">在庫 {line.stock.on_hand.toLocaleString('ja-JP')}</span>
-      )}
+      <LineStock line={line} />
       <span className="lines-allocation">
-        引当 {line.allocated_quantity ?? '—'} / {draft.quantity ?? '—'}
+        引当 {allocatedText(line)} / {draft.quantity ?? '—'}
       </span>
-      {issue === 'shortage' && <ShortageInfo {...props} />}
+      {issue === 'shortage' && <IncomingInfo {...props} />}
+      {askDate && <ReplyDateField {...props} />}
     </td>
   );
 }
@@ -251,7 +270,7 @@ function CandidatesRow(props: LineProps & { issue: LineIssue | null }) {
 }
 
 function LineRows(props: LineProps) {
-  const issue = lineIssue(props.line, allocationRan(props.review.detail));
+  const issue = lineIssue(props.line, props.review.detail.status);
   return (
     <>
       <tr className="lines-row" data-issue={issue ?? undefined}>

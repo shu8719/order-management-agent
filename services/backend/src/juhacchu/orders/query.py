@@ -300,6 +300,7 @@ def get_order_detail(session: Session, order_id: UUID, now: datetime) -> OrderDe
             allocated_quantity=allocated.get(ln.id),
             stock=stock_of(p),
             reply_date=ln.reply_date,
+            allocation_outcome=ln.allocation_outcome,  # pyright: ignore[reportArgumentType]  # DB の CHECK が保証
         )
         for ln, p in line_rows
     ]

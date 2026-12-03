@@ -434,6 +434,20 @@ def active_allocations(operator_engine: Engine, order_id: UUID) -> list[tuple[in
     return [(n, q) for n, q in rows]
 
 
+def line_outcomes(operator_engine: Engine, order_id: UUID) -> list[str | None]:
+    """明細ごとの在庫係の結果（行番号の順）。"""
+    with operator_engine.connect() as c:
+        return list(
+            c.execute(
+                text(
+                    "SELECT allocation_outcome FROM order_lines WHERE order_id = :o"
+                    " ORDER BY line_no"
+                ),
+                {"o": order_id},
+            ).scalars()
+        )
+
+
 def cleared_count(operator_engine: Engine, order_id: UUID) -> int:
     with operator_engine.connect() as c:
         return c.execute(
@@ -460,12 +474,16 @@ def test_reject_releases_allocations(world: World, operator_engine: Engine) -> N
         ).scalar_one()
     assert cleared_at == world.clock.now()
     assert [ln["allocated_quantity"] for ln in r.json()["lines"]] == [None, None]
+    # 戻した明細の在庫係の結果も消す（差し戻した注文を「足りない」と見せない）
+    assert [ln["allocation_outcome"] for ln in r.json()["lines"]] == [None, None]
+    assert line_outcomes(operator_engine, world.order_id) == [None, None]
 
 
 def test_recompute_releases_then_reallocates(world: World, operator_engine: Engine) -> None:
     _allocate_two_lines(world, operator_engine)
     detail = world.get(f"/orders/{world.order_id}").json()
     assert [ln["allocated_quantity"] for ln in detail["lines"]] == [10, 5]
+    assert [ln["allocation_outcome"] for ln in detail["lines"]] == ["allocated", "allocated"]
 
     r = approve(world, lines=[{"line_no": 1, "quantity": 18}])
 
@@ -475,6 +493,8 @@ def test_recompute_releases_then_reallocates(world: World, operator_engine: Engi
     # 直していない明細の仮引当は、在庫係が引き当て直すまで持っておく
     assert active_allocations(operator_engine, world.order_id) == [(2, 5)]
     assert cleared_count(operator_engine, world.order_id) == 1
+    # 直した明細だけ、在庫係の結果を消す
+    assert line_outcomes(operator_engine, world.order_id) == [None, "allocated"]
 
     drive(world)
 
@@ -484,6 +504,7 @@ def test_recompute_releases_then_reallocates(world: World, operator_engine: Engi
     assert cleared_count(operator_engine, world.order_id) == 2
     detail = world.get(f"/orders/{world.order_id}").json()
     assert [ln["allocated_quantity"] for ln in detail["lines"]] == [18, 5]
+    assert [ln["allocation_outcome"] for ln in detail["lines"]] == ["allocated", "allocated"]
 
 
 def test_approve_customer_edit_recomputes_from_matching(
