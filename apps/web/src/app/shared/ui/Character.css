@@ -1,0 +1,94 @@
+@layer components {
+  .character {
+    display: block;
+    overflow: visible;
+    stroke: var(--s-color-outline);
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .character-body {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+  }
+
+  .character-suit {
+    fill: var(--s-color-office-suit);
+    stroke-width: 2;
+  }
+
+  .character-shirt {
+    fill: var(--s-color-office-shirt);
+    stroke-width: 1.6;
+  }
+
+  /* ネクタイと社員証の帯は係の色 (親の --agent-color)。課長は赤系 (えんじ) */
+  .character-tie,
+  .character-badge-band {
+    fill: var(--agent-color, var(--s-color-agent-manager));
+    stroke-width: 1.2;
+  }
+
+  .character-badge {
+    fill: var(--s-color-office-paper);
+    stroke-width: 1.4;
+  }
+
+  .character-face {
+    fill: var(--s-color-office-skin);
+    stroke-width: 2;
+  }
+
+  .character-hair {
+    fill: var(--s-color-office-hair);
+    stroke: none;
+  }
+
+  .character-hair-outlined {
+    stroke: var(--s-color-outline);
+    stroke-width: 2;
+  }
+
+  .character-glasses {
+    fill: var(--s-color-office-paper);
+    stroke-width: 1.8;
+  }
+
+  .character-ink {
+    fill: var(--s-color-outline);
+    stroke: none;
+  }
+
+  .character-line {
+    fill: none;
+    stroke-width: 1.8;
+  }
+
+  .character-cheek {
+    fill: var(--s-color-office-cheek);
+    stroke: none;
+    opacity: 0.45;
+  }
+
+  /* 繰り返しの小さな動き。utilities.css の prefers-reduced-motion で止まる */
+  .character[data-motion='typing'] .character-body {
+    animation: character-typing 0.45s ease-in-out infinite alternate;
+  }
+
+  .character[data-motion='breathing'] .character-body {
+    animation: character-breathing 3.2s ease-in-out infinite;
+  }
+
+  @keyframes character-typing {
+    to {
+      translate: 0 2px;
+      rotate: 1deg;
+    }
+  }
+
+  @keyframes character-breathing {
+    50% {
+      scale: 1 1.025;
+    }
+  }
+}

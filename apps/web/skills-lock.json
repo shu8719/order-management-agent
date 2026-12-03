@@ -10,9 +10,10 @@
     },
     "retrieving-developer-knowledge": {
       "source": "google/skills",
+      "commit": "06c18f1373abf67eae618eb43ce6a82ba345542b",
       "sourceType": "github",
       "skillPath": "skills/developers/retrieving-developer-knowledge/SKILL.md",
-      "computedHash": "f4ac5fd363551ef83a6151b9455332fda818fc74507d78193988d8dcadc813b2"
+      "computedHash": "66b5eb52bacc6b60efd80034ff58fb0e22977ea9db685628e1681301490d82ca"
     }
   }
 }

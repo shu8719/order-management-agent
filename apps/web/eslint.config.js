@@ -10,6 +10,7 @@ import tseslint from 'typescript-eslint';
 export default defineConfig([
   globalIgnores([
     'dist',
+    'dist-admin',
     'playwright-report',
     'test-results',
     'coverage',
@@ -67,6 +68,25 @@ export default defineConfig([
     },
   },
   {
+    // テストは、アプリ全体を描画する補助 (src/test/) も使ってよい
+    files: ['src/app/*/**/*.test.{ts,tsx}'],
+    ignores: ['src/app/shared/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\./(?!app-state$|shared/|\\.\\./test/)',
+              message:
+                'feature は app-state.tsx と shared/ にだけ依存する (テストは src/test/ も可)。',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['src/app/shared/**/*.{ts,tsx}'],
     ignores: ['src/app/shared/domain/**'],
     rules: {
@@ -95,6 +115,24 @@ export default defineConfig([
               message: 'shared/ は app-state.tsx と feature に依存しない。',
             },
             { regex: '^react(-dom)?(/|$)', message: 'shared/domain/ は React に依存しない。' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // shared/ のテストも、テスト用の補助 (src/test/) を使ってよい
+    files: ['src/app/shared/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\./\\.\\./(?!(\\.\\./)*test/)',
+              message:
+                'shared/ は app-state.tsx と feature に依存しない (テストは src/test/ も可)。',
+            },
           ],
         },
       ],

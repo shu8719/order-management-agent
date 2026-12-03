@@ -1,0 +1,52 @@
+import { Link } from 'react-router';
+import './SidePanel.css';
+
+export interface ReviewQueueItem {
+  readonly id: string;
+  readonly receiptNo: number;
+  readonly customerName: string;
+  readonly reason: string;
+  readonly wait: string;
+}
+
+interface ReviewQueuePanelProps {
+  /** 待ち時間の長い順 */
+  items: readonly ReviewQueueItem[];
+  /** 出しきれなかった件数 */
+  hidden: number;
+}
+
+const reviewPath = (id: string) => `/orders/${id}/review`;
+
+export function ReviewQueuePanel({ items, hidden }: ReviewQueuePanelProps) {
+  const first = items[0];
+  return (
+    <section className="side-panel" aria-labelledby="review-queue-title">
+      <h2 id="review-queue-title" className="side-panel-title">
+        確認待ち
+      </h2>
+      {first ? (
+        <>
+          <ul className="review-queue-list">
+            {items.map((item) => (
+              <li key={item.id} className="review-queue-item">
+                <Link className="review-queue-number" to={reviewPath(item.id)}>
+                  #{item.receiptNo}
+                </Link>
+                <span className="review-queue-customer">{item.customerName}</span>
+                <span className="review-queue-reason">{item.reason}</span>
+                <span className="review-queue-wait">{item.wait}</span>
+              </li>
+            ))}
+          </ul>
+          {hidden > 0 && <p className="side-panel-note">ほか{hidden}件</p>}
+          <Link className="button button-primary side-panel-action" to={reviewPath(first.id)}>
+            確認を始める
+          </Link>
+        </>
+      ) : (
+        <p className="side-panel-empty">確認待ちの注文はありません</p>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,232 @@
+import type { components } from '../contract/api';
+import type { ActivityDoc, MemberDoc, OrderSummaryDoc, StatsDoc } from '../contract/firestore';
+import type { OrderTab } from '../domain/order-tabs';
+import type { UploadRejectCode } from '../domain/upload';
+
+// 画面が読むデータの形は、contract/ から生成した型から作る (生成型は手で編集しない)。
+
+export type Role = MemberDoc['role'];
+
+export const roles: readonly Role[] = ['admin', 'approver', 'viewer'];
+
+/** ログイン中の利用者 (docs/prd.md 「CurrentUser」)。 */
+export interface CurrentUser {
+  readonly uid: string;
+  readonly displayName: string;
+  readonly role: Role;
+  readonly tenantName: string;
+}
+
+/** 注文の要約。Firestore の文書 ID を id に持つ (docs/prd.md 「OrderSummary」)。 */
+export type OrderSummary = OrderSummaryDoc & { readonly id: string };
+
+export type Stats = StatsDoc;
+
+/** 活動ログの 1 件。Firestore の文書 ID を id に持つ。 */
+export type Activity = ActivityDoc & { readonly id: string };
+
+export type DocumentUploadResponse = components['schemas']['DocumentUploadResponse'];
+
+export type Unsubscribe = () => void;
+
+export type OrderSort = 'newest' | 'oldest';
+
+/** 注文一覧の問い合わせ。期間は受信日 (東京の日付、YYYY-MM-DD、両端を含む)。空文字は指定なし */
+export interface OrderListQuery {
+  readonly tab: OrderTab;
+  readonly q: string;
+  readonly from: string;
+  readonly to: string;
+  readonly sort: OrderSort;
+  readonly page: number;
+}
+
+export interface OrderListPage {
+  readonly items: readonly OrderSummary[];
+  /** 絞り込んだ注文の総数 (ページ送りに使う) */
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
+  /** 検索と期間で絞ったうえでの、タブごとの件数 */
+  readonly counts: Readonly<Record<OrderTab, number>>;
+}
+
+export type OrderDetail = components['schemas']['OrderDetail'];
+
+export type ExportRecord = components['schemas']['ExportOut'];
+
+export interface ExportStatus {
+  /**
+   * まだ出力していない確定の注文の件数 (CSVを出力（確定 {N}件）の N)。
+   * 本物版は API (GET /exports) から読めないので null
+   */
+  readonly pending: number | null;
+  /** 過去の出力。新しい順 */
+  readonly exports: readonly ExportRecord[];
+}
+
+export interface BatchApproveItem {
+  readonly orderId: string;
+  /** 画面に表示していた版番号 */
+  readonly version: number;
+}
+
+export type BatchApproveResult = components['schemas']['BatchApproveResponse'];
+
+export type CustomerRef = components['schemas']['CustomerRef'];
+
+/** 取引先 (GET /customers)。名前のほか、メールと FAX の宛先を持つ */
+export type Customer = components['schemas']['CustomerOut'];
+
+export type TenantSettings = components['schemas']['TenantSettings'];
+
+export type User = components['schemas']['UserOut'];
+
+export type InviteInput = components['schemas']['InviteRequest'];
+
+export type InventoryImportDraft = components['schemas']['InventoryImportDraft'];
+
+export type ApplyImportRequest = components['schemas']['ApplyImportRequest'];
+
+/**
+ * 品番マスタ・在庫の一覧の 1 行。仮引当数と入荷予定は contract (GET /inventory) にまだ無いので、
+ * 架空データ版だけが持つ (本物版では null と空)。
+ */
+export interface InventoryRow {
+  readonly product: components['schemas']['ProductOut'];
+  readonly onHand: number | null;
+  /** 在庫数の時点 (日付) */
+  readonly asOf: string | null;
+  readonly provisional: number | null;
+  readonly incoming: readonly { readonly date: string; readonly quantity: number }[];
+}
+
+/** 最後の有効な管理者を停止しようとして断られたとき (409 last_admin) に投げる。 */
+export class LastAdminError extends Error {
+  constructor() {
+    super('last admin');
+    this.name = 'LastAdminError';
+  }
+}
+
+export type Product = components['schemas']['ProductOut'];
+
+/** 候補の在庫数と推奨の印 (contract の MatchCandidate にまだ無い。架空データ版だけが持つ) */
+export interface CandidateExtra {
+  readonly stock: number;
+  readonly recommended: boolean;
+}
+
+/** 在庫が足りない明細の、入荷予定とその品目の仮引当 (contract にまだ無い。架空データ版だけが持つ) */
+export interface IncomingStock {
+  readonly arrivals: readonly { readonly date: string; readonly quantity: number }[];
+  /** その品目の、ほかの注文の仮引当の合計 */
+  readonly provisional: number;
+}
+
+export type HeaderField = 'customer' | 'orderNumber' | 'requestedDate' | 'receivedAt';
+
+/**
+ * 注文の確認画面が読む内容。contract の OrderDetail に、画面に要るのに contract にまだ無い値を添える
+ * (架空データ版だけが持つ。本物版では空。contract の変更はバックエンドの段 2 で行う)。
+ */
+export interface OrderReview {
+  readonly detail: OrderDetail;
+  /** 受信日時。contract の OrderDetail に無いので、本物版は購読中の要約から引く (無ければ null) */
+  readonly receivedAt: string | null;
+  /** 取引先・注文番号・希望納期・受信日時の確信度 (0〜1) */
+  readonly headerConfidence: Readonly<Partial<Record<HeaderField, number>>>;
+  /** 候補の在庫数と推奨 (product_id ごと) */
+  readonly candidateExtras: Readonly<Record<string, CandidateExtra>>;
+  /** 在庫が足りない明細の入荷予定と仮引当 (行番号ごと) */
+  readonly incoming: Readonly<Record<number, IncomingStock>>;
+  /** 失敗の理由 (failed の注文) */
+  readonly failureReason: string | null;
+}
+
+export interface ApproveInput {
+  /** 画面に表示していた版番号 */
+  readonly version: number;
+  readonly lineEdits: readonly components['schemas']['LineEdit'][];
+  readonly headerEdit: components['schemas']['HeaderEdit'] | null;
+  /** 回答納期 (contract の LineEdit にまだ無い) */
+  readonly replyDates: readonly { readonly lineNo: number; readonly replyDate: string | null }[];
+}
+
+export type ApproveResult = components['schemas']['ApproveResponse'];
+
+/** 版番号が今の値と違い、操作を断られたときに投げる (ほかの担当者が先に更新した)。 */
+export class VersionConflictError extends Error {
+  constructor() {
+    super('version conflict');
+    this.name = 'VersionConflictError';
+  }
+}
+
+/** サーバーがアップロードを断ったとき (400 UploadErrorResponse) に投げる。 */
+export class UploadRejectedError extends Error {
+  readonly code: UploadRejectCode;
+
+  constructor(code: UploadRejectCode) {
+    super(`upload rejected: ${code}`);
+    this.name = 'UploadRejectedError';
+    this.code = code;
+  }
+}
+
+/**
+ * 画面がデータを読む唯一の入口。架空データ版 (fixture-data-source.ts) と
+ * 本物版 (live-data-source.ts) が同じ形で実装する。
+ * 購読は、登録したらすぐに今の値を 1 回渡し、そのあと変わるたびに渡す。
+ */
+export interface DataSource {
+  getCurrentUser(): CurrentUser;
+  subscribeOrderSummaries(listener: (summaries: readonly OrderSummary[]) => void): Unsubscribe;
+  /** 本日の数字。まだ集計が無いときは null を渡す。 */
+  subscribeStats(listener: (stats: Stats | null) => void): Unsubscribe;
+  /** 活動ログを新しい順に渡す。 */
+  subscribeActivity(listener: (activity: readonly Activity[]) => void): Unsubscribe;
+  /** 注文書を送る。サーバーが断ったら UploadRejectedError を投げる */
+  uploadDocument(file: File): Promise<DocumentUploadResponse>;
+  /** 注文一覧 (ページ送り・検索・期間・絞り込み) */
+  listOrders(query: OrderListQuery): Promise<OrderListPage>;
+  /** 注文の詳細 (明細・原本のページ画像など) */
+  getOrder(id: string): Promise<OrderDetail>;
+  /** 問題なしの最終承認待ちをまとめて承認する。版番号が違うものなどは skipped に入る */
+  approveBatch(items: readonly BatchApproveItem[]): Promise<BatchApproveResult>;
+  getExportStatus(): Promise<ExportStatus>;
+  /** まだ出力していない確定の注文を CSV に出力する */
+  createExport(): Promise<ExportRecord>;
+  /** 過去の出力の CSV を取り直す (何度でも同じ内容) */
+  downloadExport(id: string): Promise<Blob>;
+  /** 注文の確認画面の内容 */
+  getOrderReview(id: string): Promise<OrderReview>;
+  /** 承認する (承認して再開・承認・修正して承認・修正して再計算)。版番号が違えば VersionConflictError */
+  approveOrder(id: string, input: ApproveInput): Promise<ApproveResult>;
+  /** 差し戻す。版番号が違えば VersionConflictError */
+  rejectOrder(
+    id: string,
+    input: { readonly reason: string; readonly version: number },
+  ): Promise<OrderDetail>;
+  /** 失敗した段階を再実行する */
+  retryOrder(id: string): Promise<OrderDetail>;
+  listCustomers(): Promise<readonly Customer[]>;
+  /** 取引先を登録し直す (一覧ごと置き換える) */
+  putCustomers(customers: readonly Customer[]): Promise<readonly Customer[]>;
+  listProducts(): Promise<readonly Product[]>;
+  /** 品番マスタを登録し直す (一覧ごと置き換える) */
+  putProducts(products: readonly Product[]): Promise<readonly Product[]>;
+  /** 品番マスタ・在庫の一覧。品番・品名で探す (空なら全部) */
+  listInventory(q: string): Promise<readonly InventoryRow[]>;
+  /** 在庫表のファイルから、差分の下書きを作る。反映するまで在庫も仮引当も変えない */
+  createInventoryImport(file: File): Promise<InventoryImportDraft>;
+  /** 差分の下書きを反映する (在庫数を置き換え、選んだ CSV 出力の分だけ仮引当を片付ける) */
+  applyInventoryImport(id: string, request: ApplyImportRequest): Promise<InventoryImportDraft>;
+  getSettings(): Promise<TenantSettings>;
+  putSettings(settings: TenantSettings): Promise<TenantSettings>;
+  /** 利用者の一覧 (contract にまだ無い) */
+  listUsers(): Promise<readonly User[]>;
+  inviteUser(input: InviteInput): Promise<User>;
+  /** 利用者を停止する。最後の有効な管理者なら LastAdminError */
+  deactivateUser(uid: string): Promise<User>;
+}

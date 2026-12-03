@@ -1,0 +1,48 @@
+@layer components {
+  .today-stats-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: var(--s-space-layout-sm);
+  }
+
+  .today-stats-value {
+    font-family: var(--s-font-family-display);
+    font-size: var(--s-font-size-2xl);
+    font-weight: var(--s-font-weight-extrabold);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--s-line-height-tight);
+  }
+
+  .today-stats-note {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-xs);
+  }
+
+  .today-stats-item {
+    display: grid;
+    align-content: start;
+    gap: var(--s-space-layout-3xs);
+    padding-block: var(--s-space-layout-sm);
+    padding-inline: var(--s-space-layout-md);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+
+    & dt {
+      color: var(--s-color-text-secondary);
+      font-family: var(--s-font-family-display);
+      font-size: var(--s-font-size-sm);
+      font-weight: var(--s-font-weight-bold);
+    }
+
+    /* 確認待ちがあるときは、橙の線と文字で目立たせる */
+    &[data-attention='true'] {
+      border-color: var(--s-color-state-waiting);
+
+      & .today-stats-value {
+        color: var(--s-color-state-waiting-text);
+      }
+    }
+  }
+}

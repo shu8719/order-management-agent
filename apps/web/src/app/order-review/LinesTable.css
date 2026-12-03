@@ -1,0 +1,168 @@
+@layer components {
+  .lines-table-scroll {
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+  }
+
+  .lines-table td,
+  .lines-table th {
+    padding-inline: var(--s-space-layout-2xs);
+    vertical-align: top;
+    white-space: normal;
+  }
+
+  /* 確認が必要な行を強調する (淡い黄色の面と、行の頭の黄色の線) */
+  .lines-row[data-issue],
+  .lines-candidates-row[data-issue] {
+    background-color: var(--s-color-highlight-bg);
+  }
+
+  .lines-no {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lines-row[data-issue] .lines-no {
+    box-shadow: inset 4px 0 0 var(--s-color-highlight);
+  }
+
+  .lines-issue {
+    display: block;
+    color: var(--s-color-highlight-text);
+    font-size: var(--s-font-size-xs);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .lines-code {
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .lines-input-name {
+    inline-size: 9rem;
+  }
+
+  .lines-input-code {
+    inline-size: 7rem;
+  }
+
+  .lines-table thead th,
+  .lines-allocation {
+    white-space: nowrap;
+  }
+
+  .lines-quantity {
+    display: inline-flex;
+    gap: var(--s-space-layout-3xs);
+  }
+
+  .lines-input-number {
+    inline-size: 4.5rem;
+  }
+
+  .lines-input-unit {
+    inline-size: 2.75rem;
+  }
+
+  .lines-numeric {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  .lines-shortage {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+    margin-block-start: var(--s-space-layout-2xs);
+    font-size: var(--s-font-size-xs);
+
+    & label {
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  .lines-incoming {
+    color: var(--s-color-text-secondary);
+  }
+
+  .lines-other-reasons {
+    color: var(--s-color-highlight-text);
+    font-size: var(--s-font-size-sm);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  /* 候補のカード (ラジオボタンの集まり)。おすすめは青い枠と札 */
+  .candidate-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-2xs);
+  }
+
+  .candidate-cards-legend {
+    padding: 0;
+    font-size: var(--s-font-size-sm);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .candidate-cards-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-space-layout-xs);
+  }
+
+  .candidate-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 var(--s-space-layout-2xs);
+    min-inline-size: 13rem;
+    padding-block: var(--s-space-layout-2xs);
+    padding-inline: var(--s-space-layout-xs);
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
+    border-radius: var(--s-radius-md);
+    background-color: var(--s-color-surface-raised);
+    cursor: pointer;
+
+    &[data-recommended='true'] {
+      border-color: var(--s-color-primary);
+    }
+
+    &:has(:checked) {
+      background-color: var(--s-color-primary-subtle);
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--s-color-primary) 35%, transparent);
+    }
+
+    &:has(:focus-visible) {
+      outline: var(--s-focus-ring-width) solid var(--s-focus-ring-color);
+      outline-offset: var(--s-focus-ring-offset);
+    }
+  }
+
+  .candidate-card-input {
+    grid-row: span 3;
+    margin-block-start: var(--s-space-layout-3xs);
+  }
+
+  .candidate-card-code {
+    font-weight: var(--s-font-weight-extrabold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .candidate-card-name,
+  .candidate-card-stock {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-xs);
+  }
+
+  .candidate-card-tag {
+    position: absolute;
+    inset-block-start: -0.7rem;
+    inset-inline-end: var(--s-space-layout-xs);
+    padding-inline: var(--s-space-layout-2xs);
+    border-radius: var(--s-radius-full);
+    background-color: var(--s-color-primary);
+    color: var(--s-color-primary-contrast);
+    font-family: var(--s-font-family-display);
+    font-size: var(--s-font-size-xs);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+}

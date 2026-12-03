@@ -1,0 +1,82 @@
+@layer components {
+  .master-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .master-page-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .master-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--s-space-layout-2xs);
+  }
+
+  .master-search-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+
+    & label {
+      font-size: var(--s-font-size-sm);
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  .master-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-space-layout-2xs);
+  }
+
+  .master-page-empty {
+    padding: var(--s-space-layout-lg);
+    border: var(--s-border-width-thin) dashed var(--s-color-border-default);
+    border-radius: var(--s-radius-lg);
+    color: var(--s-color-text-secondary);
+    text-align: center;
+  }
+
+  /* 品番マスタの CSV 登録のダイアログ */
+  .master-dialog {
+    --modal-inline-size: 34rem;
+  }
+
+  .master-dialog-note {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .master-dialog-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+
+    & label {
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  .master-dialog-message {
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .master-dialog-issues {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+    padding: var(--s-space-layout-xs);
+    border-radius: var(--s-radius-md);
+    background-color: var(--s-color-warning-bg);
+    color: var(--s-color-warning-text);
+    font-size: var(--s-font-size-sm);
+  }
+}

@@ -1,0 +1,51 @@
+@layer components {
+  .orders-table-scroll {
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+  }
+
+  /* 確認待ちの行を強調する (淡い橙の背景と、行の頭の橙の線) */
+  .orders-table-row[data-attention='true'] {
+    background-color: var(--s-color-state-waiting-bg);
+
+    & td:first-child {
+      box-shadow: inset 4px 0 0 var(--s-color-state-waiting);
+    }
+  }
+
+  .orders-table-number {
+    font-weight: var(--s-font-weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .orders-table-numeric {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  .orders-table-action {
+    color: var(--s-color-primary-strong);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .order-status {
+    font-weight: var(--s-font-weight-bold);
+
+    &[data-status='needs_review'],
+    &[data-status='awaiting_approval'] {
+      color: var(--s-color-state-waiting-text);
+    }
+
+    &[data-status='failed'] {
+      color: var(--s-color-danger-text);
+    }
+  }
+
+  /* 並び替えと絞り込みで、行が新しい位置へ移る (React の <ViewTransition default="order-row">) */
+  ::view-transition-group(.order-row) {
+    animation-duration: var(--s-duration-slow);
+    animation-timing-function: var(--s-ease-out);
+  }
+}

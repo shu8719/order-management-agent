@@ -38,6 +38,11 @@
       "mcp__google-developer-knowledge",
       "mcp__axe"
     ],
+    "deny": [
+      "Bash(npm:*)",
+      "Bash(npx:*)",
+      "Bash(pnpm start)"
+    ],
     "ask": [
       "Bash(pnpm * --config*)",
       "Bash(pnpm * -c *)",
@@ -59,11 +64,6 @@
       "Bash(pnpm exec prettier --write /*)",
       "Bash(pnpm exec prettier --write *..*)",
       "Bash(pnpm exec prettier --write *~*)"
-    ],
-    "deny": [
-      "Bash(npm:*)",
-      "Bash(npx:*)",
-      "Bash(pnpm start)"
     ]
   },
   "enabledMcpjsonServers": [

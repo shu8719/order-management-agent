@@ -1,0 +1,51 @@
+@layer components {
+  /* 色は周り (currentcolor) から取り、紺のナビの中でも明るい面の上でも読めるようにする */
+  .segmented-control {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+  }
+
+  .segmented-control-legend {
+    padding: 0;
+    font-size: var(--s-font-size-sm);
+  }
+
+  .segmented-control-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-space-layout-3xs);
+  }
+
+  .segmented-control-option {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--s-size-target-min);
+    padding-block: var(--s-space-layout-3xs);
+    padding-inline: var(--s-space-layout-2xs);
+    border: var(--s-border-width-thin) solid color-mix(in oklab, currentcolor 45%, transparent);
+    border-radius: var(--s-radius-full);
+    font-size: var(--s-font-size-sm);
+    line-height: var(--s-line-height-tight);
+
+    &:has(:checked) {
+      background-color: color-mix(in oklab, currentcolor 20%, transparent);
+      border-color: currentcolor;
+      font-weight: var(--s-font-weight-bold);
+    }
+
+    &:has(:focus-visible) {
+      outline: var(--s-focus-ring-width) solid var(--s-focus-ring-color);
+      outline-offset: var(--s-focus-ring-offset);
+    }
+  }
+
+  /* radio は見せないが、focus と矢印キーの操作はネイティブのまま残す */
+  .segmented-control-input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+  }
+}

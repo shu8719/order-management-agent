@@ -49,3 +49,11 @@
 - `docs/prd.md` の「確認待ち」「注文一覧」の受け入れ条件を、`pnpm exec vite --port 4310` の画面を Chrome DevTools MCP で操作して一つずつ確かめ、すべて満たしている。
 - Light と Dark のスクリーンショットを Chrome DevTools MCP で確かめてある。
 - 画面の表記が `docs/spec/ui-spec.md` どおりである。
+
+## 仕上げ (余裕があれば)
+
+軽い版がそろってから相談して決める。今は作らない (見た目の設計書 `../../docs/superpowers/specs/2026-12-01-ui-visual-design.md` 5.7)。
+
+- 確認待ちの一覧で、承認などで行が消えるとき、その行が抜けて下の行が詰まる動き (Motion の `AnimatePresence` と `layout`)。
+- 一覧の「担当」列に、係の顔の小さなアイコンと係名。
+- 空状態 (`確認待ちの注文はありません` など) に、課長がお茶を飲んでいる小さな絵。

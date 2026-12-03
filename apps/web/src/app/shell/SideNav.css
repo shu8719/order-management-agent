@@ -1,0 +1,150 @@
+@layer components {
+  .side-nav {
+    /* 紺の上では、focus ring を明るい青にする */
+    --s-focus-ring-color: var(--s-color-nav-focus);
+
+    background-color: var(--s-color-nav-bg);
+    color: var(--s-color-nav-text);
+  }
+
+  /* 背景は外側 (グリッドの行の高さいっぱい) に付け、中身だけを画面に貼り付ける */
+  .side-nav-inner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-md);
+    position: sticky;
+    inset-block-start: 0;
+    block-size: 100svb;
+    padding-block: var(--s-space-layout-md);
+    padding-inline: var(--s-space-layout-sm);
+  }
+
+  .side-nav-brand {
+    padding-inline: var(--s-space-layout-xs);
+    font-family: var(--s-font-family-display);
+    font-size: var(--s-font-size-xl);
+    font-weight: var(--s-font-weight-extrabold);
+    line-height: var(--s-line-height-tight);
+  }
+
+  .side-nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+  }
+
+  .side-nav-link {
+    display: flex;
+    align-items: center;
+    gap: var(--s-space-layout-xs);
+    min-block-size: var(--s-size-control-min);
+    padding-block: var(--s-space-layout-3xs);
+    padding-inline: var(--s-space-layout-xs);
+    border-radius: var(--s-radius-md);
+    color: var(--s-color-nav-text-muted);
+    font-family: var(--s-font-family-display);
+    font-weight: var(--s-font-weight-medium);
+    text-decoration: none;
+    transition:
+      background-color var(--s-duration-fast) var(--s-ease-out),
+      color var(--s-duration-fast) var(--s-ease-out);
+
+    &:hover {
+      background-color: color-mix(in oklab, var(--s-color-nav-active-bg) 60%, transparent);
+      color: var(--s-color-nav-text);
+    }
+
+    &[aria-current='page'] {
+      background-color: var(--s-color-nav-active-bg);
+      color: var(--s-color-nav-text);
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  /* 確認待ちの件数バッジ (橙は「確認待ち」の状態の色) */
+  .side-nav-badge {
+    min-inline-size: 1.6em;
+    margin-inline-start: auto;
+    padding-inline: var(--s-space-layout-2xs);
+    border-radius: var(--s-radius-full);
+    background-color: var(--s-color-state-waiting-bg);
+    color: var(--s-color-state-waiting-text);
+    font-size: var(--s-font-size-xs);
+    font-weight: var(--s-font-weight-extrabold);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .side-nav-icon {
+    inline-size: var(--s-icon-size-inline-md);
+    block-size: var(--s-icon-size-inline-md);
+  }
+
+  .side-nav-footer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+    margin-block-start: auto;
+    padding-block-start: var(--s-space-layout-sm);
+    padding-inline: var(--s-space-layout-xs);
+    border-block-start: var(--s-divider-width-thin) solid var(--s-color-nav-border);
+  }
+
+  .side-nav-user-name {
+    font-family: var(--s-font-family-display);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .side-nav-user-role {
+    margin-block-start: 0;
+    color: var(--s-color-nav-text-muted);
+    font-size: var(--s-font-size-sm);
+  }
+
+  /* ログアウト (本物版だけ)。紺のナビの上の、枠線だけのボタン */
+  .side-nav-logout {
+    min-block-size: var(--s-size-target-min);
+    margin-block-start: var(--s-space-layout-2xs);
+    padding-inline: var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid var(--s-color-nav-border);
+    border-radius: var(--s-radius-full);
+    background-color: transparent;
+    color: var(--s-color-nav-text);
+    font-size: var(--s-font-size-sm);
+    font-weight: var(--s-font-weight-bold);
+    cursor: pointer;
+
+    &:hover {
+      background-color: var(--s-color-nav-active-bg);
+    }
+
+    &:focus-visible {
+      outline: var(--s-focus-ring-width) solid var(--s-color-nav-focus);
+      outline-offset: var(--s-focus-ring-offset);
+    }
+  }
+
+  /* 枠が狭いとき (1 列) は、ナビを本文の上に横並びで折り返す */
+  @container app-shell (width < 52rem) {
+    .side-nav-inner {
+      flex-flow: row wrap;
+      align-items: center;
+      position: static;
+      block-size: auto;
+      padding-block: var(--s-space-layout-xs);
+    }
+
+    .side-nav-list {
+      flex-flow: row wrap;
+    }
+
+    .side-nav-footer {
+      flex-flow: row wrap;
+      align-items: center;
+      margin-block-start: 0;
+      margin-inline-start: auto;
+      padding-block-start: 0;
+      border-block-start: 0;
+    }
+  }
+}

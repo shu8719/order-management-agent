@@ -34,6 +34,14 @@ React 19 + TypeScript + Vite で書く。コードを書く前に、次を読む
 - スタイルは `@layer base, global, layout, components, utilities, theme` の中で管理する (コンポーネントの `.css` も `@layer components { }` 内に書く)。生の値や `--p-*` を直接参照せず、Semantic token (`var(--s-*)`) と論理プロパティを使う。Baseline newly available の外の機能はフォールバックを先に書き、`@supports` で包む。
 - UI を変更したら `pnpm check` と `pnpm test:e2e` を通し、`chrome-devtools` MCP で Light / Dark の表示・アクセシビリティツリー・コンソールエラー 0 件・Core Web Vitals を確認する。ページは `new_page` で足さず、ブラウザが最初から開いているページを `navigate_page` で使う (最後のページは `close_page` で閉じられず、`about:blank` のタブが残るため)。確認を終えたら、そのページを `about:blank` へ移し、起動した dev server を止める (ステップの終わりの確認は、次の「ステップの終わり」に従う)。
 - 開閉・出現・退出・遷移など動きのある UI は、`chrome-devtools` MCP の `evaluate_script` で操作を起こし、`requestAnimationFrame` ごとに対象の位置 (`getBoundingClientRect()`)・不透明度・表示状態・内容を配列に積んで返させ、開き始めから閉じ終わるまでの全フレームで値が途切れずに変わることを確かめる (`screencast_start` の `.mp4` はフレームを読めないので判定に使わない)。止まった状態の値やスクリーンショットだけで「動く」と判定しない。
+- 画面の中で物が場所を移る・出る・消える動きには Motion for React (`motion`) を使う。読み込みは `LazyMotion` に絞り (features は、紙の移動の `layoutId` に要る `domMax` を動的 import で後から読む。`domAnimation` には layout アニメーションが無い)、要素は `m.*` にする。動きを減らす設定には、アプリの根元の `MotionConfig reducedMotion="user"` で対応する。ハーネスの CSS 検査は Motion が付けるスタイルに効かないので、**Motion は動き (位置・大きさ・透明度・回転) にだけ使い、色・余白・枠・影は CSS (Semantic token) で書く**。Motion の動きも、上の「動きのある UI」の手順で全フレームを確かめる。動きは次のように使い分ける (詳しくは `../../docs/superpowers/specs/2026-12-01-ui-visual-design.md` 5.4)。
+
+  | 動き                                                                    | 作り方                                                                    |
+  | ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+  | 画面の切り替え (ナビ、確認画面への移動)                                 | React の `<ViewTransition>` (React Router 8 の `viewTransition` は非推奨) |
+  | 画面の中で物が場所を移る、出る・消える (紙が机から机へ移る、紙が消える) | Motion (`layoutId`、`AnimatePresence`、`animate`)                         |
+  | 繰り返しの小さな動き (タイピング、「!」の弾み、呼吸)                    | CSS アニメーション (`utilities.css` の一括停止が効く)                     |
+  | ポップオーバー・ダイアログの開閉                                        | CSS (`@starting-style`、`transition-behavior: allow-discrete`)            |
 
 ## ステップの終わり
 

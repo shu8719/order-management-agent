@@ -1,0 +1,163 @@
+@layer components {
+  .import-dialog {
+    --modal-inline-size: 48rem;
+  }
+
+  .import-note {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .import-field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-space-layout-3xs);
+
+    & label {
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  .import-error {
+    color: var(--s-color-danger-text);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  /* 差分の表。幅で表とカードを切り替えるため、表を包む要素を容器にする (Container Queries) */
+  .import-diff-area {
+    container: import-diff / inline-size;
+  }
+
+  .import-caption {
+    padding-block-end: var(--s-space-layout-2xs);
+    font-weight: var(--s-font-weight-extrabold);
+    text-align: start;
+  }
+
+  .import-diff {
+    & th,
+    & td {
+      vertical-align: middle;
+      text-align: start;
+    }
+
+    & tbody th {
+      color: var(--s-color-text-primary);
+    }
+  }
+
+  .import-diff .import-diff-numeric {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  .import-diff-input {
+    inline-size: 7rem;
+    text-align: end;
+  }
+
+  .import-issues {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+    padding: var(--s-space-layout-xs);
+    border-radius: var(--s-radius-md);
+    background-color: var(--s-color-warning-bg);
+    color: var(--s-color-warning-text);
+    font-size: var(--s-font-size-sm);
+
+    & .import-note {
+      color: inherit;
+    }
+  }
+
+  .import-issues-title {
+    font-size: var(--s-font-size-base);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  .import-exports {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-2xs);
+    padding: var(--s-space-layout-xs) var(--s-space-layout-sm);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-md);
+
+    & legend {
+      padding-inline: var(--s-space-layout-3xs);
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  .import-export-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    & label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-space-layout-2xs);
+      min-block-size: var(--s-size-target-min);
+    }
+  }
+
+  .import-applied {
+    color: var(--s-color-success-text);
+    font-weight: var(--s-font-weight-bold);
+  }
+
+  /* 5 列が入らない幅では、品目ごとのカードに積み、列の名前を data-label から出す */
+  @container import-diff (width < 36rem) {
+    .import-diff,
+    .import-diff :is(tbody, tr, th, td) {
+      display: block;
+    }
+
+    .import-diff thead {
+      display: none;
+    }
+
+    .import-diff tr {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+      gap: var(--s-space-layout-2xs);
+      margin-block-end: var(--s-space-layout-2xs);
+      padding: var(--s-space-layout-xs);
+      border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+      border-radius: var(--s-radius-md);
+    }
+
+    .import-diff :is(th, td) {
+      padding: 0;
+      border-block-end: 0;
+      white-space: normal;
+    }
+
+    .import-diff tbody th {
+      grid-column: 1 / -1;
+    }
+
+    .import-diff td {
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-space-layout-3xs);
+    }
+
+    .import-diff td::before {
+      content: attr(data-label);
+      color: var(--s-color-text-secondary);
+      font-size: var(--s-font-size-xs);
+      font-weight: var(--s-font-weight-bold);
+    }
+
+    .import-diff .import-diff-numeric {
+      text-align: start;
+    }
+  }
+}

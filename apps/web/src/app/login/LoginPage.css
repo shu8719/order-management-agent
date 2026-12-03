@@ -1,0 +1,67 @@
+@layer components {
+  .login-page {
+    display: grid;
+    place-items: center;
+    min-block-size: 100svb;
+    padding: var(--s-space-layout-md);
+    background-image: linear-gradient(var(--s-color-surface-base), var(--s-color-surface-page-end));
+  }
+
+  .login-page-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+    inline-size: min(100%, 26rem);
+    padding: var(--s-space-layout-lg);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
+  }
+
+  .login-page-brand {
+    color: var(--s-color-primary);
+    font-family: var(--s-font-family-display);
+    font-size: var(--s-font-size-lg);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .login-page-title {
+    font-size: var(--s-font-size-2xl);
+    font-weight: var(--s-font-weight-extrabold);
+  }
+
+  .login-page-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-sm);
+  }
+
+  .login-page-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+
+    & label {
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
+
+  .login-page-error {
+    color: var(--s-color-danger-text);
+    font-weight: var(--s-font-weight-bold);
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  .login-page-submit {
+    inline-size: 100%;
+  }
+
+  .login-page-note {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+}

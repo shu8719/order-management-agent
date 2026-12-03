@@ -1,0 +1,40 @@
+@layer components {
+  .agent-orders-dialog-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-2xs);
+  }
+
+  .agent-orders-dialog-link {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--s-space-layout-3xs) var(--s-space-layout-xs);
+    padding-block: var(--s-space-layout-2xs);
+    padding-inline: var(--s-space-layout-xs);
+    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border-radius: var(--s-radius-md);
+    color: var(--s-color-text-primary);
+    text-decoration: none;
+
+    &:hover {
+      background-color: var(--s-color-primary-subtle);
+    }
+  }
+
+  .agent-orders-dialog-number {
+    grid-row: span 2;
+    color: var(--s-color-primary-strong);
+    font-weight: var(--s-font-weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .agent-orders-dialog-detail {
+    grid-column: 2;
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  .agent-orders-dialog-empty {
+    color: var(--s-color-text-secondary);
+  }
+}
