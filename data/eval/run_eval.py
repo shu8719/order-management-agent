@@ -1,12 +1,16 @@
 """評価の組を、手元の PostgreSQL の上で本物のパイプライン（`juhacchu`）に流し、結果を書く。
 
     uv run --project services/backend python data/eval/run_eval.py --set v1 \\
-        [--llm canned|vertex] [--label <名前>] [--workers 4] [--project <Vertex の project>]
+        [--llm canned|vertex] [--label <名前>] [--workers 1] [--project <Vertex の project>]
 
 結果は `data/eval/runs/<日時>-<label>/` に `results.jsonl`（注文ごと）と `run.json`（実行の設定）。
 
 - 接続先は手元（localhost・127.0.0.1・::1）の PostgreSQL だけ。違えば何もせずに断る。既定は
-  `services/backend/scripts/dev.py` の URL（`dev.py setup` で用意した DB）。
+  `services/backend/scripts/dev.py` の URL（`dev.py setup` で用意した DB）。URL の `host`・
+  `hostaddr`・`service`、環境変数 `PGHOSTADDR`・`PGSERVICE` も断る。つないだ後、何かを作る前に
+  `cloudsqlsuperuser` の役割があれば断る（Cloud SQL Auth Proxy を 127.0.0.1 で開いた本番の DB）。
+- 注文は既定で1つずつ流す（`--workers 1`）。在庫を50件で共有するので、並べると在庫係の判定と
+  止まった理由が回ごとに変わる（報告に使う回は1のまま）。
 - 回ごとに新しい会社（`評価 <組> <日時>`）を作り、見本のマスタ・在庫・入荷予定を入れる。
 - PDF は `ingest_document` で取り込む（受け取った時刻は正解 JSON の `issue_date` の日本時間 9:00）。
 - 段階は `run_stage` を同じプロセスで呼んで進める。Cloud Tasks の代わりに手元の列、Storage の
@@ -66,9 +70,10 @@ from juhacchu.db.models import (  # noqa: E402
 )
 from juhacchu.documents.ingest import ingest_document  # noqa: E402
 from juhacchu.llm.port import Llm  # noqa: E402
-from juhacchu.main import SystemClock  # noqa: E402
+from juhacchu.main import SystemClock, build_llm  # noqa: E402
 from juhacchu.pipeline import extraction, intake, reply  # noqa: E402
 from juhacchu.pipeline.build import build_handlers  # noqa: E402
+from juhacchu.pipeline.handlers import StageHandler  # noqa: E402
 from juhacchu.pipeline.matching import ensure_product_embeddings  # noqa: E402
 from juhacchu.pipeline.outbox import dispatch_outbox  # noqa: E402
 from juhacchu.pipeline.runner import run_stage  # noqa: E402
@@ -83,6 +88,7 @@ RUNS_DIR = EVAL / "runs"
 PRICES = EVAL / "prices.json"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 STAGE_ORDER = [s.value for s in Stage]
+STOPPED = {"needs_review", "awaiting_approval", "failed"}
 # 再試行（`retry`・`busy`）の前に待つ秒数の基数（n 回目は base * 2**n、30秒まで）
 RETRY_BASE_SECONDS = 2.0
 
@@ -113,13 +119,43 @@ class NotLocalDatabase(RuntimeError):
     pass
 
 
+# libpq が URL の host より優先する・別の接続先に差し替える、URL の引数と環境変数
+_OVERRIDE_PARAMS = ("host", "hostaddr", "service")
+_OVERRIDE_ENV = ("PGHOSTADDR", "PGSERVICE")
+# Cloud SQL のインスタンスには必ずある役割（手元の PostgreSQL には無い）
+_CLOUD_SQL_PROBE = text("SELECT 1 FROM pg_roles WHERE rolname = 'cloudsqlsuperuser'")
+
+
 def require_local(url: str) -> None:
-    """接続先が手元の PostgreSQL でなければ `NotLocalDatabase`（パスワードは出さない）。"""
+    """接続先が手元の PostgreSQL でなければ `NotLocalDatabase`（パスワードは出さない）。
+
+    つなぐ前に分かることだけを見る。Cloud SQL Auth Proxy（infra/deploy/config.sh は
+    127.0.0.1:15432 で開く）の先は、つないだ後に `connect_local` が見分ける。
+    """
     parsed = make_url(url)
-    overrides = {k for k in parsed.query if k.lower() in ("host", "hostaddr")}
+    overrides = sorted(k for k in parsed.query if k.lower() in _OVERRIDE_PARAMS)
     if parsed.host not in LOCAL_HOSTS or overrides:
         shown = parsed.host or "(none)"
         raise NotLocalDatabase(f"refusing non-local database host {shown!r} (query {overrides})")
+    env = [name for name in _OVERRIDE_ENV if os.environ.get(name)]
+    if env:
+        raise NotLocalDatabase(f"refusing to connect while {', '.join(env)} is set")
+
+
+def connect_local(url: str) -> Engine:
+    """`require_local` を通してからつなぎ、Cloud SQL でないことを確かめた engine を返す。"""
+    require_local(url)
+    engine = make_engine(url)
+    try:
+        with engine.connect() as c:
+            cloud_sql = c.execute(_CLOUD_SQL_PROBE).first() is not None
+    except BaseException:
+        engine.dispose()
+        raise
+    if cloud_sql:
+        engine.dispose()
+        raise NotLocalDatabase("refusing a Cloud SQL instance (role cloudsqlsuperuser exists)")
+    return engine
 
 
 def error_class(error: str | None) -> str | None:
@@ -157,6 +193,12 @@ class LocalTaskQueue:
         with self._lock:
             queue = self._queues.get(order_id)
             return queue.popleft() if queue else None
+
+    def drop(self, order_id: UUID) -> int:
+        """その注文の残りのタスクを捨てる（打ち切った注文。捨てた数を返す）。"""
+        with self._lock:
+            queue = self._queues.pop(order_id, deque())
+            return len(queue)
 
     def pending(self) -> int:
         with self._lock:
@@ -205,27 +247,16 @@ class PathRecordingSummaryStore:
 # ---- 設定・見積もり ----
 
 
+# Llm は `juhacchu.main.build_llm` をそのまま使う（environment=local なら CannedLlm か、
+# llm_project を求めて VertexLlm(llm_project, llm_location, embed_location=...) を作るだけで、
+# エミュレータには触らない）。`main.build_worker_deps` は使わない: 手元の組み立て（`_is_local`）が
+# Firestore・Auth のエミュレータを求め、Cloud Tasks の代わりに worker への HTTP を使うため。
 def build_settings(llm_kind: str, project: str | None) -> Settings:
     """手元の設定。エミュレータの環境変数は要らない（Firestore・Auth を使わない）。"""
     values: dict[str, Any] = {"environment": "local", "llm": llm_kind}
     if project:
         values["llm_project"] = project
     return Settings(**values)
-
-
-def build_llm(settings: Settings) -> Llm:
-    if settings.llm == "canned":
-        from juhacchu.llm.canned import CannedLlm
-
-        return CannedLlm()
-    from juhacchu.llm.vertex import VertexLlm
-
-    settings.require("llm_project")
-    return VertexLlm(
-        settings.llm_project,
-        settings.llm_location,
-        embed_location=settings.embedding_location or settings.llm_location,
-    )
 
 
 def models_of(settings: Settings) -> dict[str, str]:
@@ -381,20 +412,29 @@ class Runner:
             order_id=order_id,
             now=self.deps.clock.now(),
         )
-        while (task := self.queue.pop(order_id)) is not None:
-            self._deliver(order_id, Stage(str(task["stage"])))
+        ran_out = False
+        while not ran_out and (task := self.queue.pop(order_id)) is not None:
+            ran_out = not self._deliver(order_id, Stage(str(task["stage"])))
+        if ran_out:
+            self.queue.drop(order_id)
         stopped = datetime.now(UTC)
         result = collect(self.engine, self.tenant_id, order_id, self.summaries.path(order_id))
         return {
             "file": item.pdf.name,
             **result,
+            # 止まった所（確認待ち・最終承認待ち・失敗）まで進まなかった（busy が続いて配信を
+            # 使い切った等）。採点では別に数える
+            "incomplete": ran_out or result["final"]["status"] not in STOPPED,
             "ingested_at": started.isoformat(),
             "stopped_at": stopped.isoformat(),
             "elapsed_ms": int((stopped - started).total_seconds() * 1000),
         }
 
-    def _deliver(self, order_id: UUID, stage: Stage) -> None:
-        """1つのタスクを、Cloud Tasks と同じく `retry`・`busy` なら待って再配信する。"""
+    def _deliver(self, order_id: UUID, stage: Stage) -> bool:
+        """1つのタスクを、Cloud Tasks と同じく `retry`・`busy` なら待って再配信する。
+
+        `max_task_attempts` 回の配信を使い切った（最後も busy だった）ら False。
+        """
         max_attempts = self.deps.settings.max_task_attempts
         for retry_count in range(max_attempts):
             outcome = run_stage(
@@ -406,8 +446,10 @@ class Runner:
                 max_attempts=max_attempts,
             )
             if outcome not in ("retry", "busy"):
-                return
-            self._sleep(min(RETRY_BASE_SECONDS * 2**retry_count, 30.0))
+                return True
+            if retry_count + 1 < max_attempts:
+                self._sleep(min(RETRY_BASE_SECONDS * 2**retry_count, 30.0))
+        return False
 
 
 def _iso(value: date | datetime | None) -> str | None:
@@ -539,10 +581,23 @@ def run(
     workers: int,
     app_url: str,
     operator_url: str,
+    make_handlers: Callable[[WorkerDeps, Llm], Mapping[Stage, StageHandler]] = build_handlers,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Path:
+    """組を流して結果のフォルダを返す。接続先が手元でなければ、何も作らずに `NotLocalDatabase`。
+
+    `make_handlers`・`sleep` はテストの差し替え口（既定は本物の handler と実時間の待ち）。
+    """
     started = datetime.now(UTC)
     items = _load_items(set_dir)
-    app_engine, operator = make_engine(app_url), make_engine(operator_url)
+    require_local(app_url)  # どちらかが手元でなければ、どちらにもつながない
+    require_local(operator_url)
+    app_engine = connect_local(app_url)
+    try:
+        operator = connect_local(operator_url)
+    except BaseException:
+        app_engine.dispose()
+        raise
     try:
         tenant_id, tenant_name = create_eval_tenant(operator, set_name, started)
         with tempfile.TemporaryDirectory(prefix="juhacchu-eval-blobs-") as blob_dir:
@@ -558,7 +613,7 @@ def run(
                 settings=settings,
                 llm=llm,
             )
-            deps.handlers = build_handlers(deps, llm)
+            deps.handlers = make_handlers(deps, llm)
             # 品番マスタの埋め込みは会社ごとに1回だけ。並んだ注文が同時に作らないよう先に作る
             embeds = ensure_product_embeddings(
                 app_engine, tenant_id, llm, settings.embedding_model, settings.embedding_batch_size
@@ -566,7 +621,7 @@ def run(
             run_dir = _run_dir(runs_dir, started, label)
             results_path = run_dir / "results.jsonl"
             write_lock = threading.Lock()
-            runner = Runner(deps, queue, summaries, tenant_id)
+            runner = Runner(deps, queue, summaries, tenant_id, sleep=sleep)
             done: list[dict[str, Any]] = []
 
             def one(item: Item) -> None:
@@ -614,6 +669,8 @@ def run(
         "set_manifest_sha256": make_set.sha256_file(set_dir / "manifest.json"),
         "tenant": {"id": str(tenant_id), "name": tenant_name},
         "workers": workers,
+        "max_task_attempts": settings.max_task_attempts,
+        "libraries": make_set.library_versions(),
         "master_embedding": {
             "model": embeds[-1].model if embeds else None,
             "input_tokens": sum(e.input_tokens for e in embeds),
@@ -623,6 +680,7 @@ def run(
         "finished_at": finished.isoformat(),
         "counts": {
             "orders": len(done),
+            "incomplete": sum(1 for r in done if r["incomplete"]),
             "by_status": dict(Counter(r["final"]["status"] for r in done)),
             "by_stage": dict(Counter(r["final"]["stage"] for r in done)),
         },
@@ -640,12 +698,17 @@ def _confirm() -> bool:
         return False
 
 
-def main(argv: list[str] | None = None) -> Path:
+def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--set", required=True, help="評価の組の名前（例: v1）")
     p.add_argument("--llm", choices=("canned", "vertex"), default="canned")
     p.add_argument("--label", help="結果のフォルダ名の後ろ（既定は --llm の値）")
-    p.add_argument("--workers", type=int, default=4, help="注文を並べて流すスレッドの数")
+    p.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="注文を並べて流すスレッドの数（1より多いと在庫係の判定が回ごとに変わる）",
+    )
     p.add_argument(
         "--project", default=os.environ.get("JUHACCHU_LLM_PROJECT"), help="Vertex AI の project"
     )
@@ -654,6 +717,15 @@ def main(argv: list[str] | None = None) -> Path:
     p.add_argument("--runs-dir", type=Path, default=RUNS_DIR)
     p.add_argument("--app-db-url", default=dev.URLS["juhacchu_app"])
     p.add_argument("--operator-db-url", default=dev.URLS["juhacchu_operator"])
+    return p
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    return _parser().parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> Path:
+    p = _parser()
     a = p.parse_args(argv)
     llm_kind: Literal["canned", "vertex"] = a.llm
     try:

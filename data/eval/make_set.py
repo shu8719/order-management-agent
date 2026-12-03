@@ -24,6 +24,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from datetime import date
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +76,14 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# PDF のバイトを左右しうる部品の版（目録と run.json に残す。合わないときの手がかり）
+LIBRARIES = ("pillow", "numpy", "pypdfium2")
+
+
+def library_versions() -> dict[str, str]:
+    return {name: version(name) for name in LIBRARIES}
+
+
 def generator_info() -> dict[str, Any]:
     inputs = {str(p.relative_to(REPO)): sha256_file(p) for p in GENERATOR_INPUTS}
     version = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
@@ -108,6 +117,7 @@ def _generate(config: SetConfig, out: Path, font: str | None) -> dict[str, Any]:
             "sha256": sha256_file(Path(font)) if font else None,
         },
         "generator": generator_info(),
+        "libraries": library_versions(),
         "files": {p.name: sha256_file(p) for p in sorted(out.iterdir())},
     }
 
@@ -129,6 +139,15 @@ def _differences(expected: dict[str, Any], actual: dict[str, Any]) -> list[str]:
     problems += sorted(
         n for n in old_files.keys() | new_files.keys() if old_files.get(n) != new_files.get(n)
     )
+    # 部品の版の違いだけでは合わないとしない（バイトが同じなら同じ組）。合わないときの手がかり
+    old_libs: dict[str, str] = expected.get("libraries", {})
+    new_libs: dict[str, str] = actual["libraries"]
+    if problems:
+        problems += [
+            f"(hint) {k} {old_libs.get(k)} -> {v}"
+            for k, v in sorted(new_libs.items())
+            if old_libs.get(k) != v
+        ]
     return problems
 
 

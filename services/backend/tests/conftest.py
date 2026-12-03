@@ -72,6 +72,8 @@ def db_urls() -> Iterator[dict[str, str]]:
         cfg = Config(str(BACKEND / "alembic.ini"))
         cfg.set_main_option("sqlalchemy.url", urls["juhacchu_migrator"])
         command.upgrade(cfg, "head")
+        # コンテナの特権ユーザー（役割を作るテストだけが使う。juhacchu の役割ではない）
+        urls["postgres"] = pg.get_connection_url().rsplit("/", 1)[0] + f"/{DB_NAME}"
         yield urls
 
 

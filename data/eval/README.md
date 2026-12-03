@@ -20,8 +20,9 @@ uv run --project services/backend python data/eval/make_set.py --set v1 \
   `data/samples/customers.csv`・`products.csv`）の sha256 から決める。
 - 目録があるときは、作り直した結果が目録と合わなければ何も書き換えずに止まる。
   `--check` は一時フォルダに作り直して比べるだけ（合わなければ終了コード 1 と、合わない所の一覧）。
-- 書体が違えば PDF のバイトが変わる（目録の `font` と同じ書体を使う）。Pillow・zlib の版が
-  変わっても変わりうる。合わなくなったら、同じ組を直さずに、新しい組の名前（`v2` など）を
+- 書体が違えば PDF のバイトが変わる（目録の `font` と同じ書体を使う）。Pillow・numpy・
+  pypdfium2 の版（目録の `libraries`。合わないときの手がかりとして `--check` に出す）が変わっても
+  変わりうる。合わなくなったら、同じ組を直さずに、新しい組の名前（`v2` など）を
   `make_set.py` の `SETS` に足して作る（前の組の結果と比べられなくなるため）。
 
 ## 2. 流す（`run_eval.py`）
@@ -35,7 +36,11 @@ uv run --project services/backend python data/eval/run_eval.py --set v1 --llm ve
 ```
 
 - 接続先は `scripts/dev.py` と同じ手元の DB（`--app-db-url`・`--operator-db-url` で変えられる）。
-  ホストが `localhost`・`127.0.0.1`・`::1` でなければ、何もせずに断る。エミュレータは要らない。
+  エミュレータは要らない。次のどれかに当たれば、何も作らずに断る（app・operator の両方の接続で）:
+  - ホストが `localhost`・`127.0.0.1`・`::1` でない。URL に `host`・`hostaddr`・`service` の引数がある。
+  - 環境変数 `PGHOSTADDR`・`PGSERVICE` がある（libpq は URL が localhost でも接続先を変える）。
+  - つないだ先に役割 `cloudsqlsuperuser` がある（Cloud SQL。`infra/deploy/config.sh` は
+    Cloud SQL Auth Proxy を `127.0.0.1:15432` で開くので、ホストだけでは見分けられない）。
 - `files/` の中身が目録と合わなければ断る（`make_set.py` で作り直す）。
 - 回ごとに新しい会社 `評価 v1 <日時>` を作り（設定は既定値。在庫を管理する）、見本のマスタ・在庫・
   入荷予定（`data/samples/`）を `load_masters` で入れる。利用者は作らない。同じ組を何度流しても、
@@ -44,10 +49,13 @@ uv run --project services/backend python data/eval/run_eval.py --set v1 --llm ve
   正しく採点できるように）。
 - 品番マスタの埋め込みは、注文を流す前に会社ごとに1回だけ作る（トークン数は `run.json` の
   `master_embedding`。注文ごとの照合の `stage_runs` には入らない）。
-- 段階は `--workers`（既定4）本のスレッドで注文ごとに並べて流す（1つの注文の段階は順に）。
-  `retry` は 2・4・8…秒（30秒まで）待ってから同じ段階を再配信する（Cloud Tasks と同じく
-  `max_task_attempts` 回まで）。人の承認はしない。止まった所（確認待ち・最終承認待ち・失敗）で終わる。
-- 在庫は50件で共有するので、並べて流すと、引当の順（＝在庫係の判定）が回ごとに変わりうる。
+- 注文は既定で1つずつ順に流す（`--workers 1`。1つの注文の段階も順に）。在庫は50件で共有する
+  ので、`--workers` を1より多くすると、引当の順（＝在庫係の判定と止まった理由）が回ごとに変わる。
+  **報告に使う回は `--workers 1` で流す**（2以上は形を確かめる・急ぐときだけ）。
+- `retry`・`busy` は 2・4・8…秒（30秒まで）待ってから同じ段階を再配信する（Cloud Tasks と同じく
+  `max_task_attempts` 回まで。`run.json` に残す）。`busy` のまま配信を使い切った注文は
+  `incomplete: true`（`run.json` の `counts.incomplete`）。人の承認はしない。止まった所
+  （確認待ち・最終承認待ち・失敗）で終わる。
 - `--llm vertex` は、流す前に見積もり（50件 × 段階の平均トークン数 `AVG_TOKENS` × 単価）を出し、
   `y` で確かめてから流す（`--yes` で省く）。`AVG_TOKENS` は大まかな見込みで、基準線の評価の後に
   実測の平均で置き換える。単価は `data/eval/prices.json`（無ければトークン数だけ出す）:
@@ -65,8 +73,9 @@ uv run --project services/backend python data/eval/run_eval.py --set v1 --llm ve
 
 `run.json`: 組・label・`llm`・Vertex の project・モデル（`models`）・場所（`locations`）・
 プロンプトの版・確認の基準の値（`review_criteria`）・`manage_inventory`・コードの commit
-（`git.commit`・`git.dirty`）・組の目録の sha256・評価の会社・スレッド数・品番マスタの埋め込み・
-開始と終了の時刻・件数（`counts.orders`・最後の状態ごと・最後の段階ごと）。
+（`git.commit`・`git.dirty`）・組の目録の sha256・評価の会社・スレッド数・`max_task_attempts`・
+部品の版（`libraries`）・品番マスタの埋め込み・開始と終了の時刻・件数（`counts.orders`・
+`counts.incomplete`・最後の状態ごと・最後の段階ごと）。
 
 `results.jsonl`（1行に注文1件。終わった順）:
 
@@ -78,6 +87,7 @@ uv run --project services/backend python data/eval/run_eval.py --set v1 --llm ve
 | `status_path` | 状態の流れ `[{stage, status, at}]`（`at` は記録した実時間。取り込み〜止まるまで） |
 | `final` | 最後の `{stage, status}` |
 | `review_reasons` | 止まった理由（確認待ちのとき） |
+| `incomplete` | 止まった所まで進まなかった（`busy` のまま配信を使い切った等）なら true |
 | `failure` | `failed` のときの最後の失敗 `{stage, attempt, error_class}`（例外の型の名前だけ） |
 | `header` | `customer_code`（受付が決めた取引先）・`order_number`・`requested_date`・`header_confidence` |
 | `lines` | 明細 `line_no`・`raw_name`・`raw_code`・`quantity`・`unit`・`unit_price`・`confidence`（項目ごと）・`product`（照合が決めた `{id, code}` か null）・`match_candidates`（`{product_id, code, name, score}`）・`allocation_outcome`・`reply_date` |

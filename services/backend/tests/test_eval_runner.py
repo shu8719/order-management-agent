@@ -7,12 +7,24 @@ PostgreSQL、AI は決まった応答（`--llm canned`）。組は Pillow の既
 
 import json
 import sys
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import text
+
+from juhacchu.llm.canned import CannedLlm
+from juhacchu.llm.port import Llm
+from juhacchu.pipeline.build import build_handlers
+from juhacchu.pipeline.handlers import StageContext, StageHandler, StageResult
+from juhacchu.pipeline.runner import RunOutcome
+from juhacchu.pipeline.stages import Stage
+from juhacchu.settings import Settings
+from juhacchu.worker.app import WorkerDeps
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "data" / "eval"))
@@ -77,6 +89,8 @@ def _truths(sets: Path) -> dict[str, dict[str, Any]]:
         "postgresql+psycopg://u:p@10.0.0.5/juhacchu",
         "postgresql+psycopg://u:p@/juhacchu?host=/cloudsql/proj:asia-northeast1:db",
         "postgresql+psycopg://u:p@localhost/juhacchu?host=db.example.com",
+        "postgresql+psycopg://u:p@localhost/juhacchu?hostaddr=10.0.0.5",
+        "postgresql+psycopg://u:p@localhost/juhacchu?service=prod",
     ],
 )
 def test_require_local_refuses_other_hosts(url: str) -> None:
@@ -94,6 +108,92 @@ def test_require_local_refuses_other_hosts(url: str) -> None:
 )
 def test_require_local_accepts_localhost(url: str) -> None:
     run_eval.require_local(url)
+
+
+@pytest.mark.parametrize("var", ["PGHOSTADDR", "PGSERVICE"])
+def test_require_local_refuses_libpq_environment(var: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """libpq は URL が localhost でも、これらの環境変数で接続先を変える。"""
+    monkeypatch.setenv(var, "10.0.0.5" if var == "PGHOSTADDR" else "prod")
+    with pytest.raises(run_eval.NotLocalDatabase):
+        run_eval.require_local("postgresql+psycopg://u:p@localhost:5432/juhacchu")
+
+
+def _tenant_count(db_urls: dict[str, str]) -> int:
+    engine = run_eval.make_engine(db_urls["juhacchu_operator"])
+    try:
+        with engine.connect() as c:
+            return int(c.execute(text("SELECT count(*) FROM tenants")).scalar_one())
+    finally:
+        engine.dispose()
+
+
+def _direct_run(sets: Path, runs: Path, app_url: str, operator_url: str, **kwargs: Any) -> Path:
+    settings = kwargs.pop("settings", run_eval.build_settings("canned", None))
+    return run_eval.run(
+        set_name="small",
+        set_dir=sets / "small",
+        runs_dir=runs,
+        settings=settings,
+        llm=CannedLlm(),
+        label="direct",
+        workers=1,
+        app_url=app_url,
+        operator_url=operator_url,
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("which", ["app", "operator"])
+def test_refuses_cloud_sql_behind_a_local_port(
+    which: str, sets_dir: Path, tmp_path: Path, db_urls: dict[str, str]
+) -> None:
+    """Cloud SQL Auth Proxy（127.0.0.1:15432）の先は、つないだ後に cloudsqlsuperuser で見分ける。"""
+    admin = run_eval.make_engine(db_urls["postgres"])
+    with admin.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+        c.execute(text("CREATE ROLE cloudsqlsuperuser NOLOGIN"))
+    try:
+        url = db_urls["juhacchu_app" if which == "app" else "juhacchu_operator"]
+        with pytest.raises(run_eval.NotLocalDatabase):
+            run_eval.connect_local(url)
+        before = _tenant_count(db_urls)
+        with pytest.raises(run_eval.NotLocalDatabase):
+            _direct_run(
+                sets_dir, tmp_path / "runs", db_urls["juhacchu_app"], db_urls["juhacchu_operator"]
+            )
+        assert _tenant_count(db_urls) == before
+        assert not (tmp_path / "runs").exists()
+    finally:
+        with admin.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            c.execute(text("DROP ROLE cloudsqlsuperuser"))
+        admin.dispose()
+
+
+@pytest.mark.parametrize("which", ["app", "operator"])
+def test_run_called_directly_refuses_non_local(
+    which: str,
+    sets_dir: Path,
+    tmp_path: Path,
+    db_urls: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_engine(url: str) -> None:
+        raise AssertionError("must not connect")
+
+    monkeypatch.setattr(run_eval, "make_engine", no_engine)
+    remote = "postgresql+psycopg://juhacchu_app:pw@db.example.com:5432/juhacchu"
+    app, operator = db_urls["juhacchu_app"], db_urls["juhacchu_operator"]
+    with pytest.raises(run_eval.NotLocalDatabase):
+        _direct_run(
+            sets_dir,
+            tmp_path / "runs",
+            remote if which == "app" else app,
+            remote if which == "operator" else operator,
+        )
+    assert not (tmp_path / "runs").exists()
+
+
+def test_workers_default_to_one() -> None:
+    assert run_eval.parse_args(["--set", "v1"]).workers == 1
 
 
 @pytest.mark.parametrize("which", ["app", "operator"])
@@ -176,6 +276,7 @@ def test_results_have_status_path_lines_and_stage_runs(
         assert all(set(p) == {"stage", "status", "at"} for p in path)
         assert isinstance(r["review_reasons"], list)
         assert r["failure"] is None
+        assert r["incomplete"] is False
         assert r["elapsed_ms"] >= 0
         # 決まった応答: 取引先 C001、見本の3行
         assert r["header"]["customer_code"] == "C001"
@@ -232,7 +333,10 @@ def test_results_have_status_path_lines_and_stage_runs(
     assert set(run["git"]) == {"commit", "dirty"}
     assert run["started_at"] <= run["finished_at"]
     assert run["counts"]["orders"] == 3
+    assert run["counts"]["incomplete"] == 0
     assert sum(run["counts"]["by_status"].values()) == 3
+    assert run["max_task_attempts"] == 5
+    assert set(run["libraries"]) == {"pillow", "numpy", "pypdfium2"}
     assert run["master_embedding"]["model"] == "canned"
 
 
@@ -280,6 +384,7 @@ def test_manifest_check_detects_changed_files(tmp_path: Path) -> None:
         f"order-000{i}.{ext}" for i in (1, 2, 3) for ext in ("pdf", "json")
     }
     assert manifest["generator"]["version"]
+    assert set(manifest["libraries"]) == {"pillow", "numpy", "pypdfium2"}
     assert make_set.check(SMALL, set_dir=set_dir, font=None) == []
     assert make_set.verify_files(set_dir) == []
 
@@ -362,3 +467,88 @@ def test_estimate_lists_tokens_and_cost_when_prices_exist(tmp_path: Path) -> Non
     avg = run_eval.AVG_TOKENS["extraction"]
     assert extraction["input_tokens"] == 50 * avg[0]
     assert extraction["cost"] == pytest.approx((50 * avg[0] * 3.0 + 50 * avg[1] * 4.0) / 1e6)
+
+
+# ---- 失敗・打ち切り ----
+
+
+def test_failed_stage_records_only_the_error_class(
+    sets_dir: Path, tmp_path: Path, db_urls: dict[str, str]
+) -> None:
+    """読取が毎回落ちる: 再試行（待ちは差し替え）の後に failed、結果には例外の型の名前だけ。"""
+    slept: list[float] = []
+
+    def handlers(deps: WorkerDeps, llm: Llm) -> Mapping[Stage, StageHandler]:
+        def boom(ctx: StageContext) -> StageResult:
+            raise ValueError("secret-parameter-12345")
+
+        return {**build_handlers(deps, llm), Stage.extraction: boom}
+
+    settings = Settings(environment="local", llm="canned", max_task_attempts=2)
+    run_dir = _direct_run(
+        sets_dir,
+        tmp_path / "runs",
+        db_urls["juhacchu_app"],
+        db_urls["juhacchu_operator"],
+        settings=settings,
+        make_handlers=handlers,
+        sleep=slept.append,
+    )
+    text_out = (run_dir / "results.jsonl").read_text(encoding="utf-8")
+    assert "secret-parameter-12345" not in text_out
+    results = _results(run_dir)
+    assert len(results) == 3
+    for r in results:
+        assert r["final"] == {"stage": "extraction", "status": "failed"}
+        assert r["failure"] == {"stage": "extraction", "attempt": 2, "error_class": "ValueError"}
+        assert r["incomplete"] is False
+        tries = [s for s in r["stage_runs"] if s["stage"] == "extraction"]
+        assert [s["error_class"] for s in tries] == ["ValueError", "ValueError"]
+    assert len(slept) == 3  # 注文ごとに1回待ってから最後の試行
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert run["max_task_attempts"] == 2
+    assert run["counts"]["by_status"] == {"failed": 3}
+
+
+def _no_sleep(seconds: float) -> None:
+    return None
+
+
+def test_busy_until_attempts_run_out_marks_incomplete(
+    sets_dir: Path, tmp_path: Path, db_urls: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = run_eval.run_stage
+
+    def busy_on_matching(deps: WorkerDeps, **kwargs: Any) -> RunOutcome:
+        if kwargs["stage"] == Stage.matching:
+            return "busy"
+        return real(deps, **kwargs)
+
+    monkeypatch.setattr(run_eval, "run_stage", busy_on_matching)
+    settings = Settings(environment="local", llm="canned", max_task_attempts=3)
+    run_dir = _direct_run(
+        sets_dir,
+        tmp_path / "runs",
+        db_urls["juhacchu_app"],
+        db_urls["juhacchu_operator"],
+        settings=settings,
+        sleep=_no_sleep,
+    )
+    results = _results(run_dir)
+    assert all(r["incomplete"] is True for r in results)
+    assert all(r["final"] == {"stage": "matching", "status": "queued"} for r in results)
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert run["counts"]["incomplete"] == 3
+
+
+def test_local_queue_drops_an_abandoned_order() -> None:
+    queue = run_eval.LocalTaskQueue()
+    a, b = uuid4(), uuid4()
+    for order, stage in ((a, "matching"), (a, "allocation"), (b, "intake")):
+        payload: dict[str, object] = {"order_id": str(order), "stage": stage}
+        queue.enqueue(task_name=f"{order}-{stage}-1", url_path=f"/x/{stage}", payload=payload)
+    queue.enqueue(task_name=f"{b}-intake-1", url_path="/x/intake", payload={"order_id": str(b)})
+    assert queue.pending() == 3  # 同じ名前の二度目は無視
+    assert queue.drop(a) == 2
+    assert queue.pending() == 1
+    assert queue.pop(a) is None

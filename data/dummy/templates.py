@@ -311,7 +311,10 @@ def slip(ctx: Ctx, order: Order) -> list[Image.Image]:
 
 @register("memo")
 def memo(ctx: Ctx, order: Order) -> list[Image.Image]:
-    """表を使わない箇条書き。「品名 [品番]」の左に番号、右に数量・単位（と単価）。1ページ10行まで。"""
+    """表を使わない箇条書き。「品名 [品番]」の左に番号、右に数量・単位（と単価）。
+
+    1ページ10行まで。
+    """
     m, w, st = ctx.mm, ctx.width, order.style
     chunks = paginate(order.lines, 10)
     pages: list[Image.Image] = []

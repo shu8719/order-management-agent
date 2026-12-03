@@ -10,13 +10,18 @@
     "sha256": "ff92033a300f55aff2f45f57479a560af2c5467973b425d3f724f870af07f83e"
   },
   "generator": {
-    "version": "84557b88fba07843",
+    "version": "dad64a90497031f9",
     "inputs": {
       "data/dummy/generate.py": "688230b2d9f561b6c29b4a018f4941434fc03ec7c86147880b78f416b8bb17be",
-      "data/dummy/templates.py": "3f4ed40225ff9fd5b9412bd80dcd8b2f3aeed044cea4c818c1db08c5dfb2c446",
+      "data/dummy/templates.py": "d22a4299af214b66524367f4c2cd69eb0e2a8567d24ddc5ad4eb201d2fa56207",
       "data/samples/customers.csv": "566f0f93569a58202617c6c41459a44dd388c2bffeefaa3da4fb38acf7614492",
       "data/samples/products.csv": "ba80ba48d4bc6fdc94f68fd8efab4a7ba40553ddc61e1cdcad5051599c20ff52"
     }
+  },
+  "libraries": {
+    "pillow": "13.0.0",
+    "numpy": "2.5.5",
+    "pypdfium2": "5.15.2"
   },
   "files": {
     "order-0001.json": "a0ce8b52945a63fcf48193cc45e32ae7fcc4311e9274aae985888ca2af9f5473",
