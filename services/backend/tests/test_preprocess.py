@@ -104,17 +104,33 @@ def test_sparse_forms_are_deskewed() -> None:
         assert abs(estimate_skew(_gray(out))) < 0.5, (variant, angle)
 
 
-def test_rotation_does_not_crop_corner_text() -> None:
-    src = np.full((1000, 1400), 255, np.uint8)
-    cv2.putText(src, "NO. 12345", (1000, 50), 0, 1.2, 0, 3)
-    for y in range(200, 900, 80):
-        cv2.putText(src, "BOLT M8 x 100 PCS", (80, y), 0, 1.2, 0, 3)
-    m = cv2.getRotationMatrix2D((700, 500), 6.0, 1.0)
-    # 回して欠けない余白付きの画像を作る（元画像の文字は全部写っている）
-    pad = cv2.copyMakeBorder(src, 200, 200, 200, 200, cv2.BORDER_CONSTANT, value=255)
-    m = cv2.getRotationMatrix2D((900, 700), 6.0, 1.0)
-    skewed = cv2.warpAffine(pad, m, (1800, 1400), borderValue=255)
-    dark_before = int((skewed < 128).sum())
-    out = _gray(preprocess_page(_png(skewed)))
+def test_reviewer_sparse_page_stays_unrotated() -> None:
+    """注文番号が右上、短い住所、明細3行だけの、まっすぐなページ（旧実装は -13.96° と誤判定した）。"""
+    page = np.full((1600, 1200), 255, np.uint8)
+    cv2.putText(page, "PO-1001", (950, 80), 0, 1.0, 0, 2)
+    cv2.putText(page, "ABC Co.", (60, 300), 0, 1.0, 0, 2)
+    for i in range(3):
+        cv2.putText(page, "BOLT M8 100", (400, 1100 + i * 50), 0, 1.0, 0, 2)
+    assert estimate_skew(page) == 0.0
+    out = _gray(preprocess_page(_png(page)))
+    assert out.shape == page.shape
     assert abs(estimate_skew(out)) < 0.5
-    assert abs(int((out < 128).sum()) - dark_before) < dark_before * 0.15
+    before = int((page[0:100, 900:1200] < 128).sum())
+    assert int((out[0:100, 900:1200] < 128).sum()) >= before * 0.95
+
+
+def test_rotation_expands_canvas_and_keeps_corner_text() -> None:
+    """文字の外接の矩形に切り詰めた、傾いたページ（角に文字がある）。直しても文字が切れない。"""
+    page = np.full((1600, 1400), 255, np.uint8)
+    for y in range(300, 1300, 80):
+        cv2.putText(page, "BOLT M8 x 100 PCS", (200, y), 0, 1.2, 0, 3)
+    cv2.putText(page, "NO. 12345", (1000, 250), 0, 1.2, 0, 3)
+    matrix = cv2.getRotationMatrix2D((700, 800), -6.0, 1.0)
+    skewed = cv2.warpAffine(page, matrix, (1400, 1600), borderValue=255)
+    ys, xs = np.nonzero(skewed < 128)
+    tight = skewed[ys.min() - 5 : ys.max() + 6, xs.min() - 5 : xs.max() + 6]
+    dark_before = int((tight < 128).sum())
+    out = _gray(preprocess_page(_png(tight)))
+    assert abs(estimate_skew(tight)) > 4.0
+    assert out.shape[0] > tight.shape[0] and out.shape[1] > tight.shape[1]
+    assert abs(int((out < 128).sum()) - dark_before) <= dark_before * 0.02

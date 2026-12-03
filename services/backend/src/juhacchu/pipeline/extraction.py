@@ -57,7 +57,7 @@ class ExtractionOutput(BaseModel):
 
 
 # プロンプトを変えたら版を上げる（stage_runs.input に残し、評価で版ごとに比べる）
-PROMPT_VERSION = "extraction-2026-12-03"
+PROMPT_VERSION = "extraction-2026-12-04"
 PROMPT = """\
 あなたは受発注の読取係です。添付の画像は、取引先から届いた注文書の全ページです（ページ順）。
 注文番号・希望納期・明細（行ごとの品名・品番・数量・単位・単価）を読み取り、
