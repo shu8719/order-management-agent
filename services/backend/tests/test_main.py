@@ -202,7 +202,7 @@ def test_local_worker_wires_canned_llm_into_intake(
     deps = build_worker_deps(_local_settings().model_copy(update={"local_dir": str(tmp_path)}))
     assert isinstance(deps.llm, CannedLlm)
     assert deps.handlers[Stage.intake] is not PASSTHROUGH_HANDLERS[Stage.intake]
-    assert deps.handlers[Stage.reply] is PASSTHROUGH_HANDLERS[Stage.reply]
+    assert deps.handlers[Stage.reply] is not PASSTHROUGH_HANDLERS[Stage.reply]
 
 
 def test_local_vertex_needs_its_own_project(

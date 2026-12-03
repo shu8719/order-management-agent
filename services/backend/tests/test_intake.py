@@ -360,11 +360,10 @@ def test_fit_long_side_keeps_small_images_and_aspect() -> None:
     assert Image.open(io.BytesIO(tall)).size == (500, 2000)
 
 
-def test_build_handlers_replaces_all_but_reply(intake: Intake) -> None:
+def test_build_handlers_replaces_every_stage(intake: Intake) -> None:
     from juhacchu.pipeline.handlers import PASSTHROUGH_HANDLERS
 
     handlers = build_handlers(intake.world.deps, intake.llm)
     assert set(handlers) == set(PASSTHROUGH_HANDLERS)
-    for stage in (Stage.intake, Stage.extraction, Stage.matching, Stage.allocation):
+    for stage in (Stage.intake, Stage.extraction, Stage.matching, Stage.allocation, Stage.reply):
         assert handlers[stage] is not PASSTHROUGH_HANDLERS[stage]
-    assert handlers[Stage.reply] is PASSTHROUGH_HANDLERS[Stage.reply]

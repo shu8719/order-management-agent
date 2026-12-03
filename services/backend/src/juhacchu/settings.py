@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     llm: Literal["vertex", "canned"] = "vertex"
     intake_model: str = "gemini-3.1-flash-lite"
     extraction_model: str = "gemini-3.5-flash"
+    reply_model: str = "gemini-3.1-flash-lite"
     # 照合係の埋め込み（768 次元。products.embedding は vector(768)）
     embedding_model: str = "gemini-embedding-001"
     llm_location: str = "global"

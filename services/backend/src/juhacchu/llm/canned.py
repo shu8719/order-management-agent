@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from juhacchu.llm.port import EMBED_DIM, EmbedResult, EmbedTask, LlmResult
 from juhacchu.pipeline.extraction import ExtractedLine, ExtractionOutput, ReadValue
 from juhacchu.pipeline.intake import IntakeOutput
+from juhacchu.pipeline.reply import ReplyOutput
 from juhacchu.tenants.dev_seed import FIRST_CUSTOMER_CODE
 
 
@@ -43,6 +44,15 @@ _RESPONSES: dict[type[BaseModel], BaseModel] = {
                 (2, "平ワッシャ M8", "WSH-M8", 200, 8),
             )
         ],
+    ),
+    ReplyOutput: ReplyOutput(
+        subject="ご注文の受注確認とご回答",
+        body=(
+            "ご担当者様\n\nいつもお世話になっております。\n"
+            "このたびはご注文をいただき、ありがとうございます。ご注文を確かに承りました。\n"
+            "納期につきましては、確認でき次第、あらためてご連絡します。\n\n"
+            "今後ともよろしくお願い申し上げます。"
+        ),
     ),
 }
 
