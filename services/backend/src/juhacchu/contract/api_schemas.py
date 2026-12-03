@@ -250,10 +250,41 @@ class CustomerOut(BaseModel):
     email: str | None
 
 
+_Date = date
+
+
+class IncomingOut(BaseModel):
+    date: _Date
+    quantity: int
+
+
 class InventoryItemOut(BaseModel):
     product_id: UUID
     on_hand: int
-    as_of: date
+    as_of: datetime
+    provisional: int  # その品番の有効な仮引当の合計
+    incoming: list[IncomingOut]  # 今日（日本時間）以降の入荷予定。日付の順
+
+
+class InventoryEdit(BaseModel):
+    product_id: UUID
+    on_hand: int
+    as_of: datetime | None = None  # 無ければ今
+
+
+class RowError(BaseModel):
+    """PUT /products・/customers・/inventory の 422 の1件。
+
+    `loc` は ["body", 行の位置(0始まり), 項目名]。
+    """
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class RowErrorsOut(BaseModel):
+    detail: list[RowError]
 
 
 class InventoryDiffRow(BaseModel):

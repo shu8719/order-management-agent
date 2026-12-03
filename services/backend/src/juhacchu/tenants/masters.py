@@ -25,8 +25,8 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Connection, Engine, TextClause, text
 
-_INT_MAX = 2**31 - 1
-_KINDS = ("stock", "make_to_order")
+INT_MAX = 2**31 - 1
+KINDS = ("stock", "make_to_order")
 _JST = ZoneInfo("Asia/Tokyo")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -86,7 +86,7 @@ Row = dict[str, str | int | date | datetime | None]
 def _optional_int(value: str, name: str, where: str, errors: list[str]) -> int | None:
     if value == "":
         return None
-    if value.isascii() and value.isdigit() and int(value) <= _INT_MAX:
+    if value.isascii() and value.isdigit() and int(value) <= INT_MAX:
         return int(value)
     errors.append(f"{where}: {name} は 0 以上の整数にしてください（{value}）")
     return None
@@ -169,7 +169,7 @@ def _parse_products(content: str, errors: list[str]) -> list[Row]:
             if raw[name] == "":
                 errors.append(f"{where}: {name} が空です")
         unit_price = _optional_int(raw["unit_price"], "unit_price", where, errors)
-        if raw["kind"] not in _KINDS:
+        if raw["kind"] not in KINDS:
             errors.append(
                 f"{where}: kind は stock か make_to_order にしてください（{raw['kind']}）"
             )
@@ -189,7 +189,7 @@ def _parse_products(content: str, errors: list[str]) -> list[Row]:
 
 
 def _int_at_least(value: str, minimum: int, name: str, where: str, errors: list[str]) -> int | None:
-    if value.isascii() and value.isdigit() and minimum <= int(value) <= _INT_MAX:
+    if value.isascii() and value.isdigit() and minimum <= int(value) <= INT_MAX:
         return int(value)
     errors.append(f"{where}: {name} は {minimum} 以上の整数にしてください（{value}）")
     return None

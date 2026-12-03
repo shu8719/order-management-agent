@@ -469,6 +469,25 @@
         "title": "HeaderEdit",
         "type": "object"
       },
+      "IncomingOut": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "quantity"
+        ],
+        "title": "IncomingOut",
+        "type": "object"
+      },
       "InventoryDiffRow": {
         "properties": {
           "current": {
@@ -510,6 +529,37 @@
           "new"
         ],
         "title": "InventoryDiffRow",
+        "type": "object"
+      },
+      "InventoryEdit": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "on_hand": {
+            "title": "On Hand",
+            "type": "integer"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "on_hand"
+        ],
+        "title": "InventoryEdit",
         "type": "object"
       },
       "InventoryImportDraft": {
@@ -576,9 +626,16 @@
       "InventoryItemOut": {
         "properties": {
           "as_of": {
-            "format": "date",
+            "format": "date-time",
             "title": "As Of",
             "type": "string"
+          },
+          "incoming": {
+            "items": {
+              "$ref": "#/components/schemas/IncomingOut"
+            },
+            "title": "Incoming",
+            "type": "array"
           },
           "on_hand": {
             "title": "On Hand",
@@ -588,12 +645,18 @@
             "format": "uuid",
             "title": "Product Id",
             "type": "string"
+          },
+          "provisional": {
+            "title": "Provisional",
+            "type": "integer"
           }
         },
         "required": [
           "product_id",
           "on_hand",
-          "as_of"
+          "as_of",
+          "provisional",
+          "incoming"
         ],
         "title": "InventoryItemOut",
         "type": "object"
@@ -1358,6 +1421,56 @@
         "title": "ReviewCriteria",
         "type": "object"
       },
+      "RowError": {
+        "description": "PUT /products・/customers・/inventory の 422 の1件。\n\n`loc` は [\"body\", 行の位置(0始まり), 項目名]。",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "RowError",
+        "type": "object"
+      },
+      "RowErrorsOut": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/RowError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RowErrorsOut",
+        "type": "object"
+      },
       "StageHistoryItem": {
         "properties": {
           "attempt": {
@@ -1651,11 +1764,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RowErrorsOut"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "security": [
@@ -1884,7 +1997,7 @@
             "application/json": {
               "schema": {
                 "items": {
-                  "$ref": "#/components/schemas/InventoryItemOut"
+                  "$ref": "#/components/schemas/InventoryEdit"
                 },
                 "title": "Body",
                 "type": "array"
@@ -1912,11 +2025,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RowErrorsOut"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "security": [
@@ -2516,11 +2629,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RowErrorsOut"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "security": [

@@ -112,10 +112,3 @@ def test_viewer_lists_customers_and_products(
     assert [p["code"] for p in products.json()] == ["P-1", "P-2"]
     assert products.json()[0]["unit_price"] == 100
     assert products.json()[0]["kind"] == "stock"
-
-
-def test_put_products_still_501(
-    api_client: httpx.Client, auth_headers: Callable[[Role], dict[str, str]]
-) -> None:
-    r = api_client.put("/products", json=[], headers=auth_headers("admin"))
-    assert r.status_code == 501

@@ -1,9 +1,13 @@
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI
+
+from juhacchu.auth.principal import Role
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -39,9 +43,10 @@ def test_openapi_lists_every_spec_endpoint(api_app: FastAPI) -> None:
 
 
 def test_unimplemented_endpoints_return_501(
-    api_client: httpx.Client, auth_headers_approver: dict[str, str]
+    api_client: httpx.Client, auth_headers: Callable[[Role], dict[str, str]]
 ) -> None:
-    assert api_client.get("/inventory", headers=auth_headers_approver).status_code == 501
+    r = api_client.get(f"/inventory/imports/{uuid4()}", headers=auth_headers("admin"))
+    assert r.status_code == 501
 
 
 def test_order_summary_has_batch_approvable(api_app: FastAPI) -> None:
