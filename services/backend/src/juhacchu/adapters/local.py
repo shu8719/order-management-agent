@@ -41,6 +41,12 @@ class LocalBlobStore:
         target.write_bytes(data)
         target.with_name(target.name + ".content-type").write_text(content_type)
 
+    def get(self, path: str) -> bytes:
+        target = self._file(path)
+        if target is None:
+            raise ValueError("invalid blob path")
+        return target.read_bytes()
+
     def signed_url(self, path: str, ttl_seconds: int) -> str:
         exp = int(time.time()) + ttl_seconds
         return f"{self._base_url}/local-blobs/{quote(path)}?exp={exp}&sig={self._sign(path, exp)}"

@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-import httpx
 import pytest
 from conftest import World
 from fastapi.testclient import TestClient
@@ -406,7 +405,7 @@ def test_sweep_marks_failed_instead_of_requeueing_beyond_cap(
     assert all(r.sent_at is not None for r in outbox(operator_engine, order_id))
 
 
-def worker_client_for(deps: WorkerDeps) -> httpx.Client:
+def worker_client_for(deps: WorkerDeps) -> TestClient:
     return TestClient(create_worker(deps))
 
 

@@ -51,6 +51,8 @@ def local_env() -> dict[str, str]:
         FIRESTORE_EMULATOR_HOST=FIRESTORE_EMULATOR,
         FIREBASE_AUTH_EMULATOR_HOST=AUTH_EMULATOR,
     )
+    # AI は既定で決まった応答。本物の Gemini は JUHACCHU_LLM=vertex と JUHACCHU_LLM_PROJECT で
+    env.setdefault("JUHACCHU_LLM", "canned")
     return env
 
 

@@ -1,12 +1,17 @@
 """ポートの fake。テストと架空データ版で使う。本物の外部サービスは呼ばない。"""
 
+from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+from pydantic import BaseModel, ValidationError
+
 from juhacchu.auth.principal import Role
 from juhacchu.auth.verifier import Claims, InvalidToken
 from juhacchu.contract.firestore_docs import ActivityDoc, MemberDoc, OrderSummaryDoc, StatsDoc
+from juhacchu.llm.port import LlmOutputError, LlmResult
 
 
 class InMemoryBlobStore:
@@ -15,6 +20,9 @@ class InMemoryBlobStore:
 
     def put(self, path: str, data: bytes, content_type: str) -> None:
         self.objects[path] = (data, content_type)
+
+    def get(self, path: str) -> bytes:
+        return self.objects[path][0]
 
     def signed_url(self, path: str, ttl_seconds: int) -> str:
         return f"memory://{path}?ttl={ttl_seconds}"
@@ -135,3 +143,42 @@ class FakeTokenVerifier:
 
 class SimulatedCrash(Exception):
     """`CrashHook` から投げて、worker がその場で落ちた状態を作る。"""
+
+
+@dataclass(frozen=True)
+class LlmCall:
+    model: str
+    prompt: str
+    images: list[bytes]
+    schema: type[BaseModel]
+
+
+class ScriptedLlm:
+    """記録した応答を返す Llm。`(model, schema)` ごとに、足した応答（JSON の文字列か例外）を
+    順に1つずつ返す。JSON が `schema` に合わなければ、本物と同じく `LlmOutputError` を投げる。
+    応答が尽きたら AssertionError（段階の失敗として記録される）。"""
+
+    def __init__(self, *, input_tokens: int = 1000, output_tokens: int = 50) -> None:
+        self._input_tokens = input_tokens
+        self._output_tokens = output_tokens
+        self._script: dict[tuple[str, type[BaseModel]], deque[str | Exception]] = {}
+        self.calls: list[LlmCall] = []
+
+    def add(self, model: str, schema: type[BaseModel], *responses: str | Exception) -> None:
+        self._script.setdefault((model, schema), deque()).extend(responses)
+
+    def generate[T: BaseModel](
+        self, *, model: str, prompt: str, images: Sequence[bytes], schema: type[T]
+    ) -> LlmResult[T]:
+        self.calls.append(LlmCall(model, prompt, list(images), schema))
+        queue = self._script.get((model, schema))
+        if not queue:
+            raise AssertionError(f"no scripted response for {model} / {schema.__name__}")
+        item = queue.popleft()
+        if isinstance(item, Exception):
+            raise item
+        try:
+            value = schema.model_validate_json(item)
+        except ValidationError as e:
+            raise LlmOutputError(f"response does not match {schema.__name__}") from e
+        return LlmResult(value, model, self._input_tokens, self._output_tokens)

@@ -18,6 +18,8 @@ from juhacchu.adapters.local import HttpTaskQueue, LocalBlobStore
 from juhacchu.api.app import ApiDeps, create_api
 from juhacchu.api.root import create_root
 from juhacchu.db.engine import make_engine
+from juhacchu.llm.port import Llm
+from juhacchu.pipeline.build import build_handlers
 from juhacchu.settings import Settings
 from juhacchu.worker.app import WorkerDeps, create_worker
 
@@ -102,26 +104,51 @@ def _build_local_api_deps(settings: Settings) -> ApiDeps:
     )
 
 
+def build_llm(settings: Settings) -> Llm:
+    """`Settings.llm` に応じた Llm。canned（決まった応答）は手元だけで使える。"""
+    if settings.llm == "canned":
+        if settings.environment != "local":
+            raise RuntimeError(
+                "JUHACCHU_LLM=canned is only allowed with JUHACCHU_ENVIRONMENT=local"
+            )
+        from juhacchu.llm.canned import CannedLlm
+
+        return CannedLlm()
+    from juhacchu.llm.vertex import VertexLlm
+
+    if settings.environment == "local":
+        # 手元の project_id はエミュレータ用（demo-）なので、Vertex には別に指定させる
+        settings.require("llm_project")
+    return VertexLlm(settings.llm_project or settings.project_id, settings.llm_location)
+
+
 def build_worker_deps(settings: Settings) -> WorkerDeps:
     if _is_local(settings):
         settings.require("database_url", "project_id", "worker_url")
-        return WorkerDeps(
+        llm = build_llm(settings)
+        deps = WorkerDeps(
             engine=make_engine(settings.database_url),
             blobs=_local_blobs(settings),
             tasks=_local_tasks(settings),
             summaries=build_summary_store(settings),
             clock=SystemClock(),
             settings=settings,
+            llm=llm,
         )
-    settings.require(*_COMMON, *_TASKS)
-    return WorkerDeps(
-        engine=make_engine(settings.database_url),
-        blobs=build_blob_store(settings),
-        tasks=build_task_queue(settings),
-        summaries=build_summary_store(settings),
-        clock=SystemClock(),
-        settings=settings,
-    )
+    else:
+        settings.require(*_COMMON, *_TASKS)
+        llm = build_llm(settings)
+        deps = WorkerDeps(
+            engine=make_engine(settings.database_url),
+            blobs=build_blob_store(settings),
+            tasks=build_task_queue(settings),
+            summaries=build_summary_store(settings),
+            clock=SystemClock(),
+            settings=settings,
+            llm=llm,
+        )
+    deps.handlers = build_handlers(deps, llm)
+    return deps
 
 
 def api_app() -> FastAPI:

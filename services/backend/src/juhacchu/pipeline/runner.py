@@ -266,17 +266,35 @@ def _discard(run: StageRun | None, now: datetime, error: str | None = None) -> N
         run.error = error
 
 
+def _duration_ms(run: StageRun, now: datetime) -> int:
+    """受け取り（`started_at`）からの経過。どちらの時刻も `Clock` から取ったもの。"""
+    return int((now - run.started_at) / timedelta(milliseconds=1))
+
+
 def commit_result(
     engine: Engine, ctx: StageContext, result: StageResult, now: datetime
 ) -> Literal["committed", "discarded"]:
-    """書き込み。この試行がまだ持ち主のときだけ結果を保存し、次の段階を outbox に書く。"""
+    """書き込み。この試行がまだ持ち主のときだけ結果を保存し、次の段階を outbox に書く。
+
+    持ち主でなければ `persist` を呼ばず、何も書かない（試行の行を discarded にするだけ）。
+    持ち主なら、注文の状態を変える前に `persist` で段階の結果を業務テーブルに反映し、
+    stage_runs に入力・出力・使ったモデル・トークン数・所要時間を残す。
+    """
     with tenant_session(engine, ctx.tenant_id) as session:
         order, run = _owned(session, ctx)
         if order is None or run is None:
             _discard(run, now)
             return "discarded"
+        if result.persist is not None:
+            result.persist(session, order)
         run.outcome = "committed"
         run.output = dict(result.output)
+        run.input = dict(result.input) if result.input is not None else None
+        if result.usage is not None:
+            run.model = result.usage.model
+            run.input_tokens = result.usage.input_tokens
+            run.output_tokens = result.usage.output_tokens
+        run.duration_ms = _duration_ms(run, now)
         run.finished_at = now
         order.version += 1
         order.lease_until = None
@@ -321,6 +339,7 @@ def _record_failure(
             return "discarded"
         run.error = error
         run.finished_at = now
+        run.duration_ms = _duration_ms(run, now)
         order.updated_at = now
         if not final:
             order.lease_until = now

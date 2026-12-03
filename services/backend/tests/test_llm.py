@@ -1,0 +1,123 @@
+"""Llm の実装。VertexLlm はネットワークに出ず、偽の client と組み立てた応答で確かめる。"""
+
+from typing import Any, cast
+
+import pytest
+from google import genai
+from google.genai import types
+
+from juhacchu.llm.canned import CannedLlm
+from juhacchu.llm.port import LlmOutputError
+from juhacchu.llm.vertex import VertexLlm, parse_response
+from juhacchu.pipeline.intake import IntakeOutput
+from juhacchu.tenants.dev_seed import CUSTOMERS
+
+GOOD = '{"doc_type": "order", "customer_code": "C001", "multiple_orders": false}'
+
+
+def reply(
+    text: str | None = GOOD,
+    *,
+    finish: types.FinishReason | None = types.FinishReason.STOP,
+    block: types.BlockedReason | None = None,
+    candidates: bool = True,
+    thoughts: int | None = None,
+) -> types.GenerateContentResponse:
+    parts = [types.Part(text=text)] if text is not None else []
+    return types.GenerateContentResponse(
+        candidates=(
+            [
+                types.Candidate(
+                    content=types.Content(role="model", parts=parts), finish_reason=finish
+                )
+            ]
+            if candidates
+            else []
+        ),
+        prompt_feedback=types.GenerateContentResponsePromptFeedback(block_reason=block)
+        if block
+        else None,
+        usage_metadata=types.GenerateContentResponseUsageMetadata(
+            prompt_token_count=1200, candidates_token_count=20, thoughts_token_count=thoughts
+        ),
+        model_version="gemini-3.1-flash-lite-001",
+    )
+
+
+def test_parse_response_reads_value_and_usage() -> None:
+    result = parse_response(reply(thoughts=7), IntakeOutput, "gemini-3.1-flash-lite")
+    assert result.value == IntakeOutput(
+        doc_type="order", customer_code="C001", multiple_orders=False
+    )
+    assert result.model == "gemini-3.1-flash-lite-001"
+    # 考えた分のトークンも出力として課金されるので、出力に含める
+    assert (result.input_tokens, result.output_tokens) == (1200, 27)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        reply("{not json"),
+        reply('{"doc_type": "invoice", "customer_code": null, "multiple_orders": false}'),
+        reply(""),
+        reply(None),
+        reply(candidates=False),
+        reply(None, finish=types.FinishReason.SAFETY),
+        reply(GOOD, finish=types.FinishReason.MAX_TOKENS),
+        reply(None, candidates=False, block=types.BlockedReason.SAFETY),
+    ],
+    ids=["broken", "wrong_type", "empty", "no_parts", "no_candidates", "safety", "cut", "blocked"],
+)
+def test_parse_response_rejects_unusable_output(bad: types.GenerateContentResponse) -> None:
+    with pytest.raises(LlmOutputError):
+        parse_response(bad, IntakeOutput, "gemini-3.1-flash-lite")
+
+
+class FakeModels:
+    def __init__(self, response: types.GenerateContentResponse) -> None:
+        self.response = response
+        self.calls: list[dict[str, Any]] = []
+
+    def generate_content(self, **kwargs: Any) -> types.GenerateContentResponse:
+        self.calls.append(kwargs)
+        return self.response
+
+
+class FakeClient:
+    def __init__(self, response: types.GenerateContentResponse) -> None:
+        self.models = FakeModels(response)
+
+
+def test_vertex_llm_sends_images_prompt_and_schema() -> None:
+    fake = FakeClient(reply())
+    llm = VertexLlm("proj", "global", client=cast(genai.Client, fake))
+    result = llm.generate(
+        model="gemini-3.1-flash-lite", prompt="判定して", images=[b"png-1"], schema=IntakeOutput
+    )
+    assert result.value.customer_code == "C001"
+    [call] = fake.models.calls
+    assert call["model"] == "gemini-3.1-flash-lite"
+    content: types.Content = call["contents"]
+    assert content.role == "user"
+    image, text = content.parts or []
+    assert image.inline_data is not None
+    assert (image.inline_data.data, image.inline_data.mime_type) == (b"png-1", "image/png")
+    assert text.text == "判定して"
+    config: types.GenerateContentConfig = call["config"]
+    assert config.response_mime_type == "application/json"
+    assert config.response_schema is IntakeOutput
+
+
+def test_vertex_llm_targets_vertex_project_and_location() -> None:
+    llm = VertexLlm("proj", "global")
+    assert (llm.project, llm.location) == ("proj", "global")
+
+
+def test_canned_llm_answers_intake_with_first_seed_customer() -> None:
+    result = CannedLlm().generate(
+        model="gemini-3.1-flash-lite", prompt="", images=[b""], schema=IntakeOutput
+    )
+    assert result.value == IntakeOutput(
+        doc_type="order", customer_code=CUSTOMERS[0][0], multiple_orders=False
+    )
+    assert result.model == "canned"

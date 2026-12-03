@@ -12,13 +12,16 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, Row, text
+from sqlalchemy.orm import Session
 
 from juhacchu.auth.principal import Role
+from juhacchu.db.models import Order
 from juhacchu.pipeline.handlers import (
     PASSTHROUGH_HANDLERS,
     StageContext,
     StageHandler,
     StageResult,
+    StageUsage,
 )
 from juhacchu.pipeline.runner import (
     MAX_STAGE_ATTEMPTS,
@@ -297,6 +300,89 @@ def test_stale_attempt_result_is_discarded(
     assert len(db.outbox(uploaded_order, "task")) == 2
 
 
+def test_persist_runs_only_when_still_owner(
+    app_engine: Engine, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    """期限切れで別の試行が引き継いだ後の書き込みでは、`persist` は呼ばれず何も書かない。"""
+    t, oid = uploaded_order.tenant_id, uploaded_order.order_id
+    calls: list[tuple[int, str, str]] = []
+
+    def result(who: int) -> StageResult:
+        def persist(session: Session, order: Order) -> None:
+            assert order.id == oid
+            # 状態を変える前に呼ばれる
+            calls.append((who, order.stage, order.status))
+            order.order_number = f"by-{who}"
+
+        return StageResult(output={}, review_reasons=[], progress_text=None, persist=persist)
+
+    assert claim(app_engine, t, oid, Stage.intake, clock.now()) == Claimed(1)
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    assert claim(app_engine, t, oid, Stage.intake, clock.now()) == Claimed(2)
+    old = StageContext(t, oid, Stage.intake, 1)
+    new = StageContext(t, oid, Stage.intake, 2)
+
+    assert commit_result(app_engine, old, result(1), clock.now()) == "discarded"
+    assert calls == []
+    assert commit_result(app_engine, new, result(2), clock.now()) == "committed"
+    assert calls == [(2, "intake", "processing")]
+    # 段階が進んだ後の古い試行も persist を呼ばない
+    assert commit_result(app_engine, old, result(1), clock.now()) == "discarded"
+    assert calls == [(2, "intake", "processing")]
+    with db.engine.connect() as c:
+        number = c.execute(text("SELECT order_number FROM orders WHERE id = :i"), {"i": oid})
+        assert number.scalar_one() == "by-2"
+
+
+def test_commit_records_input_usage_and_duration(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    def handler(ctx: StageContext) -> StageResult:
+        clock.advance(2.25)  # AI の呼び出しの間に時間が経つ
+        return StageResult(
+            output={"ok": True},
+            review_reasons=[],
+            progress_text=None,
+            input={"prompt_version": "v9"},
+            usage=StageUsage(model="m-1", input_tokens=900, output_tokens=30),
+        )
+
+    assert run(with_handler(deps, Stage.intake, handler), uploaded_order, Stage.intake) == (
+        "committed"
+    )
+    # usage の無い段階（素通り）は、所要時間だけを書く
+    clock.advance(1)
+    assert run(deps, uploaded_order, Stage.extraction) == "committed"
+    with db.engine.connect() as c:
+        rows = c.execute(
+            text(
+                "SELECT stage, input, model, input_tokens, output_tokens, duration_ms"
+                " FROM stage_runs WHERE order_id = :i ORDER BY started_at"
+            ),
+            {"i": uploaded_order.order_id},
+        ).all()
+    assert [tuple(r) for r in rows] == [
+        ("intake", {"prompt_version": "v9"}, "m-1", 900, 30, 2250),
+        ("extraction", None, None, None, None, 0),
+    ]
+
+
+def test_failure_records_duration(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    def boom(ctx: StageContext) -> StageResult:
+        clock.advance(0.5)
+        raise RuntimeError("boom")
+
+    assert run(with_handler(deps, Stage.intake, boom), uploaded_order, Stage.intake) == "retry"
+    with db.engine.connect() as c:
+        duration = c.execute(
+            text("SELECT duration_ms FROM stage_runs WHERE order_id = :i"),
+            {"i": uploaded_order.order_id},
+        ).scalar_one()
+    assert duration == 500
+
+
 @pytest.mark.parametrize("order", ["stale_writes_first", "simultaneous"])
 def test_concurrent_delivery_commits_once(
     deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock, order: str
@@ -502,7 +588,7 @@ def test_passthrough_handlers_cover_every_work_stage() -> None:
         assert h(ctx) == passthrough()
 
 
-def client_for(deps: WorkerDeps) -> httpx.Client:
+def client_for(deps: WorkerDeps) -> TestClient:
     return TestClient(create_worker(deps))
 
 
@@ -514,7 +600,7 @@ def test_worker_endpoint_maps_outcomes_to_http(
         "order_id": str(uploaded_order.order_id),
     }
 
-    def post(c: httpx.Client, stage: str, retry: int | None = None) -> httpx.Response:
+    def post(c: TestClient, stage: str, retry: int | None = None):
         headers = {} if retry is None else {"X-CloudTasks-TaskRetryCount": str(retry)}
         return c.post(f"/internal/tasks/{stage}", json={**body, "stage": stage}, headers=headers)
 

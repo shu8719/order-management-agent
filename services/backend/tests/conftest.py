@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import cast
 from uuid import UUID, uuid4
 
-import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -222,13 +221,13 @@ def api_app(settings: Settings, app_engine: Engine, verifier: FakeTokenVerifier)
 
 
 @pytest.fixture
-def api_client(api_app: FastAPI) -> Iterator[httpx.Client]:
+def api_client(api_app: FastAPI) -> Iterator[TestClient]:
     with TestClient(api_app) as client:
         yield client
 
 
 @pytest.fixture
-def worker_client(settings: Settings) -> Iterator[httpx.Client]:
+def worker_client(settings: Settings) -> Iterator[TestClient]:
     deps = WorkerDeps(
         engine=None,
         blobs=InMemoryBlobStore(),
@@ -260,7 +259,7 @@ class World:
     def __init__(
         self,
         *,
-        api: httpx.Client,
+        api: TestClient,
         headers: dict[str, str],
         tenant_id: UUID,
         deps: WorkerDeps,

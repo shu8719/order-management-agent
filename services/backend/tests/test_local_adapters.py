@@ -41,6 +41,17 @@ def test_local_blob_rejects_parent_paths(tmp_path: Path) -> None:
     assert store.read_signed("../secret.txt", int(q["exp"]), q["sig"]) is None
 
 
+def test_local_blob_get(tmp_path: Path) -> None:
+    store = LocalBlobStore(tmp_path / "root", b"key", "/api")
+    store.put("t/pages/1.png", b"png", "image/png")
+    assert store.get("t/pages/1.png") == b"png"
+    (tmp_path / "secret.txt").write_bytes(b"s")
+    with pytest.raises(ValueError):
+        store.get("../secret.txt")
+    with pytest.raises(FileNotFoundError):
+        store.get("t/pages/2.png")
+
+
 class FakeWorker:
     def __init__(self, statuses: list[int]) -> None:
         self.statuses = list(statuses)

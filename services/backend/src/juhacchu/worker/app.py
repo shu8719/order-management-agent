@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import Engine
 
+from juhacchu.llm.port import Llm
 from juhacchu.pipeline.handlers import PASSTHROUGH_HANDLERS, StageHandler
 from juhacchu.pipeline.runner import run_stage
 from juhacchu.pipeline.stages import Stage
@@ -30,6 +31,8 @@ class WorkerDeps:
     clock: Clock
     settings: Settings
     handlers: Mapping[Stage, StageHandler] = field(default_factory=_passthrough_handlers)
+    # handler が使う Llm（本番・手元は `main.build_worker_deps` が組む。テストの既定は無し）
+    llm: Llm | None = None
 
 
 class StageTask(BaseModel):

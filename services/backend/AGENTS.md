@@ -14,7 +14,7 @@
 4. テストが通る状態を保ったまま、リファクタリングする。
 5. テストリストが尽きるまで 2 から 4 を繰り返す。途中で気づいたケースは、テストリストに足す。
 
-テストでは本物の Gemini・Firebase・GCP を呼ばない。外部は `juhacchu.testing.fakes`（`InMemoryBlobStore`、`RecordingTaskQueue`、`RecordingSummaryStore`、`FakeIdentityAdmin`、`FixedClock`、`FakeTokenVerifier`）に差し替える。AIを呼ぶ部分は、記録した応答を返す差し替えでテストする。DB は本物の PostgreSQL（testcontainers の `pgvector/pgvector:pg17`）で試す。
+テストでは本物の Gemini・Firebase・GCP を呼ばない。外部は `juhacchu.testing.fakes`（`InMemoryBlobStore`、`RecordingTaskQueue`、`RecordingSummaryStore`、`FakeIdentityAdmin`、`FixedClock`、`FakeTokenVerifier`）に差し替える。AIを呼ぶ部分は `juhacchu.llm.port.Llm` の裏に置き、記録した応答を返す差し替え（`ScriptedLlm`、応答は `tests/llm_responses/`）でテストする。DB は本物の PostgreSQL（testcontainers の `pgvector/pgvector:pg17`）で試す。
 
 ## 守る約束
 
@@ -43,7 +43,7 @@ uv run python scripts/dev.py seed     # 初回: 会社「大阪精機（開発�
 uv run python scripts/dev.py          # api :8000 / worker :8001 / 1分ごとの見回りを起動
 ```
 
-`environment == "local"`（既定）のとき、GCS の代わりに `.local/blobs/`（`LocalBlobStore`）、Cloud Tasks の代わりに worker への HTTP（`HttpTaskQueue`）を使い、Firestore・Firebase Auth はエミュレータにつなぐ。足りないもの（DB・エミュレータ）は、起動前に名前を挙げて知らせて止まる。確かめ方: Auth エミュレータの `signInWithPassword` で `sato@example.com` の ID トークンを取り、`POST http://127.0.0.1:8000/api/documents` に `tests/fixtures/order.pdf` を送る。
+`environment == "local"`（既定）のとき、GCS の代わりに `.local/blobs/`（`LocalBlobStore`）、Cloud Tasks の代わりに worker への HTTP（`HttpTaskQueue`）を使い、Firestore・Firebase Auth はエミュレータにつなぐ。足りないもの（DB・エミュレータ）は、起動前に名前を挙げて知らせて止まる。AI は既定で決まった応答（`JUHACCHU_LLM=canned`、手元だけで使える）。本物の Gemini を手元で使うときは `JUHACCHU_LLM=vertex` と `JUHACCHU_LLM_PROJECT`（Vertex AI を使える project）を設定する。確かめ方: Auth エミュレータの `signInWithPassword` で `sato@example.com` の ID トークンを取り、`POST http://127.0.0.1:8000/api/documents` に `tests/fixtures/order.pdf` を送る。
 
 ## 検査
 

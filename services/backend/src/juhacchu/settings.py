@@ -24,6 +24,14 @@ class Settings(BaseSettings):
     max_task_attempts: int = 5
     # 手元で動かすときの、blob などの置き場（`environment == "local"` のとき）
     local_dir: str = ".local"
+    # AI: vertex（Vertex AI の Gemini）か canned（決まった応答。手元だけ）
+    llm: Literal["vertex", "canned"] = "vertex"
+    intake_model: str = "gemini-3.1-flash-lite"
+    extraction_model: str = "gemini-3.5-flash"
+    llm_location: str = "global"
+    # Vertex AI を呼ぶ project。空なら project_id（手元の project_id はエミュレータ用なので、
+    # 手元で vertex を使うときは必ず指定する）
+    llm_project: str = ""
     # Firebase の Web API キー（パスワード設定メールの送信に使う）。環境変数 FIREBASE_WEB_API_KEY
     firebase_web_api_key: str = Field(default="", validation_alias="FIREBASE_WEB_API_KEY")
 
