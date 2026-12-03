@@ -313,7 +313,7 @@ describe('本物版の入口: 注文の API', () => {
     expect(new URL(requests[0]!.url).pathname).toBe('/exports/e1.csv');
   });
 
-  it('CSV の出力の状況は、まだ出していない件数を API から読めないので null にする', async () => {
+  it('CSV の出力の状況は、まだ出していない件数と過去の出力を API から読む', async () => {
     const exports = [
       {
         id: 'e1',
@@ -323,8 +323,8 @@ describe('本物版の入口: 注文の API', () => {
         reflected_in_import_id: null,
       },
     ];
-    const { source } = setup(() => json(exports));
-    expect(await source.getExportStatus()).toEqual({ pending: null, exports });
+    const { source } = setup(() => json({ pending_count: 2, items: exports }));
+    expect(await source.getExportStatus()).toEqual({ pending: 2, exports });
   });
 });
 

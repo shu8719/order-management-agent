@@ -186,7 +186,7 @@ def test_admin_can_call_approver_endpoint(
     auth_headers: AuthHeaders, api_client: httpx.Client
 ) -> None:
     r = api_client.post("/exports", headers=auth_headers("admin"))
-    assert r.status_code == 501
+    assert r.status_code == 409  # 権限は通った（出力する注文が無い）
 
 
 def test_permission_table_covers_every_route(api_app: FastAPI) -> None:

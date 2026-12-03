@@ -227,6 +227,11 @@ class ExportOut(BaseModel):
     reflected_in_import_id: UUID | None
 
 
+class ExportStatusOut(BaseModel):
+    pending_count: int
+    items: list[ExportOut]
+
+
 class ProductOut(BaseModel):
     id: UUID
     code: str

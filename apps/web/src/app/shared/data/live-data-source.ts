@@ -184,7 +184,10 @@ export function createLiveDataSource({
           body: { items: items.map((i) => ({ order_id: i.orderId, version: i.version })) },
         }),
       ),
-    getExportStatus: async () => ({ pending: null, exports: unwrap(await api.GET('/exports')) }),
+    getExportStatus: async () => {
+      const status = unwrap(await api.GET('/exports'));
+      return { pending: status.pending_count, exports: status.items };
+    },
     createExport: async () => unwrap(await api.POST('/exports')),
     downloadExport: async (id) =>
       unwrap(

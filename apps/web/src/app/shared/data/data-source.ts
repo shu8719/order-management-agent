@@ -58,7 +58,7 @@ export type ExportRecord = components['schemas']['ExportOut'];
 export interface ExportStatus {
   /**
    * まだ出力していない確定の注文の件数 (CSVを出力（確定 {N}件）の N)。
-   * 本物版は API (GET /exports) から読めないので null
+   * 画面側が件数を持たない場合は null
    */
   readonly pending: number | null;
   /** 過去の出力。新しい順 */

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, case, select
 
 from juhacchu.auth.principal import Principal, parse_role, require_role
@@ -22,6 +22,7 @@ from juhacchu.contract.api_schemas import (
     DocumentUploadResponse,
     ErrorOut,
     ExportOut,
+    ExportStatusOut,
     InventoryImportDraft,
     InventoryItemOut,
     InviteRequest,
@@ -35,9 +36,10 @@ from juhacchu.contract.api_schemas import (
     UserOut,
 )
 from juhacchu.db.engine import tenant_session
-from juhacchu.db.models import Customer, Product, User
+from juhacchu.db.models import Customer, Export, Product, User
 from juhacchu.documents.ingest import ingest_document
 from juhacchu.documents.validate import UploadRejected
+from juhacchu.exports import csv as exports_csv
 from juhacchu.orders import actions as order_actions
 from juhacchu.orders import query as orders_query
 from juhacchu.orders.edits import InvalidEdit
@@ -112,6 +114,16 @@ def _dispatch_order(deps: ApiDeps, tenant_id: UUID, order_id: UUID) -> None:
         )
     except Exception:
         logger.exception("outbox dispatch failed (order %s); the sweeper will retry", order_id)
+
+
+def _export_out(e: Export) -> ExportOut:
+    return ExportOut(
+        id=e.id,
+        created_at=e.created_at,
+        encoding=e.encoding,  # pyright: ignore[reportArgumentType]  # DB の CHECK が保証
+        order_count=e.order_count,
+        reflected_in_import_id=e.reflected_in_import_id,
+    )
 
 
 def create_api(deps: ApiDeps) -> FastAPI:
@@ -266,17 +278,47 @@ def create_api(deps: ApiDeps) -> FastAPI:
         _dispatch_order(deps, principal.tenant_id, order_id)
         return _order_detail(principal.tenant_id, order_id)
 
-    @app.post("/exports", response_model=ExportOut)
-    def create_export(principal: Approver) -> ExportOut:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.post("/exports", response_model=ExportOut, responses=_CONFLICT)
+    def create_export(principal: Approver) -> ExportOut | JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        try:
+            with tenant_session(_engine(), principal.tenant_id) as session:
+                export = exports_csv.create_export(
+                    session, principal.tenant_id, principal.uid, deps.clock.now()
+                )
+                return _export_out(export)
+        except exports_csv.NothingToExport:
+            body = ConflictResponse(code="nothing_to_export", current_version=None)
+            return JSONResponse(status_code=409, content=body.model_dump())
 
-    @app.get("/exports", response_model=list[ExportOut])
-    def list_exports(principal: Approver) -> list[ExportOut]:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.get("/exports", response_model=ExportStatusOut)
+    def list_exports(principal: Approver) -> ExportStatusOut:  # pyright: ignore[reportUnusedFunction]
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            items = session.scalars(
+                select(Export).order_by(Export.created_at.desc(), Export.id).limit(50)
+            ).all()
+            return ExportStatusOut(
+                pending_count=exports_csv.pending_count(session),
+                items=[_export_out(e) for e in items],
+            )
 
-    @app.get("/exports/{export_id}.csv", response_class=PlainTextResponse)
-    def download_export(principal: Approver, export_id: UUID) -> PlainTextResponse:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.get(
+        "/exports/{export_id}.csv",
+        response_class=Response,
+        responses={
+            200: {"content": {"text/csv": {"schema": {"type": "string", "format": "binary"}}}}
+        },
+    )
+    def download_export(principal: Approver, export_id: UUID) -> Response:  # pyright: ignore[reportUnusedFunction]
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            export = session.get(Export, export_id)
+            if export is None:
+                raise HTTPException(status_code=404, detail="not found")
+            filename = exports_csv.export_filename(export)
+            return Response(
+                content=exports_csv.render_csv(session, export),
+                media_type=exports_csv.content_type(export),
+                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            )
 
     @app.get("/products", response_model=list[ProductOut])
     def list_products(principal: Viewer) -> list[ProductOut]:  # pyright: ignore[reportUnusedFunction]

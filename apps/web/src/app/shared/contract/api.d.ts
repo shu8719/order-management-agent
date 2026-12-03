@@ -509,6 +509,13 @@ export interface components {
             /** Reflected In Import Id */
             reflected_in_import_id: string | null;
         };
+        /** ExportStatusOut */
+        ExportStatusOut: {
+            /** Items */
+            items: components["schemas"]["ExportOut"][];
+            /** Pending Count */
+            pending_count: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1085,7 +1092,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExportOut"][];
+                    "application/json": components["schemas"]["ExportStatusOut"];
                 };
             };
         };
@@ -1108,6 +1115,15 @@ export interface operations {
                     "application/json": components["schemas"]["ExportOut"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
         };
     };
     download_export_exports__export_id__csv_get: {
@@ -1127,7 +1143,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": string;
+                    "text/csv": string;
                 };
             };
             /** @description Validation Error */

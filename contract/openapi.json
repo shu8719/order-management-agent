@@ -390,6 +390,27 @@
         "title": "ExportOut",
         "type": "object"
       },
+      "ExportStatusOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExportOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending_count",
+          "items"
+        ],
+        "title": "ExportStatusOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1716,11 +1737,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ExportOut"
-                  },
-                  "title": "Response List Exports Exports Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ExportStatusOut"
                 }
               }
             },
@@ -1746,6 +1763,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -1774,8 +1801,9 @@
         "responses": {
           "200": {
             "content": {
-              "text/plain": {
+              "text/csv": {
                 "schema": {
+                  "format": "binary",
                   "type": "string"
                 }
               }
