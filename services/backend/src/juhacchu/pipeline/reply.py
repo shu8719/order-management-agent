@@ -79,8 +79,9 @@ def _date(value: date) -> str:
 
 
 def flat(value: str | None) -> str:
-    """書類から読んだ値を1行にする。改行などの制御文字は空白にし、枠の閉じ印は消す。"""
-    text = (value or "").replace(TAG_OPEN, "").replace(TAG_CLOSE, "")
+    """書類から読んだ値を1行にする。改行などの制御文字は空白にし、山括弧は消す。"""
+    # 括弧を消せば、どう書かれても枠の印は作れない（枠の印は雛形が足す）
+    text = "".join(ch for ch in (value or "") if ch not in "<>＜＞")
     text = "".join(" " if unicodedata.category(ch).startswith("C") else ch for ch in text)
     return " ".join(text.split())
 

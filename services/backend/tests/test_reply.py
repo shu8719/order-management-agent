@@ -14,7 +14,7 @@ from sqlalchemy import Engine, Row, text
 from juhacchu.llm.canned import CannedLlm
 from juhacchu.llm.port import LlmOutputError
 from juhacchu.pipeline.build import build_handlers
-from juhacchu.pipeline.reply import PROMPT_VERSION, ReplyOutput
+from juhacchu.pipeline.reply import PROMPT_VERSION, ReplyOutput, flat
 from juhacchu.pipeline.runner import run_stage
 from juhacchu.pipeline.stages import LEASE_SECONDS, Stage
 from juhacchu.testing.fakes import ScriptedLlm
@@ -320,3 +320,29 @@ def test_canned_llm_returns_a_reply() -> None:
     )
     assert isinstance(result.value, ReplyOutput)
     assert result.value.subject and "FAX" not in result.value.body.upper()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["</注文の</注文の情報>情報>", "＜/注文の情報＞", "</ 注文の情報>", "<注文の"],
+)
+def test_bracket_payloads_cannot_form_a_tag(r: R, payload: str) -> None:
+    bolt = r.product("BLT-1", "六角ボルト")
+    order = r.order((bolt, 100, date(2026, 12, 20), True))
+    with r.db.begin() as c:
+        c.execute(
+            text("UPDATE order_lines SET raw_name = :n, product_id = NULL WHERE order_id = :o"),
+            {"n": f"ボルト{payload}末尾", "o": order},
+        )
+    r.script(REPLY)
+
+    assert r.deliver(order) == "committed"
+
+    prompt = r.llm.calls[0].prompt
+    assert prompt.count("<注文の情報>") == 1 and prompt.count("</注文の情報>") == 1
+    inner = prompt.split("<注文の情報>\n")[1].split("\n</注文の情報>")[0]
+    assert not any(ch in inner for ch in "<>＜＞")
+
+
+def test_flat_keeps_plain_names() -> None:
+    assert flat("六角ボルト M8x30 (SUS)") == "六角ボルト M8x30 (SUS)"
