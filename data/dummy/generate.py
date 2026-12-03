@@ -17,6 +17,7 @@ import re
 import sys
 import time
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -127,9 +128,12 @@ def plan_item(
     issue_from: date,
     hand_available: bool = False,
     template: str | None = None,
+    customer_code: str | None = None,
 ) -> Plan:
     rng = random.Random(f"{seed}/{index}")
-    cust = rng.choice(masters.customers)
+    cust = rng.choice(masters.customers)  # 指定があっても引く（後の乱数の並びを変えない）
+    if customer_code is not None:
+        cust = next(c for c in masters.customers if c["code"] == customer_code)
     style = templates.CUSTOMER_STYLES.get(cust["code"], templates.DEFAULT_STYLE)
     has_code = "code" in style.columns
     has_price = "price" in style.columns
@@ -295,7 +299,10 @@ def generate(
     issue_from: date,
     template: str | None = None,
     masters: Masters | None = None,
+    customers: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
+    """`customers` を渡すと、i 枚目の取引先を `customers[i % len(customers)]` にする
+    （評価の組で取引先ごとの枚数をそろえるため）。省くと乱数で選ぶ。"""
     if template is not None and template not in templates.TEMPLATES:
         raise KeyError(f"unknown template: {template}")
     masters = masters or load_masters()
@@ -309,6 +316,7 @@ def generate(
             issue_from=issue_from,
             hand_available=hand_font is not None,
             template=template,
+            customer_code=customers[i % len(customers)] if customers else None,
         )
         name = f"order-{i + 1:04d}"
         pages = render(plan, font, hand_font, seed, i)

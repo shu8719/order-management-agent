@@ -55,7 +55,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 include = ["src", "tests", "scripts", "migrations"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
-extraPaths = ["src", "scripts", "tests", "../../data/dummy"]
+extraPaths = ["src", "scripts", "tests", "../../data/dummy", "../../data/eval"]
 venvPath = "."
 venv = ".venv"
 
