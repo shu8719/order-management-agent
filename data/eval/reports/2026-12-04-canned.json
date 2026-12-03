@@ -41,8 +41,12 @@
       "key": "extraction",
       "label": "項目単位の抽出正解率",
       "target": 0.9,
-      "correct": 107,
+      "correct": 108,
       "total": 1609,
+      "all": {
+        "correct": 108,
+        "total": 1609
+      },
       "met": false
     },
     {
@@ -51,12 +55,21 @@
       "target": 0.95,
       "correct": 16,
       "total": 333,
+      "all": {
+        "correct": 16,
+        "total": 333
+      },
       "met": false
     }
   ],
   "extraction": {
-    "correct": 107,
+    "correct": 108,
     "total": 1609,
+    "all": {
+      "correct": 108,
+      "total": 1609
+    },
+    "excluded_orders": 0,
     "by_field": {
       "customer_code": {
         "correct": 5,
@@ -71,7 +84,7 @@
         "total": 50
       },
       "raw_name": {
-        "correct": 25,
+        "correct": 26,
         "total": 333
       },
       "raw_code": {
@@ -95,6 +108,10 @@
       "raw_code": 148,
       "unit_price": 58
     },
+    "unprinted_values": {
+      "raw_code": 27,
+      "unit_price": 11
+    },
     "extra_lines": 84,
     "unaligned_truth_lines": 267
   },
@@ -107,7 +124,7 @@
       "correct": 16,
       "total": 333
     },
-    "reached": {
+    "all": {
       "top1": {
         "correct": 16,
         "total": 333
@@ -116,6 +133,10 @@
         "correct": 16,
         "total": 333
       }
+    },
+    "excluded": {
+      "orders": 0,
+      "lines": 0
     },
     "by_code_printed": {
       "printed": {
@@ -167,7 +188,7 @@
   "flags": {
     "recall": {
       "correct": 0,
-      "total": 1819
+      "total": 1818
     },
     "precision": {
       "correct": 0,
@@ -187,7 +208,7 @@
         "notified": 0
       },
       "raw_name": {
-        "errors": 308,
+        "errors": 307,
         "notified": 0
       },
       "raw_code": {
@@ -218,6 +239,7 @@
     },
     "unmapped": [],
     "not_printed_flags": 0,
+    "unprinted_value_flags": 0,
     "unreached_errors": 0,
     "silent_to_approval": {
       "errors": 22,
@@ -249,7 +271,8 @@
         "input_tokens": 0,
         "output_tokens": 0,
         "cost": 0.0,
-        "unknown_runs": 0
+        "unknown_runs": 0,
+        "unrecorded_failed": 0
       },
       {
         "stage": "extraction",
@@ -260,7 +283,8 @@
         "input_tokens": 0,
         "output_tokens": 0,
         "cost": 0.0,
-        "unknown_runs": 0
+        "unknown_runs": 0,
+        "unrecorded_failed": 0
       },
       {
         "stage": "reply",
@@ -271,7 +295,8 @@
         "input_tokens": 0,
         "output_tokens": 0,
         "cost": 0.0,
-        "unknown_runs": 0
+        "unknown_runs": 0,
+        "unrecorded_failed": 0
       }
     ],
     "master_embedding": {
@@ -281,6 +306,8 @@
     },
     "total": 0.0,
     "per_order": 0.0,
+    "unrecorded_failed": 0,
+    "unrecorded_failed_by_stage": {},
     "prices": {
       "gemini-3.1-flash-lite": {
         "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
@@ -345,7 +372,7 @@
         "key": "C003",
         "orders": 5,
         "extraction": {
-          "correct": 12,
+          "correct": 13,
           "total": 202
         },
         "top1": {
@@ -587,7 +614,7 @@
         "key": "right",
         "orders": 5,
         "extraction": {
-          "correct": 12,
+          "correct": 13,
           "total": 202
         },
         "top1": {
@@ -669,7 +696,7 @@
         "key": "date_wareki",
         "orders": 10,
         "extraction": {
-          "correct": 20,
+          "correct": 21,
           "total": 307
         },
         "top1": {
@@ -729,7 +756,7 @@
         "key": "dpi:250",
         "orders": 9,
         "extraction": {
-          "correct": 15,
+          "correct": 16,
           "total": 200
         },
         "top1": {
@@ -829,7 +856,7 @@
         "key": "name_fullwidth",
         "orders": 13,
         "extraction": {
-          "correct": 23,
+          "correct": 24,
           "total": 385
         },
         "top1": {
@@ -849,7 +876,7 @@
         "key": "name_separator",
         "orders": 9,
         "extraction": {
-          "correct": 14,
+          "correct": 15,
           "total": 304
         },
         "top1": {
@@ -909,7 +936,7 @@
         "key": "noise",
         "orders": 23,
         "extraction": {
-          "correct": 51,
+          "correct": 52,
           "total": 731
         },
         "top1": {
@@ -949,7 +976,7 @@
         "key": "傾き 1〜2°",
         "orders": 11,
         "extraction": {
-          "correct": 15,
+          "correct": 16,
           "total": 313
         },
         "top1": {
@@ -1189,7 +1216,7 @@
       "note": null
     }
   ],
-  "error_total": 1819,
+  "error_total": 1818,
   "orders": [
     {
       "file": "order-0001.pdf",
@@ -2366,7 +2393,7 @@
         "status": "needs_review"
       },
       "extraction": {
-        "correct": 0,
+        "correct": 1,
         "total": 8
       },
       "top1": {

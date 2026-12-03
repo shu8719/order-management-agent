@@ -104,10 +104,11 @@ _NAME_DASHES = re.compile("[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]")
 
 def norm_text(value: object) -> str:
     """品名・単位: NFKC・英字は大文字・空白を1つにまとめて前後を除く（`normalize_name`）、
-    ハイフンの仲間（長音を除く）を `-` にそろえる。"""
+    `×` を `X` に（型番の M8x30 と M8×30 を同じとみなす）、ハイフンの仲間（長音を除く）を `-` に
+    そろえる。行の対応づけの類似度も、この値で測る。"""
     if value is None:
         return ""
-    return _NAME_DASHES.sub("-", normalize_name(str(value)))
+    return _NAME_DASHES.sub("-", normalize_name(str(value)).replace("\u00d7", "X"))
 
 
 def norm_id(value: object) -> str:
@@ -351,6 +352,7 @@ class OrderScore:
     top3: list[bool] = field(default_factory=list[bool])
     code_printed: list[bool] = field(default_factory=list[bool])
     not_printed: set[Key] = field(default_factory=set[Key])
+    unprinted_got: set[Key] = field(default_factory=set[Key])  # 紙に無いのに値を出した項目
     extra_lines: list[int] = field(default_factory=list[int])  # 読んだ行の番号
     unaligned: list[int] = field(default_factory=list[int])  # 正解の行番号
     got_to_truth: dict[int, int] = field(default_factory=dict[int, int])
@@ -358,6 +360,11 @@ class OrderScore:
     @property
     def broken(self) -> bool:
         return self.category in _BROKEN
+
+    def in_target(self, stage: str) -> bool:
+        """達成目標の分母に入るか: その段階が確定した注文と、失敗・打ち切り・結果なしの注文。
+        その段階の前に（確認待ちで）止めた注文は入れない（S5・S7）。"""
+        return self.broken or stage in self.committed
 
     def ext(self) -> tuple[int, int]:
         return sum(c.correct for c in self.cells), len(self.cells)
@@ -412,6 +419,10 @@ def _raw_value(raw: dict[str, Any] | None, line_no: int | None, fld: str) -> Any
     return _dict(item).get("value")
 
 
+def _produced(value: object) -> bool:
+    return value is not None and str(value).strip() != ""
+
+
 def score_order(truth: dict[str, Any], result: dict[str, Any] | None) -> OrderScore:
     category = _category(result)
     committed = {
@@ -460,6 +471,8 @@ def score_order(truth: dict[str, Any], result: dict[str, Any] | None) -> OrderSc
             o.unaligned.append(n)
         for f in LINE_FIELDS:
             if (n, f) in o.not_printed:
+                if got is not None and _produced(got.get(f)):
+                    o.unprinted_got.add((n, f))
                 continue
             expected = _truth_value(ln, f)
             if got is None:
@@ -500,6 +513,7 @@ def _flag_stats(orders: Sequence[OrderScore]) -> dict[str, Any]:
     business: Counter[str] = Counter()
     unmapped: list[str] = []
     not_printed_flags = 0
+    unprinted_value_flags = 0
     unreached = 0
     silent_reached = 0
     silent_reached_orders = 0
@@ -532,6 +546,9 @@ def _flag_stats(orders: Sequence[OrderScore]) -> dict[str, Any]:
                 n = o.got_to_truth.get(p.line)
                 if n is None:
                     hit = p.line in o.extra_lines  # 余分に読んだ行への指摘は当たり
+                elif (n, p.field) in o.unprinted_got:
+                    unprinted_value_flags += 1  # 紙に無いのに出した値への指摘
+                    continue
                 elif (n, p.field) in o.not_printed:
                     not_printed_flags += 1
                     continue
@@ -572,6 +589,7 @@ def _flag_stats(orders: Sequence[OrderScore]) -> dict[str, Any]:
         "business": dict(business),
         "unmapped": unmapped,
         "not_printed_flags": not_printed_flags,
+        "unprinted_value_flags": unprinted_value_flags,
         "unreached_errors": unreached,
         "silent_to_approval": {"errors": silent_reached, "orders": silent_reached_orders},
     }
@@ -617,8 +635,18 @@ def _cost_stats(
 ) -> dict[str, Any]:
     models: Mapping[str, str] = run.get("models") or {}
     rows: dict[str, dict[str, Any]] = {}
+    # runner は失敗した試行に model もトークン数も書かない。AI の段階のその試行は費用に入らない
+    # ので、件数だけ数えて報告に出す（実際の費用はこの分だけ多い可能性がある）
+    unrecorded: Counter[str] = Counter()
     for r in results:
         for s in r.get("stage_runs", []):
+            if (
+                s["stage"] in STAGE_MODEL_KEY
+                and s.get("error_class") is not None
+                and s.get("input_tokens") is None
+            ):
+                unrecorded[s["stage"]] += 1
+                continue
             if s.get("model") is None and s.get("input_tokens") is None:
                 continue  # AI を使わない段階（在庫係）や、呼ぶ前に落ちた試行
             stage = s["stage"]
@@ -643,6 +671,7 @@ def _cost_stats(
             continue
         row = rows[stage]
         row["models"] = sorted(m or "?" for m in row["models"])
+        row["unrecorded_failed"] = unrecorded[stage]
         if row["unknown_runs"]:
             row["cost"] = None
         stages.append(row)
@@ -667,6 +696,8 @@ def _cost_stats(
         },
         "total": total,
         "per_order": total / orders if total is not None and orders else None,
+        "unrecorded_failed": sum(unrecorded.values()),
+        "unrecorded_failed_by_stage": dict(unrecorded),
         "prices": priced,
     }
 
@@ -739,9 +770,9 @@ def _breakdown(
         {
             "key": k,
             "orders": len(g),
-            "extraction": _sum(o.ext() for o in g),
-            "top1": _sum(o.top1() for o in g),
-            "top3": _sum(o.top3_count() for o in g),
+            "extraction": _sum(o.ext() for o in g if o.in_target("extraction")),
+            "top1": _sum(o.top1() for o in g if o.in_target("matching")),
+            "top3": _sum(o.top3_count() for o in g if o.in_target("matching")),
             "reached": _frac(sum(o.category == "reached" for o in g), len(g)),
         }
         for k, g in sorted(groups.items())
@@ -787,35 +818,50 @@ def score(
     orders = [
         score_order(t, by_file.get(t["file"])) for t in sorted(truths, key=lambda t: t["file"])
     ]
-    cells = [c for o in orders for c in o.cells]
+    # 達成目標の分母（S7・S5）: その段階が確定した注文と、失敗・打ち切り・結果なしの注文
+    ext_orders = [o for o in orders if o.in_target("extraction")]
+    mat_orders = [o for o in orders if o.in_target("matching")]
+    cells = [c for o in ext_orders for c in o.cells]
     by_field = {
         f: _frac(sum(c.correct for c in cells if c.field == f), sum(c.field == f for c in cells))
         for f in (*HEADER_FIELDS, *LINE_FIELDS)
     }
     not_printed = Counter(f for o in orders for _, f in o.not_printed)
-    ext_total = _sum(o.ext() for o in orders)
+    unprinted = Counter(f for o in orders for _, f in o.unprinted_got)
+    ext_total = _sum(o.ext() for o in ext_orders)
     extraction: dict[str, Any] = {
         **ext_total,
+        "all": _sum(o.ext() for o in orders),
+        "excluded_orders": len(orders) - len(ext_orders),
         "by_field": by_field,
         "not_printed": {f: not_printed[f] for f in LINE_FIELDS if not_printed[f]},
+        "unprinted_values": {f: unprinted[f] for f in LINE_FIELDS if unprinted[f]},
         "extra_lines": sum(len(o.extra_lines) for o in orders),
         "unaligned_truth_lines": sum(len(o.unaligned) for o in orders),
     }
-    reached_lines = [o for o in orders if not o.broken and "matching" in o.committed]
 
     def printed(flag: bool) -> dict[str, Any]:
-        top1 = [c.correct for o in orders for c, p in zip(o.products, o.code_printed, strict=True)
-                if p == flag]  # fmt: skip
-        top3 = [h for o in orders for h, p in zip(o.top3, o.code_printed, strict=True) if p == flag]
-        return {"top1": _frac(sum(top1), len(top1)), "top3": _frac(sum(top3), len(top3))}
+        top1 = [
+            c.correct
+            for o in mat_orders
+            for c, p in zip(o.products, o.code_printed, strict=True)
+            if p == flag
+        ]
+        top3 = [
+            h for o in mat_orders for h, p in zip(o.top3, o.code_printed, strict=True) if p == flag
+        ]
+        return {"top1": _frac(sum(top1), len(top1)),
+                "top3": _frac(sum(top3), len(top3))}  # fmt: skip
 
+    left_out = [o for o in orders if not o.in_target("matching")]
     matching = {
-        "top1": _sum(o.top1() for o in orders),
-        "top3": _sum(o.top3_count() for o in orders),
-        "reached": {
-            "top1": _sum(o.top1() for o in reached_lines),
-            "top3": _sum(o.top3_count() for o in reached_lines),
+        "top1": _sum(o.top1() for o in mat_orders),
+        "top3": _sum(o.top3_count() for o in mat_orders),
+        "all": {
+            "top1": _sum(o.top1() for o in orders),
+            "top3": _sum(o.top3_count() for o in orders),
         },
+        "excluded": {"orders": len(left_out), "lines": sum(len(o.products) for o in left_out)},
         "by_code_printed": {"printed": printed(True), "not_printed": printed(False)},
     }
     reason_orders: Counter[str] = Counter()
@@ -864,12 +910,14 @@ def score(
             "label": "項目単位の抽出正解率",
             "target": TARGET_EXTRACTION,
             **ext_total,
+            "all": extraction["all"],
         },
         {
             "key": "matching_top3",
             "label": "品番照合の正解率（上位3件以内）",
             "target": TARGET_MATCHING_TOP3,
             **matching["top3"],
+            "all": matching["all"]["top3"],
         },
     ]
     for t in targets:
@@ -987,6 +1035,9 @@ def _variation_label(key: str) -> str:
     return f"{key}（{VARIATION_LABEL[key]}）" if key in VARIATION_LABEL else key
 
 
+ALL_LABEL = "通し（取り込みから、すべての注文）"
+
+
 def render(report: Mapping[str, Any]) -> str:
     run = report["run"]
     ext, mat, flow, flags = (report[k] for k in ("extraction", "matching", "flow", "flags"))
@@ -1010,37 +1061,65 @@ def render(report: Mapping[str, Any]) -> str:
         "",
     ]
     out += _table(
-        ["指標", "目標", "結果", "達成"],
+        ["指標", "目標", "結果", "達成", ALL_LABEL],
         (
-            [t["label"], f"{t['target'] * 100:.0f}%以上", _pct(t), "達成" if t["met"] else "未達"]
+            [t["label"], f"{t['target'] * 100:.0f}%以上", _pct(t), "達成" if t["met"] else "未達",
+             _pct(t["all"])]
             for t in report["targets"]
         ),
-    )
-    out += ["", "## 指標", "", "### 項目単位の抽出正解率", "", f"全体: {_pct(ext)}", ""]
+    )  # fmt: skip
+    out += [
+        "",
+        "結果の分母は、その段階（抽出は読取、照合は照合）が確定した注文と、失敗・途中で打ち切り・"
+        "結果なしの注文。その段階の前に確認待ちで止めた注文は除く（人が直してから先へ進むため）。"
+        f"{ALL_LABEL}は、止めた注文も含めて組のすべてを分母にした値。",
+        "",
+        "## 指標",
+        "",
+        "### 項目単位の抽出正解率",
+        "",
+        f"- 目標の分母: {_pct(ext)}（受付で止めたので除いた注文: {ext['excluded_orders']}件）",
+        f"- {ALL_LABEL}: {_pct(ext['all'])}",
+        "",
+        "項目ごと（目標の分母）:",
+        "",
+    ]
     out += _table(
         ["項目", "正解率"],
         ([FIELD_LABEL[f], _pct(v)] for f, v in ext["by_field"].items()),
     )
     not_printed = "、".join(f"{FIELD_LABEL[f]} {n}" for f, n in ext["not_printed"].items()) or "0"
+    unprinted = (
+        "、".join(f"{FIELD_LABEL[f]} {n}" for f, n in ext["unprinted_values"].items()) or "0"
+    )
     out += [
         "",
         f"- 印字なし（採点から除いた項目）: {not_printed}",
+        f"- 紙に無い値を出した（印字なしの項目に値を出した。採点には入れない）: {unprinted}",
         f"- 読み落とした行（正解の行に対応する行が無い）: {ext['unaligned_truth_lines']}",
         f"- 余分に読んだ行: {ext['extra_lines']}",
         "",
         "### 品番照合の正解率",
         "",
     ]
-    bp = mat["by_code_printed"]
+    bp, all_ = mat["by_code_printed"], mat["all"]
     out += _table(
         ["対象の行", "上位1件", "上位3件以内"],
         [
-            ["すべての行", _pct(mat["top1"]), _pct(mat["top3"])],
-            ["照合まで進んだ注文の行", _pct(mat["reached"]["top1"]), _pct(mat["reached"]["top3"])],
-            ["品番の印字あり", _pct(bp["printed"]["top1"]), _pct(bp["printed"]["top3"])],
-            ["品番の印字なし", _pct(bp["not_printed"]["top1"]), _pct(bp["not_printed"]["top3"])],
+            ["目標の分母（照合が確定した注文＋失敗・打ち切り・結果なしの注文の行）",
+             _pct(mat["top1"]), _pct(mat["top3"])],
+            [f"{ALL_LABEL}の行", _pct(all_["top1"]), _pct(all_["top3"])],
+            ["目標の分母のうち品番の印字あり", _pct(bp["printed"]["top1"]),
+             _pct(bp["printed"]["top3"])],
+            ["目標の分母のうち品番の印字なし", _pct(bp["not_printed"]["top1"]),
+             _pct(bp["not_printed"]["top3"])],
         ],
-    )
+    )  # fmt: skip
+    out += [
+        "",
+        f"照合の前に確認待ちで止めたので目標の分母から除いた: {mat['excluded']['orders']}件の注文"
+        f"（{mat['excluded']['lines']}行）",
+    ]
     out += [
         "",
         "### 途中で止まらずに最終承認待ちまで進んだ割合",
@@ -1059,6 +1138,9 @@ def render(report: Mapping[str, Any]) -> str:
     out += [f"- {i['file']}: {i['final']}" for i in flow["incomplete"]]
     out += ["", f"結果なし（採点では失敗と同じ扱い）: {len(flow['missing'])}件"]
     out += [f"- {m}" for m in flow["missing"]]
+    if flow["unknown_results"]:
+        out += ["", f"組に無いファイルの結果: {len(flow['unknown_results'])}件（採点しない）"]
+        out += [f"- {u}" for u in flow["unknown_results"]]
     out += [
         "",
         "### 無修正承認率の見込み",
@@ -1074,7 +1156,13 @@ def render(report: Mapping[str, Any]) -> str:
     out += _breakdown_table(report["breakdowns"]["customer"])
     out += ["", "### 書式ごと", ""]
     out += _breakdown_table(report["breakdowns"]["template"])
-    out += ["", "### ゆらぎごと", "", "1件の注文は、掛かったゆらぎのすべてに数える。", ""]
+    out += [
+        "",
+        "### ゆらぎごと",
+        "",
+        "1件の注文は、掛かったゆらぎのすべてに数える。抽出・照合は、どの内訳も目標と同じ分母。",
+        "",
+    ]
     out += _breakdown_table(
         report["breakdowns"]["variation"],
         _variation_label,
@@ -1089,6 +1177,7 @@ def render(report: Mapping[str, Any]) -> str:
         f"（{flags['silent_to_approval']['orders']}件の注文）",
         f"- その段階まで進まなかったので数えない誤り: {flags['unreached_errors']}",
         f"- 印字の無い項目への指摘（数えない）: {flags['not_printed_flags']}",
+        f"- 紙に無い値を出した項目への指摘（数えない）: {flags['unprinted_value_flags']}",
         "",
         "項目ごと:",
         "",
@@ -1134,7 +1223,7 @@ def render(report: Mapping[str, Any]) -> str:
     )
     out += [
         "",
-        "費用（`stage_runs` のトークン数 × `prices.json` の単価。失敗した試行の分も含む）:",
+        "費用（`stage_runs` に記録されたトークン数 × `prices.json` の単価）:",
         "",
     ]
     rows = [
@@ -1151,6 +1240,8 @@ def render(report: Mapping[str, Any]) -> str:
     out += [
         "",
         f"- 合計: {_money(cost['total'], cur)}、1件あたり: {_money(cost['per_order'], cur)}",
+        f"- トークン数の記録が無い失敗した試行: {cost['unrecorded_failed']}"
+        "（費用に含まれない。実際より少ない可能性）",
     ]
     unknown = [s["stage"] for s in cost["stages"] if s["cost"] is None]
     if unknown or me["cost"] is None:
@@ -1188,26 +1279,32 @@ RULES_TEXT = (
     "抽出: 見出し3項目（取引先＝受付が決めた取引先、注文番号、希望納期）と、明細ごとの5項目"
     "（品名、品番＝読取が読んだ品番、数量、単位、単価）。値は人の修正の前・読取の係の確かめの後"
     "（結果の header・lines）。",
+    "目標の分母（抽出）: 読取が確定した注文と、失敗・途中で打ち切り・結果なしの注文。"
+    "受付で確認待ちに止めた注文（取引先が分からない等）は除く。通しの値は、組のすべての注文を分母にする。",
     "紙に印字されていない項目（品番の欄が空の行の品番、単価の欄の無い書式の単価）は抽出から除き、"
-    "「印字なし」として別に数える。",
+    "「印字なし」として別に数える。その項目に値を出したものは「紙に無い値を出した」として別に数える。",
     "比べ方: 品名・単位は NFKC・英字の大小を区別しない・空白を1つにまとめて前後を除く・"
-    "ハイフンの仲間（長音は除く）を同じとみなす。取引先・注文番号・品番は normalize_code"
-    "（空白はすべて除き、長音を含むハイフンの仲間を同じとみなす）。数量・単価は整数の一致、"
-    "希望納期は日付の一致。× と x は別。読めなかった値は誤り。",
-    f"行の対応づけ: 品名の類似度（1 − 編集距離 / 長いほうの長さ）で順を保つ動的計画法。"
-    f"類似度が {ALIGN_MIN_SIMILARITY} 未満の組は対応づけない。対応の無い正解の行の項目は誤り、"
-    "余分に読んだ行は別に数える。",
+    "× と x を同じとみなす・ハイフンの仲間（長音は除く）を同じとみなす。取引先・注文番号・品番は"
+    " normalize_code（空白はすべて除き、長音を含むハイフンの仲間を同じとみなす）。数量・単価は"
+    "整数の一致、希望納期は日付の一致。読めなかった値は誤り。",
+    f"行の対応づけ: 品名の類似度（上の比べ方の後の 1 − 編集距離 / 長いほうの長さ）で順を保つ"
+    f"動的計画法。類似度が {ALIGN_MIN_SIMILARITY} 未満の組は対応づけない（品名が空で返った行は、"
+    "必ず読み落とし＋余分な行になる）。対応の無い正解の行の項目は誤り、余分に読んだ行は別に数える。",
     "照合: 正解の行ごとに、決めた品番（無ければ候補の1位）が正解か（上位1件）、決めた品番と候補の"
-    "上位3件に正解があるか（上位3件以内）。照合まで進まなかった注文の行・読み落とした行は誤り。",
-    "失敗・途中で打ち切り・結果なしの注文は、その注文の項目をすべて誤りとして数える。",
+    "上位3件に正解があるか（上位3件以内）。目標の分母は、照合が確定した注文の行と、失敗・途中で"
+    "打ち切り・結果なしの注文のすべての行（照合の前に確認待ちで止めた注文の行は除く）。読み落とした"
+    "行は誤り。通しの値は組のすべての行を分母にする（照合まで進まなかった行は誤り）。",
+    "失敗・途中で打ち切り・結果なしの注文は、その注文の項目と品番をすべて誤りとして数える。",
     "無修正承認率の見込み: 最終承認待ちまで進み、全項目と品番が正しく、余分な行の無い注文の割合。",
     "確認の基準の当たり具合: 止まった理由の文を（行・項目）に読み替える"
     "（score.py の REASON_RULES）。"
     "見逃しの少なさ＝知らされた誤り / 誤り（その項目を出す段階まで進んだ注文、失敗を除く）。"
     "当たりの割合＝誤りのあった指摘 / 指摘。在庫・設定の理由は業務の止まりとして別に数える。"
-    "余分に読んだ行への指摘は当たり。書類の種類・複数の注文への指摘は、組がすべて注文1件なので外れ。",
-    "処理時間: 取り込みを始めてから止まるまでの実時間（90%点は最も近い順位）。費用: stage_runs の"
-    "トークン数（失敗した試行も）× prices.json の単価＋品番マスタの埋め込み1回。",
+    "余分に読んだ行への指摘は当たり。書類の種類・複数の注文への指摘は、組がすべて注文1件なので外れ。"
+    "印字の無い項目への指摘と、紙に無い値を出した項目への指摘は、別に数える。",
+    "処理時間: 取り込みを始めてから止まるまでの実時間（90%点は最も近い順位）。費用: stage_runs に"
+    "記録されたトークン数 × prices.json の単価＋品番マスタの埋め込み1回。失敗した試行は runner が"
+    "トークン数を書かないので費用に入らず、件数だけ出す（費用は実際より少ない可能性がある）。",
 )
 
 

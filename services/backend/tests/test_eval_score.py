@@ -127,8 +127,9 @@ def stage_run(
     stage: str,
     model: str | None = None,
     tokens: tuple[int | None, int | None] = (None, None),
-    outcome: str = "committed",
+    outcome: str | None = "committed",
     duration_ms: int = 100,
+    error_class: str | None = None,
 ) -> dict[str, Any]:
     return {
         "stage": stage,
@@ -140,7 +141,7 @@ def stage_run(
         "duration_ms": duration_ms,
         "input": None,
         "output": None,
-        "error_class": None,
+        "error_class": error_class,
     }
 
 
@@ -291,6 +292,8 @@ def test_alignment_follows_names_not_positions() -> None:
     assert score.align(["六角ボルト M8x30"], ["アルミ固定ブラケット A型"]) == []
     assert score.similarity("六角ボルト M8x30", "六角ボルト M8x30") == 1.0
     assert score.similarity("", "六角ボルト") == 0.0
+    # 品名が空で返った行は、必ず読み落とし＋余分な行になる
+    assert score.align(["六角ボルト M8x30"], [""]) == []
 
 
 def test_extra_lines_counted_separately() -> None:
@@ -314,7 +317,9 @@ def test_text_normalization_rules() -> None:
     assert same("raw_name", "M8-30", "M8‐30")  # ハイフンの仲間は同じ
     assert same("raw_name", "m8x30", "M8X30")  # 英字の大小は同じ
     assert not same("raw_name", "ワッシャー", "ワッシャ-")  # 長音は品名ではハイフンにしない
-    assert not same("raw_name", "M8x30", "M8×30")  # × と x は別
+    assert same("raw_name", "M8x30", "M8×30")  # × は X とみなす（S6）
+    assert same("raw_name", "m8×30", "M8X30")
+    assert score.similarity("六角ボルト M8×30", "六角ボルト M8x30") == 1.0
     assert not same("raw_name", "六角ボルト", "")
     assert same("raw_code", "P-1001", " p‐1001")  # 品番は normalize_code（空白も除く）
     assert same("raw_code", "P-1001", "P ー 1001")
@@ -356,8 +361,7 @@ def test_top1_and_top3_matching() -> None:
     assert report["matching"]["top3"] == {"correct": 3, "total": 4}
 
 
-def test_lines_of_orders_stopped_before_matching_count_as_misses() -> None:
-    t = truth(lines=LINES2)
+def _stopped_at_extraction(t: dict[str, Any]) -> dict[str, Any]:
     r = result(
         t,
         final=("extraction", "needs_review"),
@@ -366,9 +370,87 @@ def test_lines_of_orders_stopped_before_matching_count_as_misses() -> None:
     )
     for ln in r["lines"]:
         ln["product"], ln["match_candidates"] = None, []
-    report = run_score([t], [r])
-    assert report["matching"]["top3"] == {"correct": 0, "total": 2}
-    assert report["matching"]["reached"]["top3"] == {"correct": 0, "total": 0}
+    return r
+
+
+def test_matching_target_leaves_out_orders_stopped_before_matching() -> None:
+    """S5: 照合の前に止めた注文の行は、目標の分母に入れない（通しの値は別に出す）。"""
+    t = truth(lines=LINES2)
+    report = run_score([t], [_stopped_at_extraction(t)])
+    matching = report["matching"]
+    assert matching["top1"] == {"correct": 0, "total": 0}
+    assert matching["top3"] == {"correct": 0, "total": 0}
+    assert matching["all"]["top3"] == {"correct": 0, "total": 2}
+    assert matching["excluded"] == {"orders": 1, "lines": 2}
+
+
+def test_matching_target_denominator_mixes_failed_stopped_and_matched() -> None:
+    """S5: 分母 = 照合が確定した注文の行 + 失敗・打ち切り・結果なしの注文のすべての行。"""
+    matched = truth("order-0001.pdf", LINES2)
+    stopped = truth("order-0002.pdf", [*LINES2, t_line(3, "P-3001", "アルミ固定ブラケット A型")])
+    failed = truth("order-0003.pdf", LINES2)
+    stuck = truth("order-0004.pdf", LINES2)
+    lost = truth("order-0005.pdf", [t_line(1, "P-1001", "六角ボルト M8x30")])
+    results = [
+        result(matched),
+        _stopped_at_extraction(stopped),
+        result(
+            failed,
+            final=("extraction", "failed"),
+            stages=("intake",),
+            failure={"stage": "extraction", "attempt": 5, "error_class": "LlmOutputError"},
+        ),
+        result(
+            stuck, final=("matching", "queued"), stages=("intake", "extraction"), incomplete=True
+        ),
+    ]
+    report = run_score([matched, stopped, failed, stuck, lost], results)
+    matching = report["matching"]
+    assert matching["top1"] == {"correct": 2, "total": 2 + 2 + 2 + 1}
+    assert matching["top3"] == {"correct": 2, "total": 7}
+    assert matching["all"]["top1"] == {"correct": 2, "total": 2 + 3 + 2 + 2 + 1}
+    assert matching["excluded"] == {"orders": 1, "lines": 3}
+    target = report["targets"][1]
+    assert (target["correct"], target["total"]) == (2, 7)
+    assert target["all"] == {"correct": 2, "total": 10}
+
+
+def test_extraction_target_leaves_out_orders_stopped_at_intake() -> None:
+    """S7: 分母 = 読取が確定した注文 + 失敗・打ち切り・結果なしの注文（受付で止めた注文は除く）。"""
+    read = truth("order-0001.pdf", LINES2)
+    unknown = truth("order-0002.pdf", LINES2)
+    failed = truth("order-0003.pdf", LINES2)
+    lost = truth("order-0004.pdf", LINES2)
+    empty_head = {"customer_code": None, "order_number": None, "requested_date": None}
+    results = [
+        result(read),
+        result(
+            unknown,
+            [],
+            final=("intake", "needs_review"),
+            stages=("intake",),
+            header=empty_head,
+            reasons=[intake.UNKNOWN_CUSTOMER],
+        ),
+        result(
+            failed,
+            [],
+            final=("intake", "failed"),
+            stages=(),
+            header=empty_head,
+            failure={"stage": "intake", "attempt": 5, "error_class": "LlmOutputError"},
+        ),
+    ]
+    report = run_score([read, unknown, failed, lost], results)
+    ext = report["extraction"]
+    assert (ext["correct"], ext["total"]) == (13, 13 * 3)
+    assert ext["all"] == {"correct": 13, "total": 13 * 4}
+    assert ext["excluded_orders"] == 1
+    target = report["targets"][0]
+    assert (target["correct"], target["total"]) == (13, 39)
+    assert target["all"] == {"correct": 13, "total": 52}
+    md = score.render(report)
+    assert "通し（取り込みから、すべての注文）" in md
 
 
 # ---- 失敗・途中 ----
@@ -477,6 +559,34 @@ def test_flags_on_fields_not_printed_are_counted_apart() -> None:
     assert flags["not_printed_flags"] == 1
 
 
+def test_values_produced_for_fields_not_on_paper_are_counted_apart() -> None:
+    t = truth(
+        lines=[
+            t_line(1, "P-1001", "六角ボルト M8x30", price=None),
+            t_line(2, "P-2001", "ベアリング 6204ZZ", price=None, printed=False),
+        ],
+        variations=["no_price_column", "empty_code"],
+    )
+    got = from_truth(t)
+    got[0]["unit_price"] = 12  # 単価の欄が無いのに単価を出した
+    got[1]["raw_code"] = "P-2001"  # 品番の欄が空なのに品番を出した
+    r = result(
+        t,
+        got,
+        final=("matching", "needs_review"),
+        stages=("intake", "extraction", "matching"),
+        reasons=[matching.price_differs(1, 15)],
+    )
+    report = run_score([t], [r])
+    assert report["extraction"]["unprinted_values"] == {"raw_code": 1, "unit_price": 1}
+    assert report["extraction"]["total"] == 3 + 4 + 3  # 採点の分母は変わらない
+    flags = report["flags"]
+    assert flags["unprinted_value_flags"] == 1  # 紙に無い単価への指摘
+    assert flags["not_printed_flags"] == 0
+    assert flags["precision"] == {"correct": 0, "total": 0}
+    assert "紙に無い値を出した" in score.render(report)
+
+
 def _rendered(node: ast.expr) -> str | None:
     """文字列の定数・f-string を、差し込み口を `{}` にした文字列にする（それ以外は None）。"""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -493,7 +603,12 @@ def _rendered(node: ast.expr) -> str | None:
 
 
 def reason_literals(path: Path) -> set[str]:
-    """係のモジュールにある止まる理由の文の断片（docstring・PROMPT を除き、文の印を含むもの）。"""
+    """係のモジュールにある止まる理由の文の断片。
+
+    「ください」「行目」「でした」のどれかを含む文字列の定数と f-string（差し込み口は `{}`）を
+    拾う（docstring・PROMPT の代入・f-string の部品は除く）。理由の文はどれもこの印を含む前提で、
+    印を含まない理由の文を係が足すと、このテストでは見つからない。
+    """
     tree = ast.parse(path.read_text(encoding="utf-8"))
     skip: set[int] = set()
     for node in ast.walk(tree):
@@ -626,11 +741,15 @@ PRICES = {
 def _runs() -> list[dict[str, Any]]:
     return [
         stage_run("intake", "m-lite", (1000, 100)),
+        # runner は失敗した試行に model もトークン数も書かない（再試行の前は outcome が null、
+        # 最後は failed）。費用に入らないので、件数だけ数える
+        stage_run("extraction", outcome=None, error_class="LlmOutputError"),
+        stage_run("extraction", outcome="failed", error_class="LlmOutputError"),
         # 応答の model が版付きの名前でも、その段階の設定のモデルの単価を使う
-        stage_run("extraction", "m-flash-001", (5000, 2000), outcome="failed"),
         stage_run("extraction", "m-flash-001", (5000, 2000)),
         stage_run("matching", "m-embed", (100, 0)),
         stage_run("allocation"),
+        stage_run("allocation", outcome="failed", error_class="OperationalError"),  # AI でない
         stage_run("reply", "m-lite", (1000, 500)),
     ]
 
@@ -645,13 +764,16 @@ def test_cost_from_tokens_and_prices() -> None:
     )
     cost = report["cost"]
     stages = {s["stage"]: s for s in cost["stages"]}
-    assert stages["extraction"]["input_tokens"] == 10_000  # 失敗した試行の分も払う
-    assert stages["extraction"]["cost"] == pytest.approx((10_000 * 1.0 + 4_000 * 10.0) / 1e6)
+    assert stages["extraction"]["input_tokens"] == 5000
+    assert stages["extraction"]["runs"] == 1
+    assert stages["extraction"]["unrecorded_failed"] == 2
+    assert stages["extraction"]["cost"] == pytest.approx((5000 * 1.0 + 2000 * 10.0) / 1e6)
     assert stages["intake"]["cost"] == pytest.approx((1000 * 0.5 + 100 * 2.0) / 1e6)
     assert "allocation" not in stages  # AI を使わない段階
+    assert cost["unrecorded_failed"] == 2
     assert cost["master_embedding"]["cost"] == pytest.approx(600 * 0.2 / 1e6)
     expected = (
-        (10_000 * 1.0 + 4_000 * 10.0) / 1e6
+        (5000 * 1.0 + 2000 * 10.0) / 1e6
         + (1000 * 0.5 + 100 * 2.0) / 1e6
         + (100 * 0.2) / 1e6
         + (1000 * 0.5 + 500 * 2.0) / 1e6
@@ -659,6 +781,9 @@ def test_cost_from_tokens_and_prices() -> None:
     )
     assert cost["total"] == pytest.approx(expected)
     assert cost["per_order"] == pytest.approx(expected)
+    md = score.render(report)
+    assert "トークン数の記録が無い失敗した試行: 2（費用に含まれない。実際より少ない可能性）" in md
+    assert "失敗した試行の分も含む" not in md
 
 
 def test_unverified_or_missing_prices_make_cost_unknown() -> None:
@@ -725,7 +850,8 @@ def _sample_report() -> dict[str, Any]:
             for ln in got_b
         ],
     }
-    return run_score([a, b], [result(a), result(b, got_b, raw=raw_b)], PRICES)
+    stray = result(truth("order-9999.pdf", LINES2))  # 組に無いファイルの結果
+    return run_score([a, b], [result(a), result(b, got_b, raw=raw_b), stray], PRICES)
 
 
 def test_report_has_target_table_and_breakdowns() -> None:
@@ -770,6 +896,7 @@ def test_report_has_target_table_and_breakdowns() -> None:
     assert "品番照合の正解率（上位3件以内）" in target_table and "95%以上" in target_table
     assert "| order-0002.pdf | 2 | 数量 | 10 | 99 |" in md
     assert "（25/26）" in md  # 分子と分母
+    assert "組に無いファイルの結果: 1件" in md and "order-9999.pdf" in md
 
 
 def test_error_examples_are_capped_and_spread_over_fields_and_orders() -> None:
