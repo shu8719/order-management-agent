@@ -456,27 +456,57 @@ def test_other_tenant_rows_invisible_on_stage3_tables(
 def test_stage3_cross_tenant_fk_rejected(
     app_engine: Engine, two_tenants_with_stage3_rows: tuple[UUID, UUID, UUID, UUID]
 ) -> None:
-    a, b, order_a, _ = two_tenants_with_stage3_rows
+    a, b, _, _ = two_tenants_with_stage3_rows
+    with tenant_session(app_engine, a) as s:
+        product_a = s.execute(text("select product_id from order_lines")).scalar_one()
+    for name, stmt in (
+        (
+            "inventory",
+            "INSERT INTO inventory (tenant_id, product_id, on_hand, as_of)"
+            " VALUES (:t, :p, 1, now())",
+        ),
+        (
+            "inbound",
+            "INSERT INTO inbound_schedules (tenant_id, product_id, date, quantity)"
+            " VALUES (:t, :p, '2026-12-21', 1)",
+        ),
+    ):
+        with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, b) as s:
+            s.execute(text(stmt), {"t": b, "p": product_a})
+        assert getattr(exc.value.orig, "sqlstate", None) == "23503", name
+
+
+def test_allocation_composite_fks_are_checked_one_column_at_a_time(
+    app_engine: Engine, two_tenants_with_stage3_rows: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    a, b, order_a, order_b = two_tenants_with_stage3_rows
     with tenant_session(app_engine, a) as s:
         product_a, line_a = s.execute(text("select product_id, id from order_lines")).one()
-    statements = {
-        "inventory": (
-            "INSERT INTO inventory (tenant_id, product_id, on_hand, as_of)"
-            " VALUES (:t, :p, 1, now())"
-        ),
-        "inbound": (
-            "INSERT INTO inbound_schedules (tenant_id, product_id, date, quantity)"
-            " VALUES (:t, :p, '2026-12-21', 1)"
-        ),
-        "allocations": (
-            "INSERT INTO allocations (tenant_id, order_id, order_line_id, product_id, quantity)"
-            " VALUES (:t, :o, :l, :p, 1)"
-        ),
-    }
-    for name, stmt in statements.items():
+    with tenant_session(app_engine, b) as s:
+        product_b, line_b = s.execute(text("select product_id, id from order_lines")).one()
+    own = {"order_id": order_b, "order_line_id": line_b, "product_id": product_b}
+    foreign = {"order_id": order_a, "order_line_id": line_a, "product_id": product_a}
+    for column in own:
+        values = {**own, column: foreign[column]}
         with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, b) as s:
-            s.execute(text(stmt), {"t": b, "o": order_a, "l": line_a, "p": product_a})
-        assert getattr(exc.value.orig, "sqlstate", None) == "23503", name
+            s.execute(
+                text(
+                    "INSERT INTO allocations"
+                    " (tenant_id, order_id, order_line_id, product_id, quantity)"
+                    " VALUES (:t, :order_id, :order_line_id, :product_id, 1)"
+                ),
+                {"t": b, **values},
+            )
+        assert getattr(exc.value.orig, "sqlstate", None) == "23503", column
+    # 全部が自社なら入る（上の拒否が他の理由でないことの確認）
+    with tenant_session(app_engine, b) as s:
+        s.execute(
+            text(
+                "INSERT INTO allocations (tenant_id, order_id, order_line_id, product_id, quantity)"
+                " VALUES (:t, :order_id, :order_line_id, :product_id, 1)"
+            ),
+            {"t": b, **own},
+        )
 
 
 def test_stage3_check_constraints(

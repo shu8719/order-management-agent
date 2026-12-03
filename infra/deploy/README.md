@@ -71,7 +71,7 @@ infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --
   のように行番号付きでまとめて出し、**何も書かずに**終わる（終了コード 1）。
 - 在庫の CSV（`--inventory`）: 見出し `code,on_hand,as_of`。品番は `code` で引く（その会社のマスタにあるもの。
   同じ呼び出しの `--products` に入れたものも可）。`on_hand` は 0 以上の整数、`as_of` は日付か日時
-  （日付だけなら日本時間の0時）。(会社, 品番) で上書きし、CSV に無い品番の在庫は残す。
+  （日付だけなら日本時間の0時。時刻帯の無い日時も日本時間として読む）。(会社, 品番) で上書きし、CSV に無い品番の在庫は残す。
 - 入荷予定の CSV（`--inbound`）: 見出し `code,date,quantity`。`date` は `YYYY-MM-DD`、`quantity` は 1 以上。
   **その会社の入荷予定を、この CSV の内容に入れ直す**（CSV に無い行は消える）。同じ (`code`, `date`) が
   重なったときは後の行の数量。

@@ -107,7 +107,10 @@ def main(argv: list[str] | None = None) -> int:
     create.add_argument("--name", required=True)
     create.add_argument("--admin-email", required=True)
     create.add_argument("--admin-display-name", default=None)
-    masters = sub.add_parser("load-masters", help="取引先・品番マスタを CSV から入れる（上書き）")
+    masters = sub.add_parser(
+        "load-masters",
+        help="取引先・品番・在庫・入荷予定を CSV から入れる（入荷予定はその会社の分を入れ直す）",
+    )
     masters.add_argument("--tenant-id", required=True, type=UUID)
     masters.add_argument("--customers", help="code,name[,fax,email] の CSV")
     masters.add_argument(

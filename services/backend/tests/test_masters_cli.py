@@ -425,7 +425,23 @@ def test_cli_loads_inventory_and_inbound(
     assert len(inbound(operator_engine, tenant)) == 3
 
 
-def test_cli_inventory_alone_is_enough(make_tenant: MakeTenant) -> None:
-    # 在庫だけでも引数としては通る（誤りは行番号付きで返る）
-    with pytest.raises(SystemExit):
-        tenants_cli.main(["load-masters", "--tenant-id", str(make_tenant("x"))])
+def test_cli_inventory_alone_is_enough(
+    operator_engine: Engine,
+    make_tenant: MakeTenant,
+    db_urls: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tenant = make_tenant("masters-cli-inv-only")
+    monkeypatch.setenv("OPERATOR_DATABASE_URL", db_urls["juhacchu_operator"])
+    load_masters(operator_engine, tenant, customers_csv=None, products_csv=PRODUCTS)
+    i = write(tmp_path, "inventory.csv", INVENTORY)
+
+    code = tenants_cli.main(["load-masters", "--tenant-id", str(tenant), "--inventory", str(i)])
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "inventory: 2 (new 2, updated 0)" in out
+    assert "customers" not in out
+    assert [(r[0], r[1]) for r in inventory(operator_engine, tenant)] == [("P-1", 100), ("P-2", 0)]
