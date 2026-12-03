@@ -21,12 +21,13 @@ PRODUCT = uuid4()
 OTHER = uuid4()
 
 
-def _order() -> Order:
+def _order(stage: Stage = Stage.allocation) -> Order:
     return Order(
         id=uuid4(),
         customer_id=CUSTOMER,
         order_number="PO-1",
         requested_date=date(2026, 12, 20),
+        stage=stage,
     )
 
 
@@ -63,6 +64,7 @@ def _req(
             None, [{"line_no": 1, "product_id": OTHER}], Stage.allocation, id="product_to_other"
         ),
         pytest.param(None, [{"line_no": 1, "raw_name": "六角ボルト"}], None, id="raw_name_only"),
+        # 回答の下書きがまだ無い（在庫で止まった）注文: 回答係はこれから動くので、やり直さない
         pytest.param(None, [{"line_no": 1, "reply_date": "2026-12-24"}], None, id="reply_date"),
         pytest.param({"order_number": "PO-2"}, [], None, id="order_number_only"),
         pytest.param(
@@ -85,6 +87,37 @@ def test_restart_stage(
     header: dict[str, Any] | None, lines: list[dict[str, Any]], expected: Stage | None
 ) -> None:
     assert restart_stage(_order(), _lines(), _req(header=header, lines=lines)) == expected
+
+
+@pytest.mark.parametrize("stage", [Stage.reply, Stage.done])
+@pytest.mark.parametrize(
+    ("header", "lines", "expected"),
+    [
+        pytest.param(
+            None, [{"line_no": 1, "reply_date": "2026-12-24"}], Stage.reply, id="reply_date"
+        ),
+        pytest.param(
+            None, [{"line_no": 1, "reply_date": None}], Stage.reply, id="reply_date_clear"
+        ),
+        pytest.param({"order_number": "PO-2"}, [], Stage.reply, id="order_number"),
+        pytest.param(None, [{"line_no": 1, "raw_name": "六角ボルト"}], None, id="raw_name_only"),
+        pytest.param(
+            {"order_number": "PO-2"},
+            [{"line_no": 1, "quantity": 12}],
+            Stage.allocation,
+            id="order_number_and_quantity",
+        ),
+        pytest.param({"order_number": "PO-1"}, [], None, id="same_order_number"),
+    ],
+)
+def test_reply_fields_restart_reply_once_a_draft_exists(
+    stage: Stage, header: dict[str, Any] | None, lines: list[dict[str, Any]], expected: Stage | None
+) -> None:
+    """回答の下書きがある（回答か完了の段階の）注文で、文面に出る回答納期・注文番号を直したら、
+    回答係からやり直す（下書きを確定したデータに合わせる。設計書17章）。"""
+    order, rows = _order(stage), _lines()
+    rows[0].reply_date = date(2026, 12, 22)
+    assert restart_stage(order, rows, _req(header=header, lines=lines)) == expected
 
 
 def test_restart_stage_rejects_unknown_line() -> None:

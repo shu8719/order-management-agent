@@ -116,6 +116,14 @@ def _queue(session: Session, order: Order, stage: Stage) -> None:
     )
 
 
+def _requeue(session: Session, order: Order, stage: Stage, now: datetime) -> None:
+    """`stage` から動かし直す。在庫より前の段階からなら、注文の仮引当と在庫係の結果をすべて
+    その場で消す（照合などで止まった注文に、前の在庫係の結果や仮引当を残さない）。"""
+    if _WORK_STAGES.index(stage) < _WORK_STAGES.index(Stage.allocation):
+        release_allocations(session, order.id, now)
+    _queue(session, order, stage)
+
+
 def _confirm(order: Order, principal: Principal, now: datetime) -> None:
     order.status = "confirmed"
     order.confirmed_by = principal.uid
@@ -203,13 +211,13 @@ def approve(
             order.status = "awaiting_approval"
             order.lease_until = None
         else:
-            _queue(session, order, resume)
+            _requeue(session, order, resume, now)
         outcome = "resumed"
     elif restart is None:
         _confirm(order, principal, now)
         outcome = "confirmed"
     else:
-        _queue(session, order, restart)
+        _requeue(session, order, restart, now)
         outcome = "recomputing"
     _finish(session, order, principal, "approve", now, changes=changes)
     return outcome

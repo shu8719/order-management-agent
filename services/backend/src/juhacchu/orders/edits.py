@@ -21,6 +21,8 @@ from juhacchu.pipeline.stages import Stage
 
 _INT_MAX = 2**31 - 1
 _STAGE_ORDER = list(Stage)
+# 回答係が下書きを作った後の段階（ここで回答納期・注文番号を直すと、下書きが古くなる）
+_DRAFTED = (Stage.reply, Stage.done)
 
 
 class InvalidEdit(ValueError):
@@ -54,10 +56,14 @@ def restart_stage(order: Order, lines: Sequence[OrderLine], edits: ApproveReques
 
     - 取引先 → 照合（取引先ごとの別名・過去平均が変わる）
     - 数量・単位・希望納期・品番（決まっていなかった行で選ぶのも。まだ引き当てていないため）→ 在庫
-    - 品名・注文番号・回答納期 → やり直さない
+    - 回答納期（消すのも）・注文番号 → 注文の段階が回答か完了（回答の下書きがある）なら回答。
+      下書きを確定するデータに合わせるため。それより前の段階なら、やり直さない（回答係がこれから
+      直した値で作る）
+    - 品名 → やり直さない
     - 複数に当たれば、いちばん前の段階
     """
     by_no = _lines_by_no(lines, edits)
+    drafted = order.stage in _DRAFTED
     found: list[Stage] = []
     header = edits.header_edit
     if header is not None:
@@ -65,6 +71,8 @@ def restart_stage(order: Order, lines: Sequence[OrderLine], edits: ApproveReques
             found.append(Stage.matching)
         if _changed(header.requested_date, order.requested_date):
             found.append(Stage.allocation)
+        if drafted and _changed(header.order_number, order.order_number):
+            found.append(Stage.reply)
     for e in edits.line_edits:
         line = by_no[e.line_no]
         if (
@@ -73,6 +81,8 @@ def restart_stage(order: Order, lines: Sequence[OrderLine], edits: ApproveReques
             or _changed(e.unit, line.unit)
         ):
             found.append(Stage.allocation)
+        if drafted and "reply_date" in e.model_fields_set and e.reply_date != line.reply_date:
+            found.append(Stage.reply)
     return earliest(*found)
 
 
