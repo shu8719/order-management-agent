@@ -26,7 +26,17 @@ class LlmResult[T: BaseModel]:
 
 class Llm(Protocol):
     def generate[T: BaseModel](
-        self, *, model: str, prompt: str, images: Sequence[bytes], schema: type[T]
+        self,
+        *,
+        model: str,
+        prompt: str,
+        images: Sequence[bytes],
+        schema: type[T],
+        timeout_seconds: float | None = None,
     ) -> LlmResult[T]:
-        """画像（PNG）とプロンプトを渡し、`schema` の型の JSON で答えさせる。"""
+        """画像（PNG）とプロンプトを渡し、`schema` の型の JSON で答えさせる。
+
+        `timeout_seconds` を過ぎたら例外にする（段階の失敗として再試行される）。呼び出し側は
+        引継ぎの期限より短くする（`stages.llm_timeout_seconds`）。
+        """
         ...

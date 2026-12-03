@@ -1,7 +1,7 @@
 """受付係（intake）: 書類の種類と取引先を判定し、注文以外・取引先不明・複数の注文で止める。"""
 
 import io
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,7 +16,7 @@ from sqlalchemy import Engine, Row, text
 from juhacchu.llm.port import LlmOutputError, LlmResult
 from juhacchu.pipeline.build import build_handlers
 from juhacchu.pipeline.intake import PROMPT_VERSION, IntakeOutput, fit_long_side
-from juhacchu.pipeline.stages import Stage
+from juhacchu.pipeline.stages import LEASE_SECONDS, Stage
 from juhacchu.testing.fakes import FixedClock, ScriptedLlm, SimulatedCrash
 
 RESPONSES = Path(__file__).parent / "llm_responses"
@@ -92,10 +92,22 @@ class SlowLlm:
         self.inner, self.clock, self.seconds = inner, clock, seconds
 
     def generate[T: BaseModel](
-        self, *, model: str, prompt: str, images: Sequence[bytes], schema: type[T]
+        self,
+        *,
+        model: str,
+        prompt: str,
+        images: Sequence[bytes],
+        schema: type[T],
+        timeout_seconds: float | None = None,
     ) -> LlmResult[T]:
         self.clock.advance(self.seconds)
-        return self.inner.generate(model=model, prompt=prompt, images=images, schema=schema)
+        return self.inner.generate(
+            model=model,
+            prompt=prompt,
+            images=images,
+            schema=schema,
+            timeout_seconds=timeout_seconds,
+        )
 
 
 def test_intake_order_with_known_customer_advances(intake: Intake) -> None:
@@ -126,10 +138,50 @@ def test_intake_order_with_known_customer_advances(intake: Intake) -> None:
     # 1ページ目の画像1枚と、取引先の一覧（code と name）がプロンプトに入る
     [call] = intake.llm.calls
     assert (call.model, call.schema) == (intake.model, IntakeOutput)
+    # 引継ぎの期限（180秒）より30秒早く打ち切る
+    assert call.timeout_seconds == LEASE_SECONDS[Stage.intake] - 30 == 150
     assert len(call.images) == 1
     assert Image.open(io.BytesIO(call.images[0])).format == "PNG"
     for needle in ("C001", "東和機械株式会社", "C002", "北斗プレス工業株式会社"):
         assert needle in call.prompt
+
+
+def test_intake_sees_only_its_own_tenants_customers(
+    intake: Intake, make_tenant: Callable[[str], UUID]
+) -> None:
+    """他社の取引先（同じ code「C001」・他社だけの「C777」）は、プロンプトにも選択肢にも出ない。"""
+    other = make_tenant("other")
+    with intake.db.begin() as c:
+        for code, name in (("C001", "他社の同じ番号の会社"), ("C777", "他社だけの会社")):
+            c.execute(
+                text("INSERT INTO customers (tenant_id, code, name) VALUES (:t, :c, :n)"),
+                {"t": other, "c": code, "n": name},
+            )
+    w = intake.world
+    intake.script(
+        response("intake_order"),
+        '{"doc_type": "order", "customer_code": "C777", "multiple_orders": false}',
+    )
+    first = w.upload()
+    second = w.upload(_big_png(800, 600))
+    assert [w.deliver_next(), w.deliver_next()] == ["committed", "committed"]
+
+    with intake.db.connect() as c:
+        rows = {
+            r.id: r
+            for r in c.execute(
+                text("SELECT id, customer_id, review_reasons FROM orders WHERE id IN (:a, :b)"),
+                {"a": first, "b": second},
+            )
+        }
+    assert rows[first].customer_id == intake.customers["C001"]  # 自社の C001
+    assert rows[first].review_reasons == []
+    assert rows[second].customer_id is None
+    assert rows[second].review_reasons == [UNKNOWN_CUSTOMER]
+
+    for call in intake.llm.calls:
+        assert "他社" not in call.prompt
+        assert "C777" not in call.prompt
 
 
 def test_quote_request_stops_at_intake(intake: Intake) -> None:
@@ -264,7 +316,9 @@ def test_intake_is_idempotent(intake: Intake) -> None:
     assert order.customer_id == intake.customers["C001"]
     assert (order.stage, order.status) == ("extraction", "queued")
     assert intake.task_stages() == ["intake", "extraction"]
-    assert len(w.queue.tasks_for_stage("extraction")) == 1
+    # 見回りは他のテストの会社の行も送るので、この注文の分だけを数える
+    own = str(w.order_id)
+    assert [t.payload["order_id"] for t in w.queue.tasks_for_stage("extraction")].count(own) == 1
     assert [r.outcome for r in intake.runs()] == ["committed"]
     assert len(intake.llm.calls) == 1
 

@@ -18,6 +18,7 @@ from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Customer, Document, Order
 from juhacchu.llm.port import Llm
 from juhacchu.pipeline.handlers import StageContext, StageHandler, StageResult, StageUsage
+from juhacchu.pipeline.stages import Stage, llm_timeout_seconds
 
 if TYPE_CHECKING:
     from juhacchu.worker.app import WorkerDeps
@@ -118,7 +119,11 @@ def intake_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
         image = fit_long_side(deps.blobs.get(page), MAX_IMAGE_SIDE)
         model = deps.settings.intake_model
         result = llm.generate(
-            model=model, prompt=_prompt(customers), images=[image], schema=IntakeOutput
+            model=model,
+            prompt=_prompt(customers),
+            images=[image],
+            schema=IntakeOutput,
+            timeout_seconds=llm_timeout_seconds(Stage.intake),
         )
         out = result.value
 

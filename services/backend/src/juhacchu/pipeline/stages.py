@@ -28,3 +28,11 @@ LEASE_SECONDS: dict[Stage, int] = {
     Stage.allocation: 180,
     Stage.reply: 180,
 }
+
+# AI の呼び出しは、引継ぎの期限よりこれだけ早く打ち切る（止まった呼び出しを、期限切れの引継ぎを
+# 待たずに失敗・再試行にするため）。
+LLM_TIMEOUT_MARGIN_SECONDS = 30
+
+
+def llm_timeout_seconds(stage: Stage) -> int:
+    return LEASE_SECONDS[stage] - LLM_TIMEOUT_MARGIN_SECONDS

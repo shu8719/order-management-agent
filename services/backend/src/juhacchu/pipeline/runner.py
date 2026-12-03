@@ -402,16 +402,29 @@ def run_stage(
     _dispatch(deps, engine, tenant_id, order_id)
 
     ctx = StageContext(tenant_id, order_id, stage, claimed.attempt)
+    final = retry_count + 1 >= max_attempts
+
+    def fail(e: Exception, where: str) -> RunOutcome:
+        logger.exception(
+            "stage %s failed in %s (order %s, attempt %s)", stage, where, order_id, ctx.attempt
+        )
+        return _record_failure(
+            engine, ctx, f"{type(e).__name__}: {e}", deps.clock.now(), final=final
+        )
+
     try:
         result = deps.handlers[stage](ctx)  # トランザクションの外
     except Exception as e:
-        logger.exception("stage %s failed (order %s, attempt %s)", stage, order_id, ctx.attempt)
-        final = retry_count + 1 >= max_attempts
-        outcome = _record_failure(
-            engine, ctx, f"{type(e).__name__}: {e}", deps.clock.now(), final=final
-        )
+        outcome = fail(e, "handler")
     else:
-        outcome = commit_result(engine, ctx, result, deps.clock.now())
-        crash("after_commit")  # 書き込みの確定の直後、outbox を送る前
+        try:
+            outcome = commit_result(engine, ctx, result, deps.clock.now())
+        except Exception as e:
+            # persist の例外や、persist が書いた値の制約違反。書き込みは巻き戻っているので、
+            # handler の失敗と同じく再試行・最後は failed にする（_record_failure が持ち主かを
+            # 確かめ直すので、実は確定していた書き込みなら discarded になるだけ）
+            outcome = fail(e, "commit")
+        else:
+            crash("after_commit")  # 書き込みの確定の直後、outbox を送る前
     _dispatch(deps, engine, tenant_id, order_id)
     return outcome

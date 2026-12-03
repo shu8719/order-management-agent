@@ -151,6 +151,7 @@ class LlmCall:
     prompt: str
     images: list[bytes]
     schema: type[BaseModel]
+    timeout_seconds: float | None
 
 
 class ScriptedLlm:
@@ -168,9 +169,15 @@ class ScriptedLlm:
         self._script.setdefault((model, schema), deque()).extend(responses)
 
     def generate[T: BaseModel](
-        self, *, model: str, prompt: str, images: Sequence[bytes], schema: type[T]
+        self,
+        *,
+        model: str,
+        prompt: str,
+        images: Sequence[bytes],
+        schema: type[T],
+        timeout_seconds: float | None = None,
     ) -> LlmResult[T]:
-        self.calls.append(LlmCall(model, prompt, list(images), schema))
+        self.calls.append(LlmCall(model, prompt, list(images), schema, timeout_seconds))
         queue = self._script.get((model, schema))
         if not queue:
             raise AssertionError(f"no scripted response for {model} / {schema.__name__}")

@@ -21,7 +21,13 @@ class VertexLlm:
         self._client = client or genai.Client(vertexai=True, project=project, location=location)
 
     def generate[T: BaseModel](
-        self, *, model: str, prompt: str, images: Sequence[bytes], schema: type[T]
+        self,
+        *,
+        model: str,
+        prompt: str,
+        images: Sequence[bytes],
+        schema: type[T],
+        timeout_seconds: float | None = None,
     ) -> LlmResult[T]:
         parts = [types.Part.from_bytes(data=image, mime_type="image/png") for image in images]
         parts.append(types.Part.from_text(text=prompt))
@@ -29,7 +35,13 @@ class VertexLlm:
             model=model,
             contents=types.Content(role="user", parts=parts),
             config=types.GenerateContentConfig(
-                response_mime_type="application/json", response_schema=schema
+                response_mime_type="application/json",
+                response_schema=schema,
+                http_options=(
+                    types.HttpOptions(timeout=int(timeout_seconds * 1000))  # ミリ秒
+                    if timeout_seconds is not None
+                    else None
+                ),
             ),
         )
         return parse_response(response, schema, model)

@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -332,6 +332,47 @@ def test_persist_runs_only_when_still_owner(
     with db.engine.connect() as c:
         number = c.execute(text("SELECT order_number FROM orders WHERE id = :i"), {"i": oid})
         assert number.scalar_one() == "by-2"
+
+
+def _bad_persist(kind: str) -> StageResult:
+    def raises(session: Session, order: Order) -> None:
+        raise ValueError("persist broke")
+
+    def violates(session: Session, order: Order) -> None:
+        order.customer_id = uuid4()  # 無い取引先: 外部キー違反は書き込みの確定（flush）で起きる
+
+    persist = raises if kind == "raises" else violates
+    return StageResult(output={}, review_reasons=[], progress_text=None, persist=persist)
+
+
+@pytest.mark.parametrize(
+    ("kind", "error_prefix"),
+    [("raises", "ValueError: persist broke"), ("violates", "IntegrityError: ")],
+)
+def test_persist_error_is_a_stage_failure(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock, kind: str, error_prefix: str
+) -> None:
+    """書き込みの中の失敗（persist の例外・DB の制約違反）も、handler の失敗と同じく再試行し、
+    最後の配信で failed にする。500 にせず、試行の行に理由を残す。"""
+    d = with_handler(deps, Stage.intake, lambda ctx: _bad_persist(kind))
+    assert run(d, uploaded_order, Stage.intake, retry_count=0, max_attempts=2) == "retry"
+    o = db.order(uploaded_order)
+    assert (o.stage, o.status, o.lease_until) == ("intake", "processing", clock.now())
+    clock.advance(1)
+    assert run(d, uploaded_order, Stage.intake, retry_count=1, max_attempts=2) == "failed"
+
+    o = db.order(uploaded_order)
+    assert (o.stage, o.status, o.lease_until) == ("intake", "failed", None)
+    runs = db.runs(uploaded_order, "intake")
+    assert [(r.attempt, r.outcome) for r in runs] == [(1, "discarded"), (2, "failed")]
+    assert all(r.error.startswith(error_prefix) for r in runs)
+    assert all(r.output is None for r in runs)  # 書き込みは巻き戻っている
+    assert [r.stage for r in db.outbox(uploaded_order, "task")] == ["intake"]
+    with db.engine.connect() as c:
+        customer = c.execute(
+            text("SELECT customer_id FROM orders WHERE id = :i"), {"i": uploaded_order.order_id}
+        ).scalar_one()
+    assert customer is None
 
 
 def test_commit_records_input_usage_and_duration(

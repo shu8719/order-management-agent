@@ -92,7 +92,11 @@ def test_vertex_llm_sends_images_prompt_and_schema() -> None:
     fake = FakeClient(reply())
     llm = VertexLlm("proj", "global", client=cast(genai.Client, fake))
     result = llm.generate(
-        model="gemini-3.1-flash-lite", prompt="判定して", images=[b"png-1"], schema=IntakeOutput
+        model="gemini-3.1-flash-lite",
+        prompt="判定して",
+        images=[b"png-1"],
+        schema=IntakeOutput,
+        timeout_seconds=150,
     )
     assert result.value.customer_code == "C001"
     [call] = fake.models.calls
@@ -106,6 +110,17 @@ def test_vertex_llm_sends_images_prompt_and_schema() -> None:
     config: types.GenerateContentConfig = call["config"]
     assert config.response_mime_type == "application/json"
     assert config.response_schema is IntakeOutput
+    # 止まった呼び出しは、引継ぎの期限より前に失敗させる（ミリ秒で渡す）
+    assert config.http_options is not None
+    assert config.http_options.timeout == 150_000
+
+
+def test_vertex_llm_without_timeout_leaves_client_default() -> None:
+    fake = FakeClient(reply())
+    llm = VertexLlm("proj", "global", client=cast(genai.Client, fake))
+    llm.generate(model="m", prompt="p", images=[], schema=IntakeOutput)
+    config: types.GenerateContentConfig = fake.models.calls[0]["config"]
+    assert config.http_options is None
 
 
 def test_vertex_llm_targets_vertex_project_and_location() -> None:

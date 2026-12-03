@@ -20,7 +20,13 @@ _RESPONSES: dict[type[BaseModel], BaseModel] = {
 
 class CannedLlm:
     def generate[T: BaseModel](
-        self, *, model: str, prompt: str, images: Sequence[bytes], schema: type[T]
+        self,
+        *,
+        model: str,
+        prompt: str,
+        images: Sequence[bytes],
+        schema: type[T],
+        timeout_seconds: float | None = None,
     ) -> LlmResult[T]:
         canned = _RESPONSES.get(schema)
         if canned is None:
