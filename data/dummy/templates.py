@@ -148,7 +148,16 @@ def grid(ctx: Ctx, order: Order) -> list[Image.Image]:
             d.line((x, top, x, top + rows * row_h), fill=0, width=2)
         body = ctx.font(11)
 
-        def cell(col: int, row: int, text: str, align: str = "l", font: Font = body) -> None:
+        def cell(
+            col: int,
+            row: int,
+            text: str,
+            align: str = "l",
+            font: Font = body,
+            d: ImageDraw.ImageDraw = d,
+            top: int = top,
+            row_h: int = row_h,
+        ) -> None:
             f = font
             cy = top + row * row_h + row_h // 2
             if align == "r":
