@@ -1,6 +1,7 @@
 """読取係（extraction）: 注文番号・希望納期・明細を読み、基準に届かない項目で止める。"""
 
 import io
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -229,3 +230,76 @@ def test_prompt_version_recorded(ex: Ex) -> None:
             {"o": ex.world.order_id},
         ).one()
     assert run.input["prompt_version"] == PROMPT_VERSION
+
+
+def _clean_json() -> dict[str, Any]:
+    return json.loads(response("clean"))
+
+
+def test_duplicate_line_numbers_are_renumbered(ex: Ex) -> None:
+    w = ex.world
+    data = _clean_json()
+    data["lines"][1]["line_no"] = 1
+    data["lines"][0]["quantity"]["value"] = None
+    ex.script(json.dumps(data))
+    ex.start()
+    assert w.deliver_next() == "committed"
+    assert [(r.line_no, r.raw_name) for r in ex.lines()] == [
+        (1, "六角ボルト M8x30"),
+        (2, "平ワッシャ M8"),
+    ]
+    assert w.order().review_reasons == ["1行目の数量が読み取れませんでした。数量を入れてください。"]
+
+
+def test_out_of_range_quantity_and_price_go_to_review(ex: Ex) -> None:
+    w = ex.world
+    data = _clean_json()
+    data["lines"][0]["quantity"]["value"] = 4_912_345_678_901
+    data["lines"][1]["unit_price"]["value"] = -8
+    ex.script(json.dumps(data))
+    ex.start()
+    assert w.deliver_next() == "committed"
+    lines = ex.lines()
+    assert (lines[0].quantity, lines[1].unit_price) == (None, None)
+    assert w.order().review_reasons == [
+        "1行目の数量が読み取れませんでした。数量を入れてください。",
+        "2行目の単価が読み取りにくいため、確かめてください。",
+    ]
+
+
+def test_invalid_requested_date_goes_to_review(ex: Ex) -> None:
+    w = ex.world
+    data = _clean_json()
+    data["requested_date"]["value"] = "2026-02-30"
+    ex.script(json.dumps(data))
+    ex.start()
+    assert w.deliver_next() == "committed"
+    order = w.order()
+    assert order.requested_date is None
+    assert order.review_reasons == ["希望納期が読み取りにくいため、確かめてください。"]
+
+
+def test_confidence_is_clamped(ex: Ex) -> None:
+    w = ex.world
+    data = _clean_json()
+    data["order_number"]["confidence"] = 1.7
+    data["lines"][0]["unit"]["confidence"] = -2
+    ex.script(json.dumps(data))
+    ex.start()
+    w.deliver_next()
+    assert w.order().header_confidence["order_number"] == 1.0
+    assert ex.lines()[0].confidence["unit"] == 0.0
+
+
+def test_every_page_is_sent_preprocessed(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("clean"))
+    buf = io.BytesIO()
+    frames = [Image.new("RGB", (300, 400), c) for c in ("white", "white", "white")]
+    frames[0].save(buf, format="TIFF", save_all=True, append_images=frames[1:])
+    w.upload(buf.getvalue())
+    assert w.deliver_next() == "committed"
+    w.deliver_next()
+    [call] = ex.llm.calls
+    assert len(call.images) == 3
+    assert all(Image.open(io.BytesIO(i)).mode == "L" for i in call.images)

@@ -4,7 +4,6 @@
 """
 
 from collections.abc import Sequence
-from datetime import date
 
 from pydantic import BaseModel
 
@@ -24,7 +23,7 @@ _RESPONSES: dict[type[BaseModel], BaseModel] = {
     ),
     ExtractionOutput: ExtractionOutput(
         order_number=_v("PO-0001"),
-        requested_date=_v(date(2026, 12, 20)),
+        requested_date=_v("2026-12-20"),
         lines=[
             ExtractedLine(
                 line_no=n,

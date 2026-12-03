@@ -6,11 +6,12 @@
 """
 
 import posixpath
+from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
@@ -34,6 +35,11 @@ class ReadValue[T](BaseModel):
     value: T | None
     confidence: float
 
+    @field_validator("confidence")
+    @classmethod
+    def _clamp(cls, v: float) -> float:
+        return min(1.0, max(0.0, v))
+
 
 class ExtractedLine(BaseModel):
     line_no: int
@@ -46,7 +52,7 @@ class ExtractedLine(BaseModel):
 
 class ExtractionOutput(BaseModel):
     order_number: ReadValue[str]
-    requested_date: ReadValue[date]
+    requested_date: ReadValue[str]  # YYYY-MM-DD。日付として読めるかは handler で確かめる
     lines: list[ExtractedLine]
 
 
@@ -82,25 +88,93 @@ def missing_quantity(line_no: int) -> str:
     return f"{line_no}行目の数量が読み取れませんでした。数量を入れてください。"
 
 
-def _line_confidence(line: ExtractedLine) -> dict[str, float]:
-    return {f: getattr(line, f).confidence for f in _FIELD_LABEL}
+INT_MAX = 2_147_483_647
 
 
-def review_reasons(out: ExtractionOutput, threshold: float) -> list[str]:
+@dataclass(frozen=True)
+class CleanLine:
+    """DB に入れられる形にした明細（行番号は付け直す）。"""
+
+    line_no: int
+    raw_name: str
+    raw_code: str | None
+    quantity: int | None
+    unit: str | None
+    unit_price: int | None
+    confidence: dict[str, float]
+
+
+@dataclass(frozen=True)
+class Clean:
+    order_number: str | None
+    requested_date: date | None
+    header_confidence: dict[str, float]
+    lines: list[CleanLine]
+    reasons: list[str]
+
+
+def _positive_int(value: int | None) -> int | None:
+    return value if value is not None and 0 < value <= INT_MAX else None
+
+
+def clean(out: ExtractionOutput, threshold: float) -> Clean:
+    """AI の答えを、DB の制約に合う値と確認の理由にする。
+
+    行番号は AI の `line_no` を信じず、並び順で 1 から振る。数量・単価が範囲外（0 以下・大きすぎる）
+    なら空にして確認に回す。日付は文字列を自分で読み、読めなければ空にして確認に回す。
+    """
     reasons: list[str] = []
+    try:
+        requested = date.fromisoformat((out.requested_date.value or "").strip())
+    except ValueError:
+        requested = None
+    header_flag = {
+        "order_number": out.order_number.confidence < threshold,
+        "requested_date": out.requested_date.confidence < threshold
+        or (out.requested_date.value is not None and requested is None),
+    }
     for name, label in _HEADER_LABEL.items():
-        if getattr(out, name).confidence < threshold:
+        if header_flag[name]:
             reasons.append(LOW_CONFIDENCE.format(subject=label))
     if not out.lines:
         reasons.append(NO_LINES)
-    for line in out.lines:
+    lines: list[CleanLine] = []
+    for n, line in enumerate(out.lines, start=1):
+        quantity = _positive_int(line.quantity.value)
+        unit_price_raw = line.unit_price.value
+        unit_price = _positive_int(unit_price_raw)
+        bad_price = unit_price_raw is not None and unit_price is None
         for name, label in _FIELD_LABEL.items():
-            field: ReadValue[object] = getattr(line, name)
-            if name == "quantity" and field.value is None:
-                reasons.append(missing_quantity(line.line_no))
-            elif field.confidence < threshold or (name == "raw_name" and field.value is None):
-                reasons.append(LOW_CONFIDENCE.format(subject=f"{line.line_no}行目の{label}"))
-    return reasons
+            field: ReadValue[Any] = getattr(line, name)
+            if name == "quantity" and quantity is None:
+                reasons.append(missing_quantity(n))
+            elif (
+                field.confidence < threshold
+                or (name == "raw_name" and field.value is None)
+                or (name == "unit_price" and bad_price)
+            ):
+                reasons.append(LOW_CONFIDENCE.format(subject=f"{n}行目の{label}"))
+        lines.append(
+            CleanLine(
+                n,
+                line.raw_name.value or "",
+                line.raw_code.value,
+                quantity,
+                line.unit.value,
+                unit_price,
+                {f: getattr(line, f).confidence for f in _FIELD_LABEL},
+            )
+        )
+    return Clean(
+        out.order_number.value,
+        requested,
+        {
+            "order_number": out.order_number.confidence,
+            "requested_date": out.requested_date.confidence,
+        },
+        lines,
+        reasons,
+    )
 
 
 def page_paths(storage_path: str, page_count: int) -> list[str]:
@@ -135,35 +209,32 @@ def extraction_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
             timeout_seconds=llm_timeout_seconds(Stage.extraction),
         )
         out = result.value
-        reasons = review_reasons(out, threshold)
+        cleaned = clean(out, threshold)
 
         def persist(session: Session, order: Order) -> None:
-            order.order_number = out.order_number.value
-            order.requested_date = out.requested_date.value
-            order.header_confidence = {
-                "order_number": out.order_number.confidence,
-                "requested_date": out.requested_date.confidence,
-            }
+            order.order_number = cleaned.order_number
+            order.requested_date = cleaned.requested_date
+            order.header_confidence = cleaned.header_confidence
             session.execute(delete(OrderLine).where(OrderLine.order_id == order.id))
-            for line in out.lines:
+            for line in cleaned.lines:
                 session.add(
                     OrderLine(
                         tenant_id=order.tenant_id,
                         order_id=order.id,
                         line_no=line.line_no,
-                        raw_name=line.raw_name.value or "",
-                        raw_code=line.raw_code.value,
-                        quantity=line.quantity.value,
-                        unit=line.unit.value,
-                        unit_price=line.unit_price.value,
-                        confidence=_line_confidence(line),
+                        raw_name=line.raw_name,
+                        raw_code=line.raw_code,
+                        quantity=line.quantity,
+                        unit=line.unit,
+                        unit_price=line.unit_price,
+                        confidence=line.confidence,
                     )
                 )
             session.flush()
 
         return StageResult(
-            output={"line_count": len(out.lines), "threshold": threshold},
-            review_reasons=reasons,
+            output={"line_count": len(cleaned.lines), "threshold": threshold},
+            review_reasons=cleaned.reasons,
             progress_text=None,
             persist=persist,
             usage=StageUsage(result.model, result.input_tokens, result.output_tokens),
