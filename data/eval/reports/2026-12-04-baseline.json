@@ -1,0 +1,2696 @@
+{
+  "run": {
+    "dir": "20261204-040043-baseline",
+    "set": "v1",
+    "label": "baseline",
+    "llm": "vertex",
+    "project": "order-management-agent-26",
+    "models": {
+      "intake": "gemini-3.1-flash-lite",
+      "extraction": "gemini-3.5-flash",
+      "reply": "gemini-3.1-flash-lite",
+      "embedding": "gemini-embedding-001"
+    },
+    "locations": {
+      "llm": "global",
+      "embedding": "asia-northeast1"
+    },
+    "prompt_versions": {
+      "intake": "intake-2026-12-03",
+      "extraction": "extraction-2026-12-05",
+      "reply": "reply-2026-12-05"
+    },
+    "review_criteria": {
+      "extraction_confidence_min": 0.85,
+      "quantity_ratio_max": 5.0,
+      "match_similarity_min": 0.5
+    },
+    "manage_inventory": true,
+    "git": {
+      "commit": "df3fb9c86b4bd5893c2096815b87fdbfe49d9a1a",
+      "dirty": false
+    },
+    "workers": 1,
+    "max_task_attempts": 5,
+    "started_at": "2026-12-03T19:00:43.284144+00:00",
+    "finished_at": "2026-12-03T19:15:20.080513+00:00",
+    "set_manifest_sha256": "c74983ec682ac2c498e0a312d82a54741077797b9208affcab09afd8aea2873c"
+  },
+  "targets": [
+    {
+      "key": "extraction",
+      "label": "項目単位の抽出正解率",
+      "target": 0.9,
+      "correct": 1587,
+      "total": 1609,
+      "all": {
+        "correct": 1587,
+        "total": 1609
+      },
+      "met": true
+    },
+    {
+      "key": "matching_top3",
+      "label": "品番照合の正解率（上位3件以内）",
+      "target": 0.95,
+      "correct": 273,
+      "total": 278,
+      "all": {
+        "correct": 273,
+        "total": 333
+      },
+      "met": true
+    }
+  ],
+  "extraction": {
+    "correct": 1587,
+    "total": 1609,
+    "all": {
+      "correct": 1587,
+      "total": 1609
+    },
+    "excluded_orders": 0,
+    "by_field": {
+      "customer_code": {
+        "correct": 50,
+        "total": 50
+      },
+      "order_number": {
+        "correct": 49,
+        "total": 50
+      },
+      "requested_date": {
+        "correct": 50,
+        "total": 50
+      },
+      "raw_name": {
+        "correct": 322,
+        "total": 333
+      },
+      "raw_code": {
+        "correct": 185,
+        "total": 185
+      },
+      "quantity": {
+        "correct": 328,
+        "total": 333
+      },
+      "unit": {
+        "correct": 328,
+        "total": 333
+      },
+      "unit_price": {
+        "correct": 275,
+        "total": 275
+      }
+    },
+    "not_printed": {
+      "raw_code": 148,
+      "unit_price": 58
+    },
+    "unprinted_values": {
+      "raw_code": 1
+    },
+    "extra_lines": 5,
+    "unaligned_truth_lines": 5
+  },
+  "matching": {
+    "top1": {
+      "correct": 269,
+      "total": 278
+    },
+    "top3": {
+      "correct": 273,
+      "total": 278
+    },
+    "all": {
+      "top1": {
+        "correct": 269,
+        "total": 333
+      },
+      "top3": {
+        "correct": 273,
+        "total": 333
+      }
+    },
+    "excluded": {
+      "orders": 13,
+      "lines": 55
+    },
+    "by_code_printed": {
+      "printed": {
+        "top1": {
+          "correct": 176,
+          "total": 176
+        },
+        "top3": {
+          "correct": 176,
+          "total": 176
+        }
+      },
+      "not_printed": {
+        "top1": {
+          "correct": 93,
+          "total": 102
+        },
+        "top3": {
+          "correct": 97,
+          "total": 102
+        }
+      }
+    }
+  },
+  "flow": {
+    "orders": 50,
+    "reached": {
+      "correct": 2,
+      "total": 50
+    },
+    "by_final": {
+      "allocation/needs_review": 24,
+      "done/awaiting_approval": 2,
+      "extraction/needs_review": 13,
+      "matching/needs_review": 11
+    },
+    "stop_reasons": {
+      "在庫: 在庫が足りない": 18,
+      "在庫: 製作が納期に間に合わない": 13,
+      "読取: 明細の確信度が低い": 13,
+      "照合: 品番を決めきれない": 11
+    },
+    "failed": [],
+    "incomplete": [],
+    "missing": [],
+    "unknown_results": [],
+    "run_counts_incomplete": 0
+  },
+  "no_touch": {
+    "correct": 2,
+    "total": 50
+  },
+  "flags": {
+    "recall": {
+      "correct": 4,
+      "total": 31
+    },
+    "precision": {
+      "correct": 8,
+      "total": 19
+    },
+    "by_field": {
+      "customer_code": {
+        "errors": 0,
+        "notified": 0
+      },
+      "order_number": {
+        "errors": 1,
+        "notified": 0
+      },
+      "requested_date": {
+        "errors": 0,
+        "notified": 0
+      },
+      "raw_name": {
+        "errors": 11,
+        "notified": 0
+      },
+      "raw_code": {
+        "errors": 0,
+        "notified": 0
+      },
+      "quantity": {
+        "errors": 5,
+        "notified": 0
+      },
+      "unit": {
+        "errors": 5,
+        "notified": 0
+      },
+      "unit_price": {
+        "errors": 0,
+        "notified": 0
+      },
+      "product": {
+        "errors": 9,
+        "notified": 4
+      }
+    },
+    "by_reason": {
+      "照合: 品番を決めきれない": {
+        "flags": 19,
+        "hits": 8
+      }
+    },
+    "business": {
+      "在庫: 製作が納期に間に合わない": 21,
+      "在庫: 在庫が足りない": 38
+    },
+    "unmapped": [],
+    "not_printed_flags": 60,
+    "unprinted_value_flags": 0,
+    "unreached_errors": 55,
+    "silent_to_approval": {
+      "errors": 0,
+      "orders": 0
+    }
+  },
+  "time": {
+    "orders": 50,
+    "mean_ms": 17495.76,
+    "median_ms": 11777.0,
+    "p90_ms": 32158.0,
+    "stage_mean_ms": {
+      "intake": 1656.98,
+      "extraction": 14590.02,
+      "matching": 148.24324324324326,
+      "allocation": 15.076923076923077,
+      "reply": 1840.0
+    }
+  },
+  "cost": {
+    "currency": "USD",
+    "stages": [
+      {
+        "stage": "intake",
+        "models": [
+          "gemini-3.1-flash-lite"
+        ],
+        "runs": 50,
+        "input_tokens": 77950,
+        "output_tokens": 1676,
+        "cost": 0.022001500000000007,
+        "unknown_runs": 0,
+        "unrecorded_failed": 0
+      },
+      {
+        "stage": "extraction",
+        "models": [
+          "gemini-3.5-flash"
+        ],
+        "runs": 50,
+        "input_tokens": 121336,
+        "output_tokens": 115231,
+        "cost": 1.219083,
+        "unknown_runs": 0,
+        "unrecorded_failed": 5
+      },
+      {
+        "stage": "matching",
+        "models": [
+          "gemini-embedding-001"
+        ],
+        "runs": 13,
+        "input_tokens": 218,
+        "output_tokens": 0,
+        "cost": 3.2699999999999995e-05,
+        "unknown_runs": 0,
+        "unrecorded_failed": 0
+      },
+      {
+        "stage": "reply",
+        "models": [
+          "gemini-3.1-flash-lite"
+        ],
+        "runs": 2,
+        "input_tokens": 1325,
+        "output_tokens": 793,
+        "cost": 0.00152075,
+        "unknown_runs": 0,
+        "unrecorded_failed": 0
+      }
+    ],
+    "master_embedding": {
+      "model": "gemini-embedding-001",
+      "input_tokens": 572,
+      "cost": 8.58e-05
+    },
+    "total": 1.24272375,
+    "per_order": 0.024854474999999997,
+    "unrecorded_failed": 5,
+    "unrecorded_failed_by_stage": {
+      "extraction": 5
+    },
+    "prices": {
+      "gemini-3.1-flash-lite": {
+        "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+        "as_of": "2026-12-04",
+        "note": "Gemini 3.1 Flash-Lite / Input (text, image, video) Global $0.25、Text output (response and reasoning) Global $1.50"
+      },
+      "gemini-3.5-flash": {
+        "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+        "as_of": "2026-12-04",
+        "note": "Gemini 3.5 Flash / Input (text, image, video, audio) Global $1.50、Text output (response and reasoning) Global $9.00"
+      },
+      "gemini-embedding-001": {
+        "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+        "as_of": "2026-12-04",
+        "note": "Embedding costs の表の Gemini Embedding / Input Global Online requests $0.00015 / 1,000 tokens（= $0.15 / 1M）、Output No charge。表の地域は Global だけで、評価の埋め込みは asia-northeast1 で呼ぶ（地域で単価が違うかは表に書かれていない）"
+      }
+    }
+  },
+  "breakdowns": {
+    "customer": [
+      {
+        "key": "C001",
+        "orders": 5,
+        "extraction": {
+          "correct": 145,
+          "total": 145
+        },
+        "top1": {
+          "correct": 26,
+          "total": 26
+        },
+        "top3": {
+          "correct": 26,
+          "total": 26
+        },
+        "reached": {
+          "correct": 0,
+          "total": 5
+        }
+      },
+      {
+        "key": "C002",
+        "orders": 5,
+        "extraction": {
+          "correct": 164,
+          "total": 165
+        },
+        "top1": {
+          "correct": 31,
+          "total": 31
+        },
+        "top3": {
+          "correct": 31,
+          "total": 31
+        },
+        "reached": {
+          "correct": 0,
+          "total": 5
+        }
+      },
+      {
+        "key": "C003",
+        "orders": 5,
+        "extraction": {
+          "correct": 202,
+          "total": 202
+        },
+        "top1": {
+          "correct": 41,
+          "total": 41
+        },
+        "top3": {
+          "correct": 41,
+          "total": 41
+        },
+        "reached": {
+          "correct": 1,
+          "total": 5
+        }
+      },
+      {
+        "key": "C004",
+        "orders": 5,
+        "extraction": {
+          "correct": 139,
+          "total": 139
+        },
+        "top1": {
+          "correct": 10,
+          "total": 11
+        },
+        "top3": {
+          "correct": 11,
+          "total": 11
+        },
+        "reached": {
+          "correct": 0,
+          "total": 5
+        }
+      },
+      {
+        "key": "C005",
+        "orders": 5,
+        "extraction": {
+          "correct": 111,
+          "total": 130
+        },
+        "top1": {
+          "correct": 23,
+          "total": 28
+        },
+        "top3": {
+          "correct": 23,
+          "total": 28
+        },
+        "reached": {
+          "correct": 0,
+          "total": 5
+        }
+      },
+      {
+        "key": "C006",
+        "orders": 5,
+        "extraction": {
+          "correct": 193,
+          "total": 194
+        },
+        "top1": {
+          "correct": 36,
+          "total": 36
+        },
+        "top3": {
+          "correct": 36,
+          "total": 36
+        },
+        "reached": {
+          "correct": 0,
+          "total": 5
+        }
+      },
+      {
+        "key": "C007",
+        "orders": 5,
+        "extraction": {
+          "correct": 105,
+          "total": 105
+        },
+        "top1": {
+          "correct": 14,
+          "total": 16
+        },
+        "top3": {
+          "correct": 16,
+          "total": 16
+        },
+        "reached": {
+          "correct": 0,
+          "total": 5
+        }
+      },
+      {
+        "key": "C008",
+        "orders": 5,
+        "extraction": {
+          "correct": 171,
+          "total": 172
+        },
+        "top1": {
+          "correct": 30,
+          "total": 30
+        },
+        "top3": {
+          "correct": 30,
+          "total": 30
+        },
+        "reached": {
+          "correct": 0,
+          "total": 5
+        }
+      },
+      {
+        "key": "C009",
+        "orders": 5,
+        "extraction": {
+          "correct": 202,
+          "total": 202
+        },
+        "top1": {
+          "correct": 39,
+          "total": 39
+        },
+        "top3": {
+          "correct": 39,
+          "total": 39
+        },
+        "reached": {
+          "correct": 1,
+          "total": 5
+        }
+      },
+      {
+        "key": "C010",
+        "orders": 5,
+        "extraction": {
+          "correct": 155,
+          "total": 155
+        },
+        "top1": {
+          "correct": 19,
+          "total": 20
+        },
+        "top3": {
+          "correct": 20,
+          "total": 20
+        },
+        "reached": {
+          "correct": 0,
+          "total": 5
+        }
+      }
+    ],
+    "template": [
+      {
+        "key": "grid",
+        "orders": 10,
+        "extraction": {
+          "correct": 250,
+          "total": 250
+        },
+        "top1": {
+          "correct": 40,
+          "total": 42
+        },
+        "top3": {
+          "correct": 42,
+          "total": 42
+        },
+        "reached": {
+          "correct": 0,
+          "total": 10
+        }
+      },
+      {
+        "key": "ledger",
+        "orders": 10,
+        "extraction": {
+          "correct": 348,
+          "total": 349
+        },
+        "top1": {
+          "correct": 55,
+          "total": 56
+        },
+        "top3": {
+          "correct": 56,
+          "total": 56
+        },
+        "reached": {
+          "correct": 0,
+          "total": 10
+        }
+      },
+      {
+        "key": "memo",
+        "orders": 5,
+        "extraction": {
+          "correct": 111,
+          "total": 130
+        },
+        "top1": {
+          "correct": 23,
+          "total": 28
+        },
+        "top3": {
+          "correct": 23,
+          "total": 28
+        },
+        "reached": {
+          "correct": 0,
+          "total": 5
+        }
+      },
+      {
+        "key": "plain",
+        "orders": 10,
+        "extraction": {
+          "correct": 335,
+          "total": 337
+        },
+        "top1": {
+          "correct": 61,
+          "total": 61
+        },
+        "top3": {
+          "correct": 61,
+          "total": 61
+        },
+        "reached": {
+          "correct": 0,
+          "total": 10
+        }
+      },
+      {
+        "key": "right",
+        "orders": 5,
+        "extraction": {
+          "correct": 202,
+          "total": 202
+        },
+        "top1": {
+          "correct": 41,
+          "total": 41
+        },
+        "top3": {
+          "correct": 41,
+          "total": 41
+        },
+        "reached": {
+          "correct": 1,
+          "total": 5
+        }
+      },
+      {
+        "key": "slip",
+        "orders": 10,
+        "extraction": {
+          "correct": 341,
+          "total": 341
+        },
+        "top1": {
+          "correct": 49,
+          "total": 50
+        },
+        "top3": {
+          "correct": 50,
+          "total": 50
+        },
+        "reached": {
+          "correct": 1,
+          "total": 10
+        }
+      }
+    ],
+    "variation": [
+      {
+        "key": "blur",
+        "orders": 19,
+        "extraction": {
+          "correct": 584,
+          "total": 589
+        },
+        "top1": {
+          "correct": 95,
+          "total": 95
+        },
+        "top3": {
+          "correct": 95,
+          "total": 95
+        },
+        "reached": {
+          "correct": 0,
+          "total": 19
+        }
+      },
+      {
+        "key": "date_no_year",
+        "orders": 15,
+        "extraction": {
+          "correct": 503,
+          "total": 505
+        },
+        "top1": {
+          "correct": 76,
+          "total": 77
+        },
+        "top3": {
+          "correct": 77,
+          "total": 77
+        },
+        "reached": {
+          "correct": 0,
+          "total": 15
+        }
+      },
+      {
+        "key": "date_wareki",
+        "orders": 10,
+        "extraction": {
+          "correct": 307,
+          "total": 307
+        },
+        "top1": {
+          "correct": 55,
+          "total": 57
+        },
+        "top3": {
+          "correct": 57,
+          "total": 57
+        },
+        "reached": {
+          "correct": 1,
+          "total": 10
+        }
+      },
+      {
+        "key": "dpi:150",
+        "orders": 14,
+        "extraction": {
+          "correct": 419,
+          "total": 419
+        },
+        "top1": {
+          "correct": 72,
+          "total": 74
+        },
+        "top3": {
+          "correct": 74,
+          "total": 74
+        },
+        "reached": {
+          "correct": 1,
+          "total": 14
+        }
+      },
+      {
+        "key": "dpi:200",
+        "orders": 15,
+        "extraction": {
+          "correct": 494,
+          "total": 511
+        },
+        "top1": {
+          "correct": 86,
+          "total": 92
+        },
+        "top3": {
+          "correct": 87,
+          "total": 92
+        },
+        "reached": {
+          "correct": 0,
+          "total": 15
+        }
+      },
+      {
+        "key": "dpi:250",
+        "orders": 9,
+        "extraction": {
+          "correct": 196,
+          "total": 200
+        },
+        "top1": {
+          "correct": 18,
+          "total": 18
+        },
+        "top3": {
+          "correct": 18,
+          "total": 18
+        },
+        "reached": {
+          "correct": 1,
+          "total": 9
+        }
+      },
+      {
+        "key": "dpi:300",
+        "orders": 12,
+        "extraction": {
+          "correct": 478,
+          "total": 479
+        },
+        "top1": {
+          "correct": 93,
+          "total": 94
+        },
+        "top3": {
+          "correct": 94,
+          "total": 94
+        },
+        "reached": {
+          "correct": 0,
+          "total": 12
+        }
+      },
+      {
+        "key": "empty_code",
+        "orders": 27,
+        "extraction": {
+          "correct": 946,
+          "total": 967
+        },
+        "top1": {
+          "correct": 179,
+          "total": 186
+        },
+        "top3": {
+          "correct": 181,
+          "total": 186
+        },
+        "reached": {
+          "correct": 1,
+          "total": 27
+        }
+      },
+      {
+        "key": "fade",
+        "orders": 13,
+        "extraction": {
+          "correct": 370,
+          "total": 374
+        },
+        "top1": {
+          "correct": 68,
+          "total": 69
+        },
+        "top3": {
+          "correct": 69,
+          "total": 69
+        },
+        "reached": {
+          "correct": 0,
+          "total": 13
+        }
+      },
+      {
+        "key": "name_abbrev",
+        "orders": 13,
+        "extraction": {
+          "correct": 499,
+          "total": 501
+        },
+        "top1": {
+          "correct": 78,
+          "total": 78
+        },
+        "top3": {
+          "correct": 78,
+          "total": 78
+        },
+        "reached": {
+          "correct": 1,
+          "total": 13
+        }
+      },
+      {
+        "key": "name_fullwidth",
+        "orders": 13,
+        "extraction": {
+          "correct": 383,
+          "total": 385
+        },
+        "top1": {
+          "correct": 63,
+          "total": 63
+        },
+        "top3": {
+          "correct": 63,
+          "total": 63
+        },
+        "reached": {
+          "correct": 1,
+          "total": 13
+        }
+      },
+      {
+        "key": "name_separator",
+        "orders": 9,
+        "extraction": {
+          "correct": 304,
+          "total": 304
+        },
+        "top1": {
+          "correct": 52,
+          "total": 52
+        },
+        "top3": {
+          "correct": 52,
+          "total": 52
+        },
+        "reached": {
+          "correct": 2,
+          "total": 9
+        }
+      },
+      {
+        "key": "no_code_column",
+        "orders": 10,
+        "extraction": {
+          "correct": 294,
+          "total": 294
+        },
+        "top1": {
+          "correct": 29,
+          "total": 31
+        },
+        "top3": {
+          "correct": 31,
+          "total": 31
+        },
+        "reached": {
+          "correct": 0,
+          "total": 10
+        }
+      },
+      {
+        "key": "no_price_column",
+        "orders": 10,
+        "extraction": {
+          "correct": 216,
+          "total": 235
+        },
+        "top1": {
+          "correct": 37,
+          "total": 44
+        },
+        "top3": {
+          "correct": 39,
+          "total": 44
+        },
+        "reached": {
+          "correct": 0,
+          "total": 10
+        }
+      },
+      {
+        "key": "noise",
+        "orders": 23,
+        "extraction": {
+          "correct": 729,
+          "total": 731
+        },
+        "top1": {
+          "correct": 129,
+          "total": 132
+        },
+        "top3": {
+          "correct": 132,
+          "total": 132
+        },
+        "reached": {
+          "correct": 1,
+          "total": 23
+        }
+      },
+      {
+        "key": "傾き 0〜1°",
+        "orders": 9,
+        "extraction": {
+          "correct": 297,
+          "total": 298
+        },
+        "top1": {
+          "correct": 43,
+          "total": 43
+        },
+        "top3": {
+          "correct": 43,
+          "total": 43
+        },
+        "reached": {
+          "correct": 0,
+          "total": 9
+        }
+      },
+      {
+        "key": "傾き 1〜2°",
+        "orders": 11,
+        "extraction": {
+          "correct": 310,
+          "total": 313
+        },
+        "top1": {
+          "correct": 52,
+          "total": 52
+        },
+        "top3": {
+          "correct": 52,
+          "total": 52
+        },
+        "reached": {
+          "correct": 2,
+          "total": 11
+        }
+      },
+      {
+        "key": "傾き 2〜3°",
+        "orders": 11,
+        "extraction": {
+          "correct": 420,
+          "total": 421
+        },
+        "top1": {
+          "correct": 73,
+          "total": 74
+        },
+        "top3": {
+          "correct": 74,
+          "total": 74
+        },
+        "reached": {
+          "correct": 0,
+          "total": 11
+        }
+      },
+      {
+        "key": "傾き 3〜4°",
+        "orders": 19,
+        "extraction": {
+          "correct": 560,
+          "total": 577
+        },
+        "top1": {
+          "correct": 101,
+          "total": 109
+        },
+        "top3": {
+          "correct": 104,
+          "total": 109
+        },
+        "reached": {
+          "correct": 0,
+          "total": 19
+        }
+      }
+    ]
+  },
+  "errors": [
+    {
+      "file": "order-0036.pdf",
+      "line": null,
+      "field": "order_number",
+      "truth": "C006-8BF799-036",
+      "got": "C006-BF799-036",
+      "raw": "C006-BF799-036",
+      "note": null
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 1,
+      "field": "raw_name",
+      "truth": "Oリング P-22",
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 1,
+      "field": "quantity",
+      "truth": 120,
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 1,
+      "field": "unit",
+      "truth": "個",
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0004.pdf",
+      "line": 1,
+      "field": "product",
+      "truth": "P-2011",
+      "got": null,
+      "raw": null,
+      "note": "照合まで進まず"
+    },
+    {
+      "file": "order-0025.pdf",
+      "line": 2,
+      "field": "raw_name",
+      "truth": "Oリング P-20",
+      "got": "Oリング P-20 [P-2008]",
+      "raw": "Oリング P-20 [P-2008]",
+      "note": null
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 2,
+      "field": "quantity",
+      "truth": 500,
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 2,
+      "field": "unit",
+      "truth": "個",
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0007.pdf",
+      "line": 4,
+      "field": "product",
+      "truth": "P-1001",
+      "got": "P-1013",
+      "raw": null,
+      "note": "決めずに候補の1位"
+    },
+    {
+      "file": "order-0032.pdf",
+      "line": 4,
+      "field": "raw_name",
+      "truth": "Ａｌ固定ブラケット　Ｂ型",
+      "got": "AI固定ブラケット B型",
+      "raw": "AI固定ブラケット B型",
+      "note": null
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 4,
+      "field": "quantity",
+      "truth": 1000,
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 4,
+      "field": "unit",
+      "truth": "本",
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0010.pdf",
+      "line": 1,
+      "field": "product",
+      "truth": "P-1005",
+      "got": null,
+      "raw": null,
+      "note": "照合まで進まず"
+    },
+    {
+      "file": "order-0048.pdf",
+      "line": 1,
+      "field": "raw_name",
+      "truth": "六角穴付きボルト　Ｍ６ｘ２５",
+      "got": "六角穴付きボルト M6 x 25",
+      "raw": "六角穴付きボルト M6 x 25",
+      "note": null
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 6,
+      "field": "quantity",
+      "truth": 2,
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 6,
+      "field": "unit",
+      "truth": "個",
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0014.pdf",
+      "line": 1,
+      "field": "product",
+      "truth": "P-2015",
+      "got": null,
+      "raw": null,
+      "note": "照合まで進まず"
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 2,
+      "field": "raw_name",
+      "truth": "オイルシール TC 25x40x8",
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 8,
+      "field": "quantity",
+      "truth": 3,
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    },
+    {
+      "file": "order-0005.pdf",
+      "line": 8,
+      "field": "unit",
+      "truth": "枚",
+      "got": null,
+      "raw": null,
+      "note": "行の読み落とし"
+    }
+  ],
+  "error_total": 86,
+  "orders": [
+    {
+      "file": "order-0001.pdf",
+      "customer_code": "C001",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 28,
+        "total": 28
+      },
+      "top1": {
+        "correct": 5,
+        "total": 5
+      },
+      "top3": {
+        "correct": 5,
+        "total": 5
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "5行目は製作日数を足すと希望納期に間に合いません（最短 2026年11月17日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0002.pdf",
+      "customer_code": "C002",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 28,
+        "total": 28
+      },
+      "top1": {
+        "correct": 5,
+        "total": 5
+      },
+      "top3": {
+        "correct": 5,
+        "total": 5
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目の六角穴付きボルト M6x25は在庫が足りません（必要 2、引当できる数 0）。回答納期を決めてください。",
+        "3行目のオイルシール TC 25x40x7は在庫が足りません（必要 500、引当できる数 280）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0003.pdf",
+      "customer_code": "C003",
+      "template": "right",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 58,
+        "total": 58
+      },
+      "top1": {
+        "correct": 12,
+        "total": 12
+      },
+      "top3": {
+        "correct": 12,
+        "total": 12
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番を決めきれませんでした。候補から選んでください。",
+        "9行目の品番を決めきれませんでした。候補から選んでください。",
+        "12行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0004.pdf",
+      "customer_code": "C004",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 31,
+        "total": 31
+      },
+      "top1": {
+        "correct": 0,
+        "total": 7
+      },
+      "top3": {
+        "correct": 0,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。",
+        "3行目の品番が読み取りにくいため、確かめてください。",
+        "4行目の品番が読み取りにくいため、確かめてください。",
+        "5行目の品番が読み取りにくいため、確かめてください。",
+        "6行目の品番が読み取りにくいため、確かめてください。",
+        "7行目の品番が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0005.pdf",
+      "customer_code": "C005",
+      "template": "memo",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 24,
+        "total": 40
+      },
+      "top1": {
+        "correct": 6,
+        "total": 11
+      },
+      "top3": {
+        "correct": 6,
+        "total": 11
+      },
+      "extra_lines": [
+        1,
+        2,
+        4,
+        6,
+        8
+      ],
+      "unaligned_truth_lines": [
+        1,
+        2,
+        4,
+        6,
+        8
+      ],
+      "review_reasons": [
+        "2行目の品番を決めきれませんでした。候補から選んでください。",
+        "4行目の品番を決めきれませんでした。候補から選んでください。",
+        "6行目の品番を決めきれませんでした。候補から選んでください。",
+        "8行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0006.pdf",
+      "customer_code": "C006",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 38,
+        "total": 38
+      },
+      "top1": {
+        "correct": 7,
+        "total": 7
+      },
+      "top3": {
+        "correct": 7,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "3行目は製作日数を足すと希望納期に間に合いません（最短 2027年1月12日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0007.pdf",
+      "customer_code": "C007",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 31,
+        "total": 31
+      },
+      "top1": {
+        "correct": 7,
+        "total": 8
+      },
+      "top3": {
+        "correct": 8,
+        "total": 8
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "4行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0008.pdf",
+      "customer_code": "C008",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 53,
+        "total": 53
+      },
+      "top1": {
+        "correct": 11,
+        "total": 11
+      },
+      "top3": {
+        "correct": 11,
+        "total": 11
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "8行目のVベルト A-46は在庫が足りません（必要 200、引当できる数 25）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0009.pdf",
+      "customer_code": "C009",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 22,
+        "total": 22
+      },
+      "top1": {
+        "correct": 4,
+        "total": 4
+      },
+      "top3": {
+        "correct": 4,
+        "total": 4
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "3行目のオイルシール TC 25x40x8は在庫が足りません（必要 500、引当できる数 150）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0010.pdf",
+      "customer_code": "C010",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 11,
+        "total": 11
+      },
+      "top1": {
+        "correct": 0,
+        "total": 2
+      },
+      "top3": {
+        "correct": 0,
+        "total": 2
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0011.pdf",
+      "customer_code": "C001",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 13,
+        "total": 13
+      },
+      "top1": {
+        "correct": 2,
+        "total": 2
+      },
+      "top3": {
+        "correct": 2,
+        "total": 2
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目のベアリング 6204LLUは在庫が足りません（必要 100、引当できる数 40）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0012.pdf",
+      "customer_code": "C002",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 18,
+        "total": 18
+      },
+      "top1": {
+        "correct": 3,
+        "total": 3
+      },
+      "top3": {
+        "correct": 3,
+        "total": 3
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目のVベルト A-45は在庫が足りません（必要 100、引当できる数 18）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0013.pdf",
+      "customer_code": "C003",
+      "template": "right",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 56,
+        "total": 56
+      },
+      "top1": {
+        "correct": 11,
+        "total": 11
+      },
+      "top3": {
+        "correct": 11,
+        "total": 11
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の皿ネジ M5x20は在庫が足りません（必要 1,000、引当できる数 450）。回答納期を決めてください。",
+        "5行目のベアリング 6204LLUは在庫が足りません（必要 200、引当できる数 40）。回答納期を決めてください。",
+        "8行目の六角穴付きボルト M6x20は在庫が足りません（必要 1,000、引当できる数 600）。回答納期を決めてください。",
+        "9行目のベアリング 6204ZZは在庫が足りません（必要 200、引当できる数 15）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0014.pdf",
+      "customer_code": "C004",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 31,
+        "total": 31
+      },
+      "top1": {
+        "correct": 0,
+        "total": 7
+      },
+      "top3": {
+        "correct": 0,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。",
+        "3行目の品番が読み取りにくいため、確かめてください。",
+        "4行目の品番が読み取りにくいため、確かめてください。",
+        "5行目の品番が読み取りにくいため、確かめてください。",
+        "6行目の品番が読み取りにくいため、確かめてください。",
+        "7行目の品番が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0015.pdf",
+      "customer_code": "C005",
+      "template": "memo",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 9,
+        "total": 9
+      },
+      "top1": {
+        "correct": 0,
+        "total": 2
+      },
+      "top3": {
+        "correct": 0,
+        "total": 2
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "1行目の単価が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の単価が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0016.pdf",
+      "customer_code": "C006",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 52,
+        "total": 52
+      },
+      "top1": {
+        "correct": 10,
+        "total": 10
+      },
+      "top3": {
+        "correct": 10,
+        "total": 10
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月15日）。回答納期を決めてください。",
+        "2行目の六角穴付きボルト M6x25は在庫が足りません（必要 5、引当できる数 0）。回答納期を決めてください。",
+        "3行目のベアリング 6204ZZは在庫が足りません（必要 500、引当できる数 65）。回答納期を決めてください。",
+        "4行目のベアリング 6204ZZは在庫が足りません（必要 120、引当できる数 15）。回答納期を決めてください。",
+        "8行目の皿ネジ M5x20は在庫が足りません（必要 1,000、引当できる数 450）。回答納期を決めてください。",
+        "10行目は製作日数を足すと希望納期に間に合いません（最短 2027年1月5日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0017.pdf",
+      "customer_code": "C007",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 30,
+        "total": 30
+      },
+      "top1": {
+        "correct": 0,
+        "total": 7
+      },
+      "top3": {
+        "correct": 0,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の単価が読み取りにくいため、確かめてください。",
+        "2行目の単価が読み取りにくいため、確かめてください。",
+        "3行目の単価が読み取りにくいため、確かめてください。",
+        "4行目の単価が読み取りにくいため、確かめてください。",
+        "5行目の単価が読み取りにくいため、確かめてください。",
+        "6行目の単価が読み取りにくいため、確かめてください。",
+        "7行目の品番が読み取りにくいため、確かめてください。",
+        "7行目の単価が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0018.pdf",
+      "customer_code": "C008",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 29,
+        "total": 29
+      },
+      "top1": {
+        "correct": 6,
+        "total": 6
+      },
+      "top3": {
+        "correct": 6,
+        "total": 6
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月22日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0019.pdf",
+      "customer_code": "C009",
+      "template": "slip",
+      "category": "reached",
+      "final": {
+        "stage": "done",
+        "status": "awaiting_approval"
+      },
+      "extraction": {
+        "correct": 56,
+        "total": 56
+      },
+      "top1": {
+        "correct": 11,
+        "total": 11
+      },
+      "top3": {
+        "correct": 11,
+        "total": 11
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": []
+    },
+    {
+      "file": "order-0020.pdf",
+      "customer_code": "C010",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 27,
+        "total": 27
+      },
+      "top1": {
+        "correct": 0,
+        "total": 6
+      },
+      "top3": {
+        "correct": 0,
+        "total": 6
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。",
+        "3行目の品番が読み取りにくいため、確かめてください。",
+        "4行目の品番が読み取りにくいため、確かめてください。",
+        "5行目の品番が読み取りにくいため、確かめてください。",
+        "6行目の品番が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0021.pdf",
+      "customer_code": "C001",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 43,
+        "total": 43
+      },
+      "top1": {
+        "correct": 8,
+        "total": 8
+      },
+      "top3": {
+        "correct": 8,
+        "total": 8
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "6行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月11日）。回答納期を決めてください。",
+        "7行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月4日）。回答納期を決めてください。",
+        "8行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月7日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0022.pdf",
+      "customer_code": "C002",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 16,
+        "total": 16
+      },
+      "top1": {
+        "correct": 3,
+        "total": 3
+      },
+      "top3": {
+        "correct": 3,
+        "total": 3
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月28日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0023.pdf",
+      "customer_code": "C003",
+      "template": "right",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 47,
+        "total": 47
+      },
+      "top1": {
+        "correct": 10,
+        "total": 10
+      },
+      "top3": {
+        "correct": 10,
+        "total": 10
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "3行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0024.pdf",
+      "customer_code": "C004",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 11,
+        "total": 11
+      },
+      "top1": {
+        "correct": 0,
+        "total": 2
+      },
+      "top3": {
+        "correct": 0,
+        "total": 2
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0025.pdf",
+      "customer_code": "C005",
+      "template": "memo",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 21,
+        "total": 24
+      },
+      "top1": {
+        "correct": 6,
+        "total": 6
+      },
+      "top3": {
+        "correct": 6,
+        "total": 6
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月1日）。回答納期を決めてください。",
+        "3行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月1日）。回答納期を決めてください。",
+        "6行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月7日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0026.pdf",
+      "customer_code": "C006",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 18,
+        "total": 18
+      },
+      "top1": {
+        "correct": 3,
+        "total": 3
+      },
+      "top3": {
+        "correct": 3,
+        "total": 3
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "3行目のVベルト A-46は在庫が足りません（必要 120、引当できる数 25）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0027.pdf",
+      "customer_code": "C007",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 31,
+        "total": 31
+      },
+      "top1": {
+        "correct": 7,
+        "total": 8
+      },
+      "top3": {
+        "correct": 8,
+        "total": 8
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "5行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0028.pdf",
+      "customer_code": "C008",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 29,
+        "total": 29
+      },
+      "top1": {
+        "correct": 0,
+        "total": 6
+      },
+      "top3": {
+        "correct": 0,
+        "total": 6
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。",
+        "3行目の品番が読み取りにくいため、確かめてください。",
+        "4行目の品番が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0029.pdf",
+      "customer_code": "C009",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 27,
+        "total": 27
+      },
+      "top1": {
+        "correct": 5,
+        "total": 5
+      },
+      "top3": {
+        "correct": 5,
+        "total": 5
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "5行目の六角穴付きボルト M6x25は在庫が足りません（必要 30、引当できる数 0）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0030.pdf",
+      "customer_code": "C010",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 31,
+        "total": 31
+      },
+      "top1": {
+        "correct": 0,
+        "total": 7
+      },
+      "top3": {
+        "correct": 0,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。",
+        "3行目の品番が読み取りにくいため、確かめてください。",
+        "4行目の品番が読み取りにくいため、確かめてください。",
+        "5行目の品番が読み取りにくいため、確かめてください。",
+        "6行目の品番が読み取りにくいため、確かめてください。",
+        "7行目の品番が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0031.pdf",
+      "customer_code": "C001",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 13,
+        "total": 13
+      },
+      "top1": {
+        "correct": 2,
+        "total": 2
+      },
+      "top3": {
+        "correct": 2,
+        "total": 2
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月2日）。回答納期を決めてください。",
+        "2行目のVベルト A-46は在庫が足りません（必要 100、引当できる数 24）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0032.pdf",
+      "customer_code": "C002",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 45,
+        "total": 46
+      },
+      "top1": {
+        "correct": 9,
+        "total": 9
+      },
+      "top3": {
+        "correct": 9,
+        "total": 9
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "4行目の品番を決めきれませんでした。候補から選んでください。",
+        "7行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0033.pdf",
+      "customer_code": "C003",
+      "template": "right",
+      "category": "reached",
+      "final": {
+        "stage": "done",
+        "status": "awaiting_approval"
+      },
+      "extraction": {
+        "correct": 8,
+        "total": 8
+      },
+      "top1": {
+        "correct": 1,
+        "total": 1
+      },
+      "top3": {
+        "correct": 1,
+        "total": 1
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": []
+    },
+    {
+      "file": "order-0034.pdf",
+      "customer_code": "C004",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 19,
+        "total": 19
+      },
+      "top1": {
+        "correct": 0,
+        "total": 4
+      },
+      "top3": {
+        "correct": 0,
+        "total": 4
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。",
+        "3行目の品番が読み取りにくいため、確かめてください。",
+        "4行目の品番が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0035.pdf",
+      "customer_code": "C005",
+      "template": "memo",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 12,
+        "total": 12
+      },
+      "top1": {
+        "correct": 0,
+        "total": 3
+      },
+      "top3": {
+        "correct": 0,
+        "total": 3
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "1行目の単価が読み取りにくいため、確かめてください。",
+        "2行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の単価が読み取りにくいため、確かめてください。",
+        "3行目の品番が読み取りにくいため、確かめてください。",
+        "3行目の単価が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0036.pdf",
+      "customer_code": "C006",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 52,
+        "total": 53
+      },
+      "top1": {
+        "correct": 10,
+        "total": 10
+      },
+      "top3": {
+        "correct": 10,
+        "total": 10
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目の六角ボルト M8x30は在庫が足りません（必要 1,000、引当できる数 24）。回答納期を決めてください。",
+        "3行目のベアリング 6304ZZは在庫が足りません（必要 200、引当できる数 23）。回答納期を決めてください。",
+        "5行目の皿ネジ M5x25は在庫が足りません（必要 200、引当できる数 35）。回答納期を決めてください。",
+        "8行目のリニアブッシュ LM16UUは在庫が足りません（必要 30、引当できる数 8）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0037.pdf",
+      "customer_code": "C007",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 7,
+        "total": 7
+      },
+      "top1": {
+        "correct": 0,
+        "total": 1
+      },
+      "top3": {
+        "correct": 0,
+        "total": 1
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の単価が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0038.pdf",
+      "customer_code": "C008",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 33,
+        "total": 33
+      },
+      "top1": {
+        "correct": 7,
+        "total": 7
+      },
+      "top3": {
+        "correct": 7,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の六角穴付きボルト M6x25は在庫が足りません（必要 2、引当できる数 0）。回答納期を決めてください。",
+        "3行目のVベルト A-46は在庫が足りません（必要 1,000、引当できる数 24）。回答納期を決めてください。",
+        "5行目のリニアブッシュ LM16UUは在庫が足りません（必要 1,000、引当できる数 8）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0039.pdf",
+      "customer_code": "C009",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 46,
+        "total": 46
+      },
+      "top1": {
+        "correct": 9,
+        "total": 9
+      },
+      "top3": {
+        "correct": 9,
+        "total": 9
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0040.pdf",
+      "customer_code": "C010",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 43,
+        "total": 43
+      },
+      "top1": {
+        "correct": 10,
+        "total": 10
+      },
+      "top3": {
+        "correct": 10,
+        "total": 10
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "7行目の品番を決めきれませんでした。候補から選んでください。",
+        "8行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0041.pdf",
+      "customer_code": "C001",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 48,
+        "total": 48
+      },
+      "top1": {
+        "correct": 9,
+        "total": 9
+      },
+      "top3": {
+        "correct": 9,
+        "total": 9
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目のオイルシール TC 25x40x7は在庫が足りません（必要 120、引当できる数 47）。回答納期を決めてください。",
+        "4行目のベアリング 6204LLUは在庫が足りません（必要 1,000、引当できる数 20）。回答納期を決めてください。",
+        "5行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月17日）。回答納期を決めてください。",
+        "9行目のベアリング 6204ZZは在庫が足りません（必要 100、引当できる数 65）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0042.pdf",
+      "customer_code": "C002",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 57,
+        "total": 57
+      },
+      "top1": {
+        "correct": 11,
+        "total": 11
+      },
+      "top3": {
+        "correct": 11,
+        "total": 11
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月14日）。回答納期を決めてください。",
+        "2行目のゴムブッシュ φ12は在庫が足りません（必要 120、引当できる数 67）。回答納期を決めてください。",
+        "3行目のOリング P-22は在庫が足りません（必要 1,000、引当できる数 594）。回答納期を決めてください。",
+        "8行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月14日）。回答納期を決めてください。",
+        "10行目のベアリング 6204ZZは在庫が足りません（必要 500、引当できる数 10）。回答納期を決めてください。",
+        "11行目の六角ボルト M8x30は在庫が足りません（必要 30、引当できる数 24）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0043.pdf",
+      "customer_code": "C003",
+      "template": "right",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 33,
+        "total": 33
+      },
+      "top1": {
+        "correct": 7,
+        "total": 7
+      },
+      "top3": {
+        "correct": 7,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "5行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0044.pdf",
+      "customer_code": "C004",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 47,
+        "total": 47
+      },
+      "top1": {
+        "correct": 10,
+        "total": 11
+      },
+      "top3": {
+        "correct": 11,
+        "total": 11
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "5行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0045.pdf",
+      "customer_code": "C005",
+      "template": "memo",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 45,
+        "total": 45
+      },
+      "top1": {
+        "correct": 11,
+        "total": 11
+      },
+      "top3": {
+        "correct": 11,
+        "total": 11
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目の六角穴付きボルト M6x25は在庫が足りません（必要 100、引当できる数 0）。回答納期を決めてください。",
+        "3行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月14日）。回答納期を決めてください。",
+        "9行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月14日）。回答納期を決めてください。",
+        "10行目のベアリング 6204ZZは在庫が足りません（必要 100、引当できる数 10）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0046.pdf",
+      "customer_code": "C006",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 33,
+        "total": 33
+      },
+      "top1": {
+        "correct": 6,
+        "total": 6
+      },
+      "top3": {
+        "correct": 6,
+        "total": 6
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月7日）。回答納期を決めてください。",
+        "3行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月7日）。回答納期を決めてください。",
+        "5行目の六角穴付きボルト M6x25は在庫が足りません（必要 100、引当できる数 0）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0047.pdf",
+      "customer_code": "C007",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "extraction",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 6,
+        "total": 6
+      },
+      "top1": {
+        "correct": 0,
+        "total": 1
+      },
+      "top3": {
+        "correct": 0,
+        "total": 1
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "1行目の単価が読み取りにくいため、確かめてください。"
+      ]
+    },
+    {
+      "file": "order-0048.pdf",
+      "customer_code": "C008",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 27,
+        "total": 28
+      },
+      "top1": {
+        "correct": 6,
+        "total": 6
+      },
+      "top3": {
+        "correct": 6,
+        "total": 6
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の六角穴付きボルト M6x25は在庫が足りません（必要 24、引当できる数 0）。回答納期を決めてください。",
+        "2行目のリニアブッシュ LM16UUは在庫が足りません（必要 120、引当できる数 8）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0049.pdf",
+      "customer_code": "C009",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 51,
+        "total": 51
+      },
+      "top1": {
+        "correct": 10,
+        "total": 10
+      },
+      "top3": {
+        "correct": 10,
+        "total": 10
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "6行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月3日）。回答納期を決めてください。",
+        "9行目のリニアブッシュ LM12UUは在庫が足りません（必要 1,000、引当できる数 6）。回答納期を決めてください。",
+        "10行目のVベルト A-46は在庫が足りません（必要 200、引当できる数 21）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0050.pdf",
+      "customer_code": "C010",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 43,
+        "total": 43
+      },
+      "top1": {
+        "correct": 9,
+        "total": 10
+      },
+      "top3": {
+        "correct": 10,
+        "total": 10
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "3行目の品番を決めきれませんでした。候補から選んでください。",
+        "9行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    }
+  ],
+  "prices_file": {
+    "as_of": "2026-12-04",
+    "note": "Vertex AI の Standard（Priority・Flex/Batch ではない）、location global、入力 200K トークン以下の単価（100万トークンあたり）。出力は応答と思考（reasoning）の両方に掛かる。確かめていない値は null と unverified: true にし、報告では費用を「不明」と出す。"
+  }
+}
