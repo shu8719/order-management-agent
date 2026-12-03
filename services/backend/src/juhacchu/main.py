@@ -44,7 +44,15 @@ _LOCAL_SIGNING_KEY = b"juhacchu-local-dev-signing-key"
 
 
 def _is_local(settings: Settings) -> bool:
-    return settings.environment == "local"
+    """手元の組み立てか。エミュレータ（Auth・Firestore）が両方なければ、起動しない。"""
+    if settings.environment != "local":
+        return False
+    if not settings.firebase_emulators:
+        raise RuntimeError(
+            "JUHACCHU_ENVIRONMENT=local requires FIREBASE_AUTH_EMULATOR_HOST and "
+            "FIRESTORE_EMULATOR_HOST (refusing to run local mode against real services)"
+        )
+    return True
 
 
 def _local_blobs(settings: Settings) -> LocalBlobStore:
@@ -118,9 +126,11 @@ def build_worker_deps(settings: Settings) -> WorkerDeps:
 
 def api_app() -> FastAPI:
     logging.basicConfig(level=logging.INFO)
-    return create_root(create_api(build_api_deps(Settings())))
+    settings = Settings()  # pyright: ignore[reportCallIssue]
+    return create_root(create_api(build_api_deps(settings)))
 
 
 def worker_app() -> FastAPI:
     logging.basicConfig(level=logging.INFO)
-    return create_worker(build_worker_deps(Settings()))
+    settings = Settings()  # pyright: ignore[reportCallIssue]
+    return create_worker(build_worker_deps(settings))

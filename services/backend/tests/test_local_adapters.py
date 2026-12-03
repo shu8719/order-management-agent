@@ -150,3 +150,16 @@ def test_http_task_queue_posts_payload_as_json(name: str) -> None:
     q.enqueue(task_name=name, url_path="/internal/tasks/intake", payload={"stage": "intake"})
     q.join()
     assert seen == [b'{"stage":"intake"}'] or seen == [b'{"stage": "intake"}']
+
+
+def test_http_task_queue_logs_unexpected_errors(caplog: pytest.LogCaptureFixture) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise ValueError("boom")
+
+    q = HttpTaskQueue(
+        "http://worker", 5, client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    with caplog.at_level("ERROR"):
+        q.enqueue(task_name="a", url_path="/x", payload={})
+        q.join()
+    assert "gave up" in caplog.text

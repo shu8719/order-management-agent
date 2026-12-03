@@ -47,7 +47,8 @@ class LocalBlobStore:
 
     def read_signed(self, path: str, exp: int, sig: str) -> tuple[bytes, str] | None:
         """署名・期限・パスを確かめて中身を返す。だめなら None（呼び出し側が 404 にする）。"""
-        if not hmac.compare_digest(sig, self._sign(path, exp)) or exp < time.time():
+        expected = self._sign(path, exp).encode()
+        if not hmac.compare_digest(sig.encode(), expected) or exp < time.time():
             return None
         target = self._file(path)
         if target is None or not target.is_file():
@@ -100,17 +101,22 @@ class HttpTaskQueue:
 
     def _deliver(self, task_name: str, url_path: str, payload: dict[str, object]) -> None:
         url = self._worker_url + url_path
-        for attempt in range(self._max_attempts):
-            try:
-                resp = self._client.post(
-                    url, json=payload, headers={"X-CloudTasks-TaskRetryCount": str(attempt)}
-                )
-                if resp.status_code != 503:
-                    if resp.status_code >= 400:
-                        logger.warning("task %s: worker returned %s", task_name, resp.status_code)
-                    return
-            except httpx.TransportError:
-                logger.info("task %s: worker unreachable (attempt %d)", task_name, attempt)
-            if attempt + 1 < self._max_attempts:
-                self._sleep(2 ** (attempt + 1) if attempt < 4 else 16)
-        logger.error("task %s: gave up after %d attempts", task_name, self._max_attempts)
+        try:
+            for attempt in range(self._max_attempts):
+                try:
+                    resp = self._client.post(
+                        url, json=payload, headers={"X-CloudTasks-TaskRetryCount": str(attempt)}
+                    )
+                    if resp.status_code != 503:
+                        if resp.status_code >= 400:
+                            logger.warning(
+                                "task %s: worker returned %s", task_name, resp.status_code
+                            )
+                        return
+                except httpx.TransportError:
+                    logger.info("task %s: worker unreachable (attempt %d)", task_name, attempt)
+                if attempt + 1 < self._max_attempts:
+                    self._sleep(2 ** (attempt + 1) if attempt < 4 else 16)
+            logger.error("task %s: gave up after %d attempts", task_name, self._max_attempts)
+        except Exception:
+            logger.exception("task %s: gave up (unexpected error)", task_name)

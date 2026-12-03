@@ -203,7 +203,7 @@ def auth_headers_approver(auth_headers: AuthHeaders) -> dict[str, str]:
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings()
+    return Settings(environment="prod")
 
 
 @pytest.fixture

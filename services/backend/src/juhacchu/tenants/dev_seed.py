@@ -11,6 +11,7 @@ from sqlalchemy import Engine, text
 from juhacchu.auth.principal import Role
 from juhacchu.contract.firestore_docs import MemberDoc
 from juhacchu.ports import IdentityAdmin, SummaryStore
+from juhacchu.settings import auth_emulator_set
 
 DEV_TENANT_NAME = "大阪精機（開発用）"
 DEV_PASSWORD = "password123"
@@ -42,6 +43,10 @@ class DevIdentity(IdentityAdmin, Protocol):
 
 
 def seed_dev(operator_engine: Engine, identity_admin: DevIdentity, summaries: SummaryStore) -> None:
+    if not auth_emulator_set():
+        raise RuntimeError(
+            "seed_dev only runs against the Auth emulator (FIREBASE_AUTH_EMULATOR_HOST)"
+        )
     with operator_engine.begin() as conn:
         tenant_id: UUID | None = conn.execute(
             text("SELECT id FROM tenants WHERE name = :n ORDER BY id LIMIT 1"),

@@ -1,15 +1,17 @@
 import os
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """環境変数から読む設定。テストでは既定値のまま使う。"""
+    """環境変数から読む設定。`JUHACCHU_ENVIRONMENT`（local か prod）は必須で、既定値はない
+    （手元用の仕組みを、設定漏れのまま本番で動かさないため）。"""
 
     model_config = SettingsConfigDict(env_prefix="JUHACCHU_", extra="ignore")
 
-    environment: str = "local"
+    environment: Literal["local", "prod"]
     database_url: str = ""
     project_id: str = ""
     # Cloud Tasks のキューのリージョン（例: asia-northeast1）
@@ -27,14 +29,19 @@ class Settings(BaseSettings):
 
     @property
     def firebase_emulators(self) -> bool:
-        """Auth エミュレータにつなぐか（`FIREBASE_AUTH_EMULATOR_HOST` があれば true）。"""
-        return bool(os.environ.get("FIREBASE_AUTH_EMULATOR_HOST"))
+        """Auth と Firestore の両方のエミュレータ（`FIREBASE_AUTH_EMULATOR_HOST`・
+        `FIRESTORE_EMULATOR_HOST`）が設定されているか。"""
+        return auth_emulator_set() and bool(os.environ.get("FIRESTORE_EMULATOR_HOST"))
 
     def require(self, *names: str) -> None:
         """空の設定があれば、名前をまとめて `MissingSettings` で知らせる（起動時に早く落とす）。"""
         missing = [n for n in names if not getattr(self, n)]
         if missing:
             raise MissingSettings(missing)
+
+
+def auth_emulator_set() -> bool:
+    return bool(os.environ.get("FIREBASE_AUTH_EMULATOR_HOST"))
 
 
 class MissingSettings(RuntimeError):

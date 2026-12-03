@@ -307,6 +307,6 @@ def test_recording_store_refuses_older_version() -> None:
 def test_build_summary_store_returns_firestore_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     # エミュレータの宛先を設定すると、Client は認証情報もネットワークも使わずに作れる
     monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:1")
-    store = build_summary_store(Settings(project_id="demo-juhacchu"))
+    store = build_summary_store(Settings(environment="prod", project_id="demo-juhacchu"))
     assert isinstance(store, FirestoreSummaryStore)
     assert store.client.project == "demo-juhacchu"

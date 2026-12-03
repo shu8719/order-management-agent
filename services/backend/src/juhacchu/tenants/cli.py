@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     from juhacchu.adapters.firebase_identity import FirebaseIdentityAdmin
 
-    settings = Settings()
+    settings = Settings(environment="prod")
     engine = make_engine(url)
     created = create_tenant(
         engine,

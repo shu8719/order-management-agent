@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy import Engine, text
 
 from juhacchu.tenants.dev_seed import DEV_PASSWORD, DEV_TENANT_NAME, seed_dev
@@ -13,7 +14,8 @@ class DevIdentity(FakeIdentityAdmin):
         self.passwords[uid] = password
 
 
-def test_seed_dev_is_idempotent(operator_engine: Engine) -> None:
+def test_seed_dev_is_idempotent(operator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099")
     identity, summaries = DevIdentity(), RecordingSummaryStore()
     seed_dev(operator_engine, identity, summaries)
     seed_dev(operator_engine, identity, summaries)
@@ -48,3 +50,13 @@ def test_seed_dev_is_idempotent(operator_engine: Engine) -> None:
     assert all(tid == t for tid, _ in identity.claims.values())
     assert len(summaries.members) == 3
     assert identity.setup_mails == []
+
+
+def test_seed_dev_refuses_without_auth_emulator(
+    operator_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FIREBASE_AUTH_EMULATOR_HOST", raising=False)
+    identity = DevIdentity()
+    with pytest.raises(RuntimeError):
+        seed_dev(operator_engine, identity, RecordingSummaryStore())
+    assert identity.users == {}

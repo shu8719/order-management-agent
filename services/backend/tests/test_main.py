@@ -1,13 +1,16 @@
 """本番の組み立て（Settings → 本物のアダプタ）。GCP は呼ばず、client を差し替えて確かめる。"""
 
 from datetime import UTC
+from pathlib import Path
 from typing import cast
 
 import pytest
 from google.cloud import tasks_v2
+from pydantic import ValidationError
 
 from juhacchu.adapters import build_blob_store, build_task_queue
-from juhacchu.main import SystemClock, build_api_deps, build_worker_deps
+from juhacchu.adapters.local import HttpTaskQueue, LocalBlobStore
+from juhacchu.main import SystemClock, api_app, build_api_deps, build_worker_deps, worker_app
 from juhacchu.settings import MissingSettings, Settings
 
 
@@ -46,7 +49,7 @@ def deployed_settings() -> Settings:
 def test_settings_reads_region_and_invoker_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JUHACCHU_REGION", "asia-northeast1")
     monkeypatch.setenv("JUHACCHU_TASKS_INVOKER_EMAIL", "inv@proj.iam.gserviceaccount.com")
-    s = Settings()
+    s = Settings(environment="prod")
     assert s.region == "asia-northeast1"
     assert s.tasks_invoker_email == "inv@proj.iam.gserviceaccount.com"
 
@@ -79,7 +82,7 @@ def test_blob_store_uses_bucket_from_settings() -> None:
 
 def test_blob_store_requires_bucket() -> None:
     with pytest.raises(MissingSettings) as e:
-        build_blob_store(Settings(), client=FakeStorageClient())
+        build_blob_store(Settings(environment="prod"), client=FakeStorageClient())
     assert e.value.names == ["bucket"]
 
 
@@ -108,3 +111,64 @@ def test_worker_deps_fail_fast_on_missing_settings() -> None:
 
 def test_system_clock_returns_utc() -> None:
     assert SystemClock().now().tzinfo is UTC
+
+
+def test_settings_requires_explicit_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("JUHACCHU_ENVIRONMENT", raising=False)
+    with pytest.raises(ValidationError):
+        Settings()  # pyright: ignore[reportCallIssue]
+
+
+def test_settings_rejects_unknown_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JUHACCHU_ENVIRONMENT", "production")
+    with pytest.raises(ValidationError):
+        Settings()  # pyright: ignore[reportCallIssue]
+
+
+def test_app_factories_fail_without_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("JUHACCHU_ENVIRONMENT", raising=False)
+    with pytest.raises(ValidationError):
+        api_app()
+    with pytest.raises(ValidationError):
+        worker_app()
+
+
+def _local_settings() -> Settings:
+    return Settings(
+        environment="local",
+        database_url="postgresql+psycopg://x:y@127.0.0.1/db",
+        project_id="demo-juhacchu",
+        worker_url="http://127.0.0.1:8001",
+    )
+
+
+def test_local_mode_refuses_without_emulator_hosts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FIREBASE_AUTH_EMULATOR_HOST", raising=False)
+    monkeypatch.delenv("FIRESTORE_EMULATOR_HOST", raising=False)
+    with pytest.raises(RuntimeError, match="EMULATOR_HOST"):
+        build_api_deps(_local_settings())
+    with pytest.raises(RuntimeError, match="EMULATOR_HOST"):
+        build_worker_deps(_local_settings())
+    # 片方だけでも起動しない
+    monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099")
+    with pytest.raises(RuntimeError, match="EMULATOR_HOST"):
+        build_worker_deps(_local_settings())
+
+
+def test_local_mode_requires_its_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099")
+    monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
+    empty = Settings(environment="local")
+    for build in (build_api_deps, build_worker_deps):
+        with pytest.raises(MissingSettings) as e:
+            build(empty)
+        assert e.value.names == ["database_url", "project_id", "worker_url"]
+
+
+def test_local_mode_builds_local_adapters(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099")
+    monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
+    settings = _local_settings().model_copy(update={"local_dir": str(tmp_path)})
+    deps = build_worker_deps(settings)
+    assert isinstance(deps.blobs, LocalBlobStore)
+    assert isinstance(deps.tasks, HttpTaskQueue)

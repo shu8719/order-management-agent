@@ -121,7 +121,7 @@ def seed() -> None:
     from juhacchu.settings import Settings
     from juhacchu.tenants.dev_seed import seed_dev
 
-    settings = Settings()
+    settings = Settings()  # pyright: ignore[reportCallIssue]
     engine = make_engine(URLS["juhacchu_operator"])
     seed_dev(engine, FirebaseIdentityAdmin(""), build_summary_store(settings))
     print("seeded: sato / suzuki / takahashi @example.com (password123)")
