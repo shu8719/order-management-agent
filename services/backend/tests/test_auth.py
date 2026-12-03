@@ -85,7 +85,7 @@ def test_valid_user_reaches_handler(
 ) -> None:
     t = make_tenant("A")
     uid = make_user(t, "viewer")
-    assert _get_orders(api_client, verifier.issue(uid, t, "viewer")) == 501
+    assert _get_orders(api_client, verifier.issue(uid, t, "viewer")) == 200
 
 
 def test_claims_without_tenant_is_401(

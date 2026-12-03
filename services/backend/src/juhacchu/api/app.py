@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from datetime import date
 from typing import Annotated, NoReturn
 from uuid import UUID
 
@@ -25,6 +26,7 @@ from juhacchu.contract.api_schemas import (
     InviteRequest,
     OrderDetail,
     OrderListResponse,
+    PageImage,
     ProductOut,
     RejectRequest,
     TenantSettings,
@@ -35,6 +37,8 @@ from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Customer, Product, User
 from juhacchu.documents.ingest import ingest_document
 from juhacchu.documents.validate import UploadRejected
+from juhacchu.orders import query as orders_query
+from juhacchu.orders.query import UnknownStatus, parse_statuses
 from juhacchu.pipeline.outbox import dispatch_outbox
 from juhacchu.ports import BlobStore, Clock, IdentityAdmin, SummaryStore, TaskQueue
 from juhacchu.settings import Settings
@@ -154,12 +158,31 @@ def create_api(deps: ApiDeps) -> FastAPI:
     def list_orders(  # pyright: ignore[reportUnusedFunction]
         principal: Viewer,
         status: str | None = None,
-        date_from: str | None = None,
-        date_to: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
         q: str | None = None,
         page: int = Query(1, ge=1),
     ) -> OrderListResponse:
-        _not_implemented()
+        try:
+            statuses = parse_statuses(status)
+        except UnknownStatus:
+            raise HTTPException(status_code=422, detail="unknown status") from None
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            result = orders_query.list_orders(
+                session,
+                statuses=statuses,
+                date_from=date_from,
+                date_to=date_to,
+                q=q,
+                page=page,
+            )
+        return OrderListResponse(
+            items=result.items,
+            total=result.total,
+            page=page,
+            page_size=orders_query.PAGE_SIZE,
+            counts=result.counts,
+        )
 
     # 固定パスは `{order_id}` より先に登録する
     @app.post("/orders/approve-batch", response_model=BatchApproveResponse)
@@ -168,7 +191,16 @@ def create_api(deps: ApiDeps) -> FastAPI:
 
     @app.get("/orders/{order_id}", response_model=OrderDetail)
     def get_order(principal: Viewer, order_id: UUID) -> OrderDetail:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            data = orders_query.get_order_detail(session, order_id)
+        if data is None:
+            raise HTTPException(status_code=404, detail="not found")
+        # 署名は DB のトランザクションを閉じてから
+        pages = [
+            PageImage(page_no=n, url=deps.blobs.signed_url(path, ttl_seconds=900))
+            for n, path in enumerate(data.page_paths, start=1)
+        ]
+        return data.detail.model_copy(update={"pages": pages})
 
     @app.post("/orders/{order_id}/approve", response_model=ApproveResponse)
     def approve_order(principal: Approver, order_id: UUID, body: ApproveRequest) -> ApproveResponse:  # pyright: ignore[reportUnusedFunction]

@@ -18,7 +18,7 @@ from juhacchu.pipeline.stages import Stage
 ActivityEvent = Literal["received", "started", "completed", "needs_review", "failed"]
 
 # 活動ログの文面に使う、各段階の作業の名前
-_WORK: dict[Stage, str] = {
+WORK_NAMES: dict[Stage, str] = {
     Stage.intake: "受付",
     Stage.extraction: "読取",
     Stage.matching: "照合",
@@ -88,7 +88,7 @@ def build_order_summary(session: Session, order: Order, now: datetime) -> OrderS
 
 
 def build_activity(order: Order, stage: Stage, event: ActivityEvent, now: datetime) -> ActivityDoc:
-    no, work = f"#{order.receipt_no}", _WORK[stage]
+    no, work = f"#{order.receipt_no}", WORK_NAMES[stage]
     match event:
         case "received":
             message = f"{no} を受信しました"

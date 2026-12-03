@@ -652,6 +652,45 @@
         "title": "MatchCandidate",
         "type": "object"
       },
+      "OrderCounts": {
+        "description": "タブごとの件数（期間・検索語は当て、status の絞り込みは当てない）。",
+        "properties": {
+          "all": {
+            "title": "All",
+            "type": "integer"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "processing": {
+            "title": "Processing",
+            "type": "integer"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "review": {
+            "title": "Review",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all",
+          "processing",
+          "review",
+          "confirmed",
+          "rejected",
+          "failed"
+        ],
+        "title": "OrderCounts",
+        "type": "object"
+      },
       "OrderDetail": {
         "properties": {
           "customer": {
@@ -663,6 +702,24 @@
                 "type": "null"
               }
             ]
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
+          "header_confidence": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Header Confidence",
+            "type": "object"
           },
           "id": {
             "format": "uuid",
@@ -698,6 +755,11 @@
             "title": "Receipt No",
             "type": "integer"
           },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
           "reply_draft": {
             "anyOf": [
               {
@@ -727,6 +789,14 @@
             },
             "title": "Review Reasons",
             "type": "array"
+          },
+          "source": {
+            "enum": [
+              "upload",
+              "email"
+            ],
+            "title": "Source",
+            "type": "string"
           },
           "stage": {
             "enum": [
@@ -769,6 +839,8 @@
           "id",
           "receipt_no",
           "version",
+          "received_at",
+          "source",
           "stage",
           "status",
           "customer",
@@ -777,7 +849,9 @@
           "review_reasons",
           "lines",
           "pages",
+          "header_confidence",
           "reply_draft",
+          "failure_reason",
           "stage_history"
         ],
         "title": "OrderDetail",
@@ -917,6 +991,9 @@
       },
       "OrderListResponse": {
         "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/OrderCounts"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/OrderSummaryOut"
@@ -928,6 +1005,10 @@
             "title": "Page",
             "type": "integer"
           },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -936,7 +1017,9 @@
         "required": [
           "items",
           "total",
-          "page"
+          "page",
+          "page_size",
+          "counts"
         ],
         "title": "OrderListResponse",
         "type": "object"
@@ -1047,6 +1130,10 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -1062,7 +1149,8 @@
           "progress_text",
           "review_reason",
           "updated_at",
-          "batch_approvable"
+          "batch_approvable",
+          "version"
         ],
         "title": "OrderSummaryOut",
         "type": "object"
@@ -1923,6 +2011,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "format": "date",
                   "type": "string"
                 },
                 {
@@ -1939,6 +2028,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "format": "date",
                   "type": "string"
                 },
                 {

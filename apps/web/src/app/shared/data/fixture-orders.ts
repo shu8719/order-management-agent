@@ -185,6 +185,10 @@ export function fixtureDetail(summary: OrderSummary): OrderDetail {
   return {
     id: summary.id,
     receipt_no: summary.receiptNo,
+    received_at: summary.receivedAt,
+    source: summary.source,
+    header_confidence: {},
+    failure_reason: null,
     order_number: `PO-${summary.receiptNo}`,
     customer,
     requested_date: tokyoDate(summary.receivedAt, 8),

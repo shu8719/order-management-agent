@@ -1,0 +1,325 @@
+from collections.abc import Callable
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from sqlalchemy import Engine, text
+
+from juhacchu.auth.principal import Role
+from juhacchu.testing.fakes import FakeTokenVerifier
+
+MakeTenant = Callable[[str], UUID]
+MakeUser = Callable[..., str]
+
+
+class Env:
+    def __init__(
+        self, engine: Engine, client: httpx.Client, headers: dict[str, str], tenant: UUID
+    ) -> None:
+        self.engine, self.client, self.headers, self.tenant = engine, client, headers, tenant
+        self._no = 0
+
+    def customer(self, name: str) -> UUID:
+        with self.engine.begin() as c:
+            return c.execute(
+                text(
+                    "INSERT INTO customers (tenant_id, code, name) VALUES (:t, :c, :n) RETURNING id"
+                ),
+                {"t": self.tenant, "c": uuid4().hex[:8], "n": name},
+            ).scalar_one()
+
+    def order(
+        self,
+        *,
+        status: str = "queued",
+        stage: str = "intake",
+        received_at: str = "2026-12-01T00:00:00+09:00",
+        customer_id: UUID | None = None,
+        order_number: str | None = None,
+        receipt_no: int | None = None,
+        page_count: int = 1,
+        storage_path: str = "t/doc/original.pdf",
+    ) -> UUID:
+        self._no += 1
+        no = receipt_no or self._no
+        with self.engine.begin() as c:
+            doc = c.execute(
+                text(
+                    "INSERT INTO documents (tenant_id, source, storage_path, content_type,"
+                    " page_count, sha256, received_at)"
+                    " VALUES (:t, 'upload', :p, 'application/pdf', :pc, :sha, :r) RETURNING id"
+                ),
+                {
+                    "t": self.tenant,
+                    "p": storage_path,
+                    "pc": page_count,
+                    "sha": uuid4().hex,
+                    "r": datetime.fromisoformat(received_at),
+                },
+            ).scalar_one()
+            return c.execute(
+                text(
+                    "INSERT INTO orders (tenant_id, receipt_no, document_id, stage, status,"
+                    " customer_id, order_number)"
+                    " VALUES (:t, :r, :d, :s, :st, :c, :on) RETURNING id"
+                ),
+                {
+                    "t": self.tenant,
+                    "r": no,
+                    "d": doc,
+                    "s": stage,
+                    "st": status,
+                    "c": customer_id,
+                    "on": order_number,
+                },
+            ).scalar_one()
+
+    def get(self, path: str, **params: Any) -> httpx.Response:
+        return self.client.get(path, params=params, headers=self.headers)
+
+
+@pytest.fixture
+def env(
+    api_client: httpx.Client,
+    verifier: FakeTokenVerifier,
+    make_tenant: MakeTenant,
+    make_user: MakeUser,
+    operator_engine: Engine,
+) -> Env:
+    tenant = make_tenant("orders-read")
+    role: Role = "viewer"
+    headers = {"Authorization": f"Bearer {verifier.issue(make_user(tenant, role), tenant, role)}"}
+    return Env(operator_engine, api_client, headers, tenant)
+
+
+def _ids(r: httpx.Response) -> list[str]:
+    assert r.status_code == 200, r.text
+    return [i["id"] for i in r.json()["items"]]
+
+
+def test_list_filters_by_comma_statuses(env: Env) -> None:
+    a = env.order(status="needs_review")
+    b = env.order(status="awaiting_approval")
+    env.order(status="confirmed")
+    r = env.get("/orders", status="needs_review,awaiting_approval")
+    assert sorted(_ids(r)) == sorted([str(a), str(b)])
+    assert r.json()["total"] == 2
+    assert r.json()["page_size"] == 20
+
+
+def test_list_counts_ignore_status_filter(env: Env) -> None:
+    env.order(status="queued")
+    env.order(status="processing")
+    env.order(status="needs_review")
+    env.order(status="awaiting_approval")
+    env.order(status="confirmed")
+    env.order(status="rejected")
+    env.order(status="failed")
+    env.order(status="failed", customer_id=env.customer("別会社"), order_number="X")
+    r = env.get("/orders", status="failed")
+    body = r.json()
+    assert body["total"] == 2
+    assert body["counts"] == {
+        "all": 8,
+        "processing": 2,
+        "review": 2,
+        "confirmed": 1,
+        "rejected": 1,
+        "failed": 2,
+    }
+    # q は counts にも効く
+    r = env.get("/orders", status="failed", q="別会社")
+    assert r.json()["counts"]["all"] == 1
+    assert r.json()["counts"]["failed"] == 1
+    assert r.json()["counts"]["confirmed"] == 0
+
+
+def test_list_date_range_is_jst_inclusive(env: Env) -> None:
+    before = env.order(received_at="2026-11-30T23:59:59+09:00")
+    first = env.order(received_at="2026-12-01T00:00:00+09:00")
+    last = env.order(received_at="2026-12-02T23:59:59+09:00")
+    after = env.order(received_at="2026-12-03T00:00:00+09:00")
+    r = env.get("/orders", date_from="2026-12-01", date_to="2026-12-02")
+    ids = _ids(r)
+    assert set(ids) == {str(first), str(last)}
+    assert str(before) not in ids and str(after) not in ids
+    assert env.get("/orders", date_from="2026-12-03").json()["total"] == 1
+    assert env.get("/orders", date_to="2026-11-30").json()["total"] == 1
+
+
+def test_list_q_matches_receipt_no_customer_or_order_number(env: Env) -> None:
+    c = env.customer("山田商事")
+    by_no = env.order(receipt_no=1234)
+    by_cust = env.order(customer_id=c, receipt_no=1)
+    by_num = env.order(order_number="PO-山田-77", receipt_no=2)
+    env.order(receipt_no=3)
+    assert _ids(env.get("/orders", q="1234")) == [str(by_no)]
+    # 数字だけは受注番号の一致（部分一致ではない）
+    assert env.get("/orders", q="123").json()["total"] == 0
+    assert set(_ids(env.get("/orders", q="山田"))) == {str(by_cust), str(by_num)}
+    assert _ids(env.get("/orders", q="po-")) == [str(by_num)]
+    # LIKE の特殊文字は文字として扱う
+    assert env.get("/orders", q="%").json()["total"] == 0
+    assert env.get("/orders", q="99999999999999999999").json()["total"] == 0
+
+
+def test_list_paginates_20_newest_first(env: Env) -> None:
+    for i in range(25):
+        env.order(received_at=f"2026-12-01T{i // 5:02d}:{(i % 5) * 10:02d}:00+09:00")
+    # 受信が同じなら受注番号の大きい順
+    tie_low = env.order(received_at="2026-12-02T00:00:00+09:00", receipt_no=1000)
+    tie_high = env.order(received_at="2026-12-02T00:00:00+09:00", receipt_no=1001)
+    p1 = env.get("/orders").json()
+    p2 = env.get("/orders", page=2).json()
+    assert p1["total"] == 27 and p1["page"] == 1
+    assert len(p1["items"]) == 20 and len(p2["items"]) == 7 and p2["page"] == 2
+    assert [i["id"] for i in p1["items"][:2]] == [str(tie_high), str(tie_low)]
+    received = [i["received_at"] for i in p1["items"] + p2["items"]]
+    assert received == sorted(received, reverse=True)
+    assert env.get("/orders", page=9).json()["items"] == []
+
+
+def test_list_item_matches_summary_shape(env: Env) -> None:
+    c = env.customer("山田商事")
+    o = env.order(status="awaiting_approval", stage="done", customer_id=c)
+    with env.engine.begin() as e:
+        e.execute(
+            text(
+                "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name, quantity,"
+                " unit_price) VALUES (:t, :o, 1, 'a', 2000000000, 2000000000),"
+                " (:t, :o, 2, 'b', NULL, 5)"
+            ),
+            {"t": env.tenant, "o": o},
+        )
+    item = env.get("/orders").json()["items"][0]
+    assert item["customer_name"] == "山田商事"
+    assert item["line_count"] == 2
+    assert item["amount"] == 4_000_000_000_000_000_000
+    assert item["version"] == 1
+    assert item["batch_approvable"] is True
+
+
+def test_list_rejects_unknown_status(env: Env) -> None:
+    assert env.get("/orders", status="queued,nope").status_code == 422
+    assert env.get("/orders", date_from="not-a-date").status_code == 422
+
+
+def test_detail_has_lines_pages_history_and_version(env: Env) -> None:
+    c = env.customer("山田商事")
+    o = env.order(
+        status="needs_review",
+        stage="matching",
+        customer_id=c,
+        order_number="PO-1",
+        page_count=2,
+        storage_path="tenant/doc1/original.pdf",
+        received_at="2026-12-01T10:00:00+09:00",
+    )
+    with env.engine.begin() as e:
+        p = e.execute(
+            text(
+                "INSERT INTO products (tenant_id, code, name, unit, kind)"
+                " VALUES (:t, 'P-1', '部品A', '個', 'stock') RETURNING id"
+            ),
+            {"t": env.tenant},
+        ).scalar_one()
+        e.execute(
+            text(
+                "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name, quantity,"
+                " unit, product_id, confidence, match_candidates) VALUES"
+                " (:t, :o, 2, 'second', 1, '個', NULL, '{}', '[]'),"
+                " (:t, :o, 1, 'first', 5, '個', :p, CAST(:conf AS jsonb), CAST(:cand AS jsonb))"
+            ),
+            {
+                "t": env.tenant,
+                "o": o,
+                "p": p,
+                "conf": '{"name": 0.9}',
+                "cand": f'[{{"product_id": "{p}", "code": "P-1", "name": "部品A", "score": 0.8}}]',
+            },
+        )
+        for n, (stage, attempt, outcome) in enumerate(
+            (
+                ("intake", 1, "committed"),
+                ("extraction", 1, "discarded"),
+                ("extraction", 2, "committed"),
+                ("matching", 1, "failed"),
+                ("matching", 2, None),
+            )
+        ):
+            e.execute(
+                text(
+                    "INSERT INTO stage_runs (tenant_id, order_id, stage, attempt, outcome,"
+                    " started_at) VALUES (:t, :o, :s, :a, :oc, now() + :n * interval '1 second')"
+                ),
+                {"t": env.tenant, "o": o, "s": stage, "a": attempt, "oc": outcome, "n": n},
+            )
+        e.execute(
+            text("INSERT INTO reply_drafts (tenant_id, order_id, body) VALUES (:t, :o, 'ご回答')"),
+            {"t": env.tenant, "o": o},
+        )
+        e.execute(
+            text("UPDATE orders SET header_confidence = '{\"customer\": 0.7}' WHERE id = :o"),
+            {"o": o},
+        )
+    r = env.get(f"/orders/{o}")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["version"] == 1 and d["status"] == "needs_review"
+    assert d["customer"] == {"id": str(c), "name": "山田商事"}
+    assert d["source"] == "upload" and d["received_at"].startswith("2026-12-01T01:00:00")
+    assert d["header_confidence"] == {"customer": 0.7}
+    assert d["failure_reason"] is None
+    assert [ln["line_no"] for ln in d["lines"]] == [1, 2]
+    first = d["lines"][0]
+    assert first["product_code"] == "P-1" and first["product_name"] == "部品A"
+    assert first["confidence"] == {"name": 0.9}
+    assert first["candidates"][0]["score"] == 0.8
+    assert [p["page_no"] for p in d["pages"]] == [1, 2]
+    assert d["pages"][0]["url"] == "memory://tenant/doc1/pages/1.png?ttl=900"
+    assert d["reply_draft"] == "ご回答"
+    assert [(h["stage"], h["attempt"], h["status"]) for h in d["stage_history"]] == [
+        ("intake", 1, "succeeded"),
+        ("extraction", 2, "succeeded"),
+        ("matching", 1, "failed"),
+        ("matching", 2, "processing"),
+    ]
+
+
+def test_detail_failure_reason_is_japanese_not_exception_text(env: Env) -> None:
+    o = env.order(status="failed", stage="extraction")
+    with env.engine.begin() as e:
+        for attempt in (1, 2, 3):
+            e.execute(
+                text(
+                    "INSERT INTO stage_runs (tenant_id, order_id, stage, attempt, outcome, error)"
+                    " VALUES (:t, :o, 'extraction', :a, 'failed', 'Traceback: boom')"
+                ),
+                {"t": env.tenant, "o": o, "a": attempt},
+            )
+        e.execute(
+            text("UPDATE orders SET attempt_floors = '{\"extraction\": 1}' WHERE id = :o"),
+            {"o": o},
+        )
+    d = env.get(f"/orders/{o}").json()
+    assert d["failure_reason"] == "読取の処理に2回失敗しました。再実行できます。"
+    assert "boom" not in str(d)
+
+
+def test_other_tenant_order_is_404(
+    env: Env,
+    verifier: FakeTokenVerifier,
+    make_tenant: MakeTenant,
+    make_user: MakeUser,
+    operator_engine: Engine,
+) -> None:
+    mine = env.order()
+    other_tenant = make_tenant("other")
+    other = Env(operator_engine, env.client, {}, other_tenant)
+    theirs = other.order()
+    assert env.get(f"/orders/{theirs}").status_code == 404
+    assert env.get(f"/orders/{uuid4()}").status_code == 404
+    assert _ids(env.get("/orders")) == [str(mine)]
+    assert env.get("/orders", q=str(1)).json()["total"] == 1

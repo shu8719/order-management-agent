@@ -57,12 +57,26 @@ class OrderSummaryOut(BaseModel):
     review_reason: str | None
     updated_at: datetime
     batch_approvable: bool
+    version: int
+
+
+class OrderCounts(BaseModel):
+    """タブごとの件数（期間・検索語は当て、status の絞り込みは当てない）。"""
+
+    all: int
+    processing: int
+    review: int
+    confirmed: int
+    rejected: int
+    failed: int
 
 
 class OrderListResponse(BaseModel):
     items: list[OrderSummaryOut]
     total: int
     page: int
+    page_size: int
+    counts: OrderCounts
 
 
 class MatchCandidate(BaseModel):
@@ -109,6 +123,8 @@ class OrderDetail(BaseModel):
     id: UUID
     receipt_no: int
     version: int
+    received_at: datetime
+    source: Source
     stage: Stage
     status: Status
     customer: CustomerRef | None
@@ -117,7 +133,9 @@ class OrderDetail(BaseModel):
     review_reasons: list[str]
     lines: list[OrderLineOut]
     pages: list[PageImage]
+    header_confidence: dict[str, float]
     reply_draft: str | None
+    failure_reason: str | None
     stage_history: list[StageHistoryItem]
 
 

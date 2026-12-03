@@ -596,9 +596,33 @@ export interface components {
             /** Score */
             score: number;
         };
+        /**
+         * OrderCounts
+         * @description タブごとの件数（期間・検索語は当て、status の絞り込みは当てない）。
+         */
+        OrderCounts: {
+            /** All */
+            all: number;
+            /** Confirmed */
+            confirmed: number;
+            /** Failed */
+            failed: number;
+            /** Processing */
+            processing: number;
+            /** Rejected */
+            rejected: number;
+            /** Review */
+            review: number;
+        };
         /** OrderDetail */
         OrderDetail: {
             customer: components["schemas"]["CustomerRef"] | null;
+            /** Failure Reason */
+            failure_reason: string | null;
+            /** Header Confidence */
+            header_confidence: {
+                [key: string]: number;
+            };
             /**
              * Id
              * Format: uuid
@@ -612,12 +636,22 @@ export interface components {
             pages: components["schemas"]["PageImage"][];
             /** Receipt No */
             receipt_no: number;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
             /** Reply Draft */
             reply_draft: string | null;
             /** Requested Date */
             requested_date: string | null;
             /** Review Reasons */
             review_reasons: string[];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "upload" | "email";
             /**
              * Stage
              * @enum {string}
@@ -664,10 +698,13 @@ export interface components {
         };
         /** OrderListResponse */
         OrderListResponse: {
+            counts: components["schemas"]["OrderCounts"];
             /** Items */
             items: components["schemas"]["OrderSummaryOut"][];
             /** Page */
             page: number;
+            /** Page Size */
+            page_size: number;
             /** Total */
             total: number;
         };
@@ -720,6 +757,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Version */
+            version: number;
         };
         /** PageImage */
         PageImage: {

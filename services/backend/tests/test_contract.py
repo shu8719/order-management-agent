@@ -41,7 +41,7 @@ def test_openapi_lists_every_spec_endpoint(api_app: FastAPI) -> None:
 def test_unimplemented_endpoints_return_501(
     api_client: httpx.Client, auth_headers_approver: dict[str, str]
 ) -> None:
-    assert api_client.get("/orders", headers=auth_headers_approver).status_code == 501
+    assert api_client.get("/inventory", headers=auth_headers_approver).status_code == 501
 
 
 def test_order_summary_has_batch_approvable(api_app: FastAPI) -> None:
