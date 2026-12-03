@@ -21,11 +21,31 @@ def _http_options(timeout_seconds: float | None) -> types.HttpOptions | None:
 
 
 class VertexLlm:
-    def __init__(self, project: str, location: str, client: genai.Client | None = None) -> None:
+    """生成は `location`、埋め込みは `embed_location`（省けば `location`）で呼ぶ。場所が違えば
+    client を2つ持つ。"""
+
+    def __init__(
+        self,
+        project: str,
+        location: str,
+        client: genai.Client | None = None,
+        *,
+        embed_location: str | None = None,
+        embed_client: genai.Client | None = None,
+    ) -> None:
         self.project = project
         self.location = location
+        self.embed_location = embed_location or location
         # client を作るだけでは通信しない（認証は最初の呼び出しのとき）
         self._client = client or genai.Client(vertexai=True, project=project, location=location)
+        if embed_client is not None:
+            self._embed_client = embed_client
+        elif self.embed_location == location:
+            self._embed_client = self._client
+        else:
+            self._embed_client = genai.Client(
+                vertexai=True, project=project, location=self.embed_location
+            )
 
     def generate[T: BaseModel](
         self,
@@ -57,7 +77,7 @@ class VertexLlm:
         task: EmbedTask,
         timeout_seconds: float | None = None,
     ) -> EmbedResult:
-        response = self._client.models.embed_content(
+        response = self._embed_client.models.embed_content(
             model=model,
             contents=list(texts),
             config=types.EmbedContentConfig(

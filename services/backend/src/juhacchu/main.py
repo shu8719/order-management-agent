@@ -119,7 +119,11 @@ def build_llm(settings: Settings) -> Llm:
     if settings.environment == "local":
         # 手元の project_id はエミュレータ用（demo-）なので、Vertex には別に指定させる
         settings.require("llm_project")
-    return VertexLlm(settings.llm_project or settings.project_id, settings.llm_location)
+    return VertexLlm(
+        settings.llm_project or settings.project_id,
+        settings.llm_location,
+        embed_location=settings.embedding_location or settings.llm_location,
+    )
 
 
 def build_worker_deps(settings: Settings) -> WorkerDeps:

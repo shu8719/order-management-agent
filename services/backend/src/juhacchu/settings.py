@@ -31,7 +31,11 @@ class Settings(BaseSettings):
     reply_model: str = "gemini-3.1-flash-lite"
     # 照合係の埋め込み（768 次元。products.embedding は vector(768)）
     embedding_model: str = "gemini-embedding-001"
+    # 1回の埋め込みの呼び出しに入れる文の数
+    embedding_batch_size: int = 100
     llm_location: str = "global"
+    # 埋め込みを呼ぶ場所。空なら llm_location（埋め込みのモデルが llm_location に無いとき指定する）
+    embedding_location: str = ""
     # Vertex AI を呼ぶ project。空なら project_id（手元の project_id はエミュレータ用なので、
     # 手元で vertex を使うときは必ず指定する）
     llm_project: str = ""

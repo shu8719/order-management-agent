@@ -263,6 +263,30 @@ def test_vertex_llm_embed_sends_texts_task_and_dimension(task: Any, task_type: s
     assert config.http_options.timeout == 150_000
 
 
+def test_vertex_llm_embeds_through_the_embedding_location_client() -> None:
+    """埋め込みは `embed_location` の client で呼ぶ（生成は `location` の client のまま）。"""
+    generate = FakeClient(reply())
+    embed = FakeEmbedClient(embed_reply([[0.5] * EMBED_DIM]))
+    llm = VertexLlm(
+        "proj",
+        "global",
+        client=cast(genai.Client, generate),
+        embed_location="us-central1",
+        embed_client=cast(genai.Client, embed),
+    )
+    llm.embed(model="gemini-embedding-001", texts=["P-1 ボルト"], task="query")
+    llm.generate(model="m", prompt="p", images=[], schema=IntakeOutput)
+    assert len(embed.models.calls) == 1
+    assert len(generate.models.calls) == 1
+    assert (llm.location, llm.embed_location) == ("global", "us-central1")
+
+
+def test_vertex_llm_embed_location_defaults_to_location() -> None:
+    llm = VertexLlm("proj", "asia-northeast1")
+    assert llm.embed_location == "asia-northeast1"
+    assert VertexLlm("proj", "global", embed_location="us-central1").embed_location == "us-central1"
+
+
 def test_canned_llm_embed_is_deterministic_normalized_and_similar_for_similar_text() -> None:
     llm = CannedLlm()
     texts = ["P-1001 六角ボルト M8x30", "P-1001 六角ボルト M8x30", "六角ボルト M8x30", "ベアリング"]

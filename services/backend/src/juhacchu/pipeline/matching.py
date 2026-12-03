@@ -8,8 +8,14 @@
    なら決める。
 
 品番の埋め込みが無い（または `embedded_text` が今の「code name」と違う）品番は、ベクトル検索の
-前に `EMBED_BATCH_SIZE` 件ずつ埋め込み、1回ごとに短いトランザクションで保存する（埋め込みの
-呼び出しはトランザクションの外。保存は冪等で、段階が失敗しても作った分は残る）。
+前に `Settings.embedding_batch_size` 件ずつ埋め込み、1回ごとに短いトランザクションで保存する
+（埋め込みの呼び出しはトランザクションの外。保存は冪等で、段階が失敗しても作った分は残る）。
+
+明細の品番を変えたら、その明細の有効な仮引当を戻し、在庫係の結果を消す（古い品番の仮引当を
+残さない。品番が同じ明細は、在庫係が引き当て直す）。
+
+`stage_runs.output` には明細ごとに、決め方（code・name・vector・locked・undecided）、決めた
+品番、上位3件の候補と類似度を残す（段4の評価で上位3件の当たりを数える）。
 
 人が承認で品番を選んだ・変えた明細（`product_locked`）は、品番も候補も変えない。数量と単価の
 確かめ（7.3 の「異常」）は、品番が決まったすべての明細（人が選んだ明細も）について行う。
@@ -28,6 +34,7 @@ from sqlalchemy.orm import Session
 from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Order, OrderLine, Product
 from juhacchu.llm.port import EmbedResult, EmbedTask, Llm
+from juhacchu.pipeline.allocation import release_allocations
 from juhacchu.pipeline.handlers import StageContext, StageHandler, StageResult, StageUsage
 from juhacchu.pipeline.normalize import normalize_code, normalize_name
 from juhacchu.pipeline.stages import Stage, llm_timeout_seconds
@@ -38,8 +45,6 @@ if TYPE_CHECKING:
 
 # 1位と2位の類似度の差がこれ未満なら決めない（判断。段4で評価データから決め直す）
 MATCH_MARGIN_MIN = 0.05
-# 1回の埋め込みの呼び出しに入れる文の数
-EMBED_BATCH_SIZE = 100
 TOP_K = 3
 # 類似度の比べ方の誤差（0.85 − 0.80 が 0.0499… になるのを差 0.05 とみなす）
 _EPS = 1e-9
@@ -155,9 +160,9 @@ def _embed(llm: Llm, model: str, texts: Sequence[str], task: EmbedTask) -> Embed
 
 
 def ensure_product_embeddings(
-    engine: Engine, tenant_id: UUID, llm: Llm, model: str
+    engine: Engine, tenant_id: UUID, llm: Llm, model: str, batch_size: int
 ) -> list[EmbedResult]:
-    """埋め込みの無い・古い品番を、`EMBED_BATCH_SIZE` 件ずつ、無くなるまで埋め込んで保存する。
+    """埋め込みの無い・古い品番を、`batch_size` 件ずつ、無くなるまで埋め込んで保存する。
 
     読む・保存するのはそれぞれ短いトランザクション、埋め込みの呼び出しはその外。保存は、
     品番の文がまだ同じときだけ（呼び出しの間に名前が変わった品番は、次の回でまた拾う）。
@@ -175,7 +180,7 @@ def ensure_product_embeddings(
                 select(Product.id, Product.code, Product.name)
                 .where(Product.tenant_id == tenant_id, stale)
                 .order_by(Product.code)
-                .limit(EMBED_BATCH_SIZE)
+                .limit(batch_size)
             ).all()
         if not rows:
             return results
@@ -238,6 +243,7 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
         if engine is None:
             raise RuntimeError("worker has no database engine")
         model = deps.settings.embedding_model
+        batch_size = deps.settings.embedding_batch_size
         # 入力を読む短いトランザクション（埋め込みを呼ぶ間は握らない）
         with tenant_session(engine, ctx.tenant_id) as session:
             order = session.get(Order, ctx.order_id)
@@ -292,10 +298,10 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
         # ベクトル検索（埋め込みの呼び出しはトランザクションの外）
         embeds: list[EmbedResult] = []
         if pending:
-            embeds += ensure_product_embeddings(engine, ctx.tenant_id, llm, model)
+            embeds += ensure_product_embeddings(engine, ctx.tenant_id, llm, model, batch_size)
             vectors: list[list[float]] = []
-            for start in range(0, len(pending), EMBED_BATCH_SIZE):
-                chunk = [q for _, q in pending[start : start + EMBED_BATCH_SIZE]]
+            for start in range(0, len(pending), batch_size):
+                chunk = [q for _, q in pending[start : start + batch_size]]
                 result = _embed(llm, model, chunk, "query")
                 embeds.append(result)
                 vectors += result.vectors
@@ -342,15 +348,20 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
                 reasons.append(price_differs(line.line_no, master_price))
 
         def persist(session: Session, order: Order) -> None:
+            moved: list[UUID] = []  # 品番が変わった明細
             for line_id, match in matches.items():
                 if match.method == "locked":
                     continue
                 row = session.get(OrderLine, line_id)
                 if row is None or row.product_locked:
                     continue
+                if row.product_id != match.product_id:
+                    moved.append(row.id)
                 row.product_id = match.product_id
                 row.match_candidates = list(match.candidates)
             session.flush()
+            if moved:  # 注文の行は runner がロックしている
+                release_allocations(session, order.id, deps.clock.now(), line_ids=moved)
 
         usage = (
             StageUsage(embeds[-1].model, sum(e.input_tokens for e in embeds), 0) if embeds else None
@@ -364,6 +375,10 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
                         "product_id": (
                             str(pid) if (pid := matches[line.id].product_id) is not None else None
                         ),
+                        "candidates": [
+                            {k: c[k] for k in ("product_id", "code", "score")}
+                            for c in matches[line.id].candidates
+                        ],
                     }
                     for line in lines
                 ],

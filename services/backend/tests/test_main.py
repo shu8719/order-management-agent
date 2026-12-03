@@ -226,6 +226,20 @@ def test_prod_builds_vertex_llm_from_settings() -> None:
     assert (llm.project, llm.location) == ("proj", "asia-northeast1")
 
 
+def test_embedding_location_defaults_to_llm_location() -> None:
+    s = Settings(environment="prod")
+    assert (s.embedding_batch_size, s.embedding_location) == (100, "")
+    llm = build_llm(deployed_settings().model_copy(update={"llm_location": "asia-northeast1"}))
+    assert isinstance(llm, VertexLlm)
+    assert llm.embed_location == "asia-northeast1"
+
+
+def test_embedding_location_is_used_for_embed_calls() -> None:
+    llm = build_llm(deployed_settings().model_copy(update={"embedding_location": "us-central1"}))
+    assert isinstance(llm, VertexLlm)
+    assert (llm.location, llm.embed_location) == ("global", "us-central1")
+
+
 def test_prod_refuses_canned_llm() -> None:
     with pytest.raises(RuntimeError, match="canned"):
         build_worker_deps(deployed_settings().model_copy(update={"llm": "canned"}))

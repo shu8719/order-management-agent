@@ -13,12 +13,12 @@ from sqlalchemy import Engine, Row, text
 from juhacchu.pipeline.build import build_handlers
 from juhacchu.pipeline.handlers import PASSTHROUGH_HANDLERS
 from juhacchu.pipeline.matching import (
-    EMBED_BATCH_SIZE,
     MATCH_MARGIN_MIN,
     document_text,
     query_text,
 )
 from juhacchu.pipeline.stages import Stage
+from juhacchu.settings import Settings
 from juhacchu.testing.fakes import ScriptedLlm
 
 DIM = 768
@@ -217,7 +217,14 @@ def test_exact_code_match_decides(m: M) -> None:
     assert line.product_locked is False
     assert m.llm.embed_calls == []  # 完全一致で決まれば埋め込みは使わない
     [run] = m.runs()
-    assert run.output["lines"] == [{"line_no": 1, "method": "code", "product_id": str(bolt)}]
+    assert run.output["lines"] == [
+        {
+            "line_no": 1,
+            "method": "code",
+            "product_id": str(bolt),
+            "candidates": [{"product_id": str(bolt), "code": "P-1001", "score": 1.0}],
+        }
+    ]
 
 
 def test_normalized_name_match_decides(m: M) -> None:
@@ -364,7 +371,7 @@ def test_matching_keeps_human_chosen_product(m: M, operator_engine: Engine) -> N
     assert line.match_candidates == candidates_before
     assert len(m.llm.embed_calls) == calls_before  # 決まった行は探し直さない
     assert m.runs()[-1].output["lines"] == [
-        {"line_no": 1, "method": "locked", "product_id": str(chosen)}
+        {"line_no": 1, "method": "locked", "product_id": str(chosen), "candidates": []}
     ]
 
 
@@ -490,15 +497,20 @@ def test_stale_embedding_is_recreated(m: M) -> None:
 
 
 def test_embeds_all_missing_products_in_batches(m: M) -> None:
-    count = EMBED_BATCH_SIZE + 50
+    """1回の埋め込みに入れる文の数は `Settings.embedding_batch_size`（品番の側も明細の側も）。"""
+    assert Settings(environment="prod").embedding_batch_size == 100
+    m.world.deps.settings = m.world.deps.settings.model_copy(update={"embedding_batch_size": 4})
+    count = 10
     for i in range(count):
         m.product(f"Q-{i:04d}", f"部品{i}", vector=vec(0.1 + 0.8 * i / count, axis=1 + i % 5))
-    m.llm.add_vectors({query_text(None, "部品"): QUERY})
-    m.reach_matching((None, "部品", 10, None))
+    names = [f"部品{i}の別名" for i in range(5)]
+    m.llm.add_vectors({query_text(None, n): QUERY for n in names})
+    m.reach_matching(*[(None, n, 10, None) for n in names])
 
     m.world.deliver_next()
 
-    assert [len(t) for t in m.document_calls()] == [EMBED_BATCH_SIZE, 50]
+    assert [len(t) for t in m.document_calls()] == [4, 4, 2]
+    assert [len(t) for t in m.query_calls()] == [4, 1]
     with m.db.connect() as c:
         missing = c.execute(
             text("SELECT count(*) FROM products WHERE tenant_id = :t AND embedding IS NULL"),
@@ -556,3 +568,72 @@ def test_other_tenant_products_never_candidates(m: M, make_tenant: MakeTenant) -
     assert line.product_id == ours
     assert _candidates(line) == [("P-1001", 0.9)]
     assert m.document_calls() == [["P-1001 六角ボルト M8x30"]]  # 別の会社の品番は埋め込まない
+
+
+# ---- 段4の評価に残す中身（stage_runs.output） ----
+
+
+def test_output_records_method_decision_and_top3_candidates(m: M) -> None:
+    bolt = m.product("P-1001", "六角ボルト M8x30", vector=vec(0.80))
+    m.product("P-1006", "六角穴付きボルト M6x25", vector=vec(0.78, -1))
+    m.product("P-1003", "六角ナット M8", vector=vec(0.50, 1, axis=2))
+    m.product("P-2001", "ベアリング 6204ZZ", vector=vec(0.10, -1, axis=2))
+    m.llm.add_vectors({query_text(None, "ボルト"): QUERY})
+    m.reach_matching((None, "ボルト", 10, None), ("p-1001", "x", 1, None))
+
+    m.world.deliver_next()
+
+    [run] = m.runs()
+    first, second = run.output["lines"]
+    assert (first["method"], first["product_id"]) == ("undecided", None)
+    assert [(c["code"], round(c["score"], 3)) for c in first["candidates"]] == [
+        ("P-1001", 0.8),
+        ("P-1006", 0.78),
+        ("P-1003", 0.5),
+    ]
+    assert set(first["candidates"][0]) == {"product_id", "code", "score"}
+    assert (second["method"], second["product_id"]) == ("code", str(bolt))
+    assert [c["code"] for c in second["candidates"]] == ["P-1001"]
+
+
+# ---- 品番が変わった明細の仮引当（final review I4） ----
+
+
+def test_changing_a_lines_product_releases_its_old_allocation(m: M) -> None:
+    """照合が明細の品番を変えたら、その明細の古い仮引当を戻し、在庫係の結果を消す。品番が
+    変わらない明細の仮引当はそのまま（在庫係が引き当て直す）。"""
+    old = m.product("P-9000", "古い品番")
+    bolt = m.product("P-1001", "六角ボルト M8x30")
+    m.reach_matching(("P-1001", "ボルト", 10, None), ("P-1001", "ボルト", 5, None))
+    t, o = m.world.tenant_id, m.world.order_id
+    with m.db.begin() as c:
+        for line_no, product in ((1, old), (2, bolt)):
+            line_id = c.execute(
+                text(
+                    "UPDATE order_lines SET product_id = :p, allocation_outcome = 'allocated'"
+                    " WHERE order_id = :o AND line_no = :n RETURNING id"
+                ),
+                {"p": product, "o": o, "n": line_no},
+            ).scalar_one()
+            c.execute(
+                text(
+                    "INSERT INTO allocations (tenant_id, order_id, order_line_id, product_id,"
+                    " quantity) VALUES (:t, :o, :l, :p, 1)"
+                ),
+                {"t": t, "o": o, "l": line_id, "p": product},
+            )
+
+    assert m.world.deliver_next() == "committed"
+
+    first, second = m.lines()
+    assert (first.product_id, first.allocation_outcome) == (bolt, None)
+    assert (second.product_id, second.allocation_outcome) == (bolt, "allocated")
+    with m.db.connect() as c:
+        active = c.execute(
+            text(
+                "SELECT l.line_no FROM allocations a JOIN order_lines l ON l.id = a.order_line_id"
+                " WHERE a.order_id = :o AND a.cleared_at IS NULL ORDER BY l.line_no"
+            ),
+            {"o": o},
+        ).scalars()
+        assert list(active) == [2]
