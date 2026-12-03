@@ -27,7 +27,7 @@
   注文（基準線では読取で止まり、照合の記録の無い注文が照合へ進む）のある値は推奨しない。読取の
   確信度と、照合の2つの基準は別々に選ぶ。
 
-傾きの補正（`--skew`、既定で行う）: 組の PDF を取り込みと同じ形の画像にし
+傾きの補正（既定で行う。`--no-skew` で省く）: 組の PDF を取り込みと同じ形の画像にし
 （`documents.validate.render_pages`・`preprocess.page_gray`）、`preprocess.skew_search` の角度と
 倍率から、補正の基準（`SKEW_MARGIN`）を変えたときの補正しすぎ・不足を数える。正解の `skew_deg` は
 PIL の `Image.rotate` の角度（正 = 反時計回りに傾けた）、推定の角度は直す向きの
@@ -89,7 +89,7 @@ class MatchLine:
     line_no: int  # 読んだ行の番号
     method: str
     scores: tuple[float, ...]
-    top_code: str | None  # 候補の1位（決まれば決まる品番）
+    top_code: str | None  # 決まれば決まる品番（候補の1位。locked は人が選んだ品番）
     unit_price: int | None
 
 
@@ -177,17 +177,25 @@ def prepare(truth: dict[str, Any], result: dict[str, Any] | None) -> Prepared:
     output = _matching_output(result or {}) if "matching" in o.committed else None
     lines: list[MatchLine] | None = None
     if output is not None:
-        prices = {g["line_no"]: g.get("unit_price") for g in _list((result or {}).get("lines"))}
+        got = {g["line_no"]: _dict(g) for g in _list((result or {}).get("lines"))}
         lines = []
         for ln in map(_dict, _list(output.get("lines"))):
             candidates = [_dict(c) for c in _list(ln.get("candidates"))]
+            line = got.get(ln["line_no"], {})
+            method = str(ln.get("method"))
+            # 人が選んだ品番（locked）は候補が空なので、明細の品番（照合が変えない）を使う
+            top = (
+                _dict(line.get("product")).get("code")
+                if method == "locked"
+                else (candidates[0].get("code") if candidates else None)
+            )
             lines.append(
                 MatchLine(
                     int(ln["line_no"]),
-                    str(ln.get("method")),
+                    method,
                     tuple(float(c["score"]) for c in candidates),
-                    candidates[0].get("code") if candidates else None,
-                    prices.get(ln["line_no"]),
+                    top,
+                    line.get("unit_price"),
                 )
             )
     errors: list[ErrorItem] = []

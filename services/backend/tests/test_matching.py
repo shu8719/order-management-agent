@@ -301,7 +301,7 @@ def test_vector_match_decides_when_clear(m: M) -> None:
     # 埋め込みのモデルとトークン数（呼び出しの合計）を残す
     assert (run.model, run.input_tokens, run.output_tokens) == (EMBED_MODEL, 30, 0)
     assert run.input["model"] == EMBED_MODEL
-    assert run.input["match_margin_min"] == 0.03  # 会社の設定の既定値（段4で 0.05 から変えた）
+    assert run.input["match_margin_min"] == 0.05  # 会社の設定の既定値
     assert run.output["lines"][0]["method"] == "vector"
 
 
@@ -373,7 +373,7 @@ def test_decision_uses_unrounded_similarity(m: M) -> None:
 
 
 def test_margin_is_a_tenant_setting(m: M) -> None:
-    """1位と2位の差の基準は会社の設定（`review_criteria.match_margin_min`、既定 0.03）。"""
+    """1位と2位の差の基準は会社の設定（`review_criteria.match_margin_min`、既定 0.05）。"""
     m.criteria(match_margin_min=0.01)
     bolt = m.product("P-1001", "六角ボルト M8x30", vector=vec(0.80))
     m.product("P-1006", "六角穴付きボルト M6x25", vector=vec(0.78, -1))

@@ -57,7 +57,7 @@ def test_viewer_can_read_settings(api_client: httpx.Client, auth_headers: AuthHe
     assert body["csv_columns"] == DEFAULT_CSV_COLUMNS
     assert body["csv_encoding"] == "shift_jis"
     assert body["review_criteria"]["extraction_confidence_min"] == 0.85
-    assert body["review_criteria"]["match_margin_min"] == 0.03
+    assert body["review_criteria"]["match_margin_min"] == 0.05
 
 
 def test_approver_cannot_put_settings(api_client: httpx.Client, auth_headers: AuthHeaders) -> None:

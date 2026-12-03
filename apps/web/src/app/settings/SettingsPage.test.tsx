@@ -34,19 +34,19 @@ describe('設定: 確認の基準', () => {
     const margin = criteria.getByRole('spinbutton', {
       name: '照合の1位と2位の差がこれより小さければ止める（%）',
     });
-    expect(margin).toHaveValue(3);
+    expect(margin).toHaveValue(5);
     expect(
       criteria.getByRole('spinbutton', { name: '数量がいつもの何倍を超えたら止める' }),
     ).toHaveValue(5);
     await user.clear(confidence);
     await user.type(confidence, '90');
     await user.clear(margin);
-    await user.type(margin, '4');
+    await user.type(margin, '0.7');
     await user.click(criteria.getByRole('button', { name: '保存' }));
     expect(await criteria.findByText('保存しました')).toBeInTheDocument();
     const saved = (await dataSource.getSettings()).review_criteria;
     expect(saved.extraction_confidence_min).toBe(0.9);
-    expect(saved.match_margin_min).toBe(0.04);
+    expect(saved.match_margin_min).toBe(0.007);
   });
 
   it('役割が足りず断られたら (403)、「この操作の権限がありません」と出す', async () => {
@@ -61,6 +61,33 @@ describe('設定: 確認の基準', () => {
     await user.click(await criteria.findByRole('button', { name: '保存' }));
     expect(await criteria.findByText('この操作の権限がありません')).toBeInTheDocument();
     expect(criteria.queryByText('保存しました')).not.toBeInTheDocument();
+  });
+
+  it('API で入れた 1位と2位の差 (0.035) を丸めずに出し、ほかの基準を保存しても書き換えない', async () => {
+    const dataSource = createFixtureDataSource({ role: 'admin' });
+    const settings = await dataSource.getSettings();
+    await dataSource.putSettings({
+      ...settings,
+      review_criteria: { ...settings.review_criteria, match_margin_min: 0.035 },
+    });
+    renderApp({ path: '/settings', dataSource });
+    const user = userEvent.setup();
+    const criteria = await section('確認の基準');
+    const confidence = await criteria.findByRole('spinbutton', {
+      name: '読み取りの確信度がこれより低ければ止める（%）',
+    });
+    expect(
+      criteria.getByRole('spinbutton', {
+        name: '照合の1位と2位の差がこれより小さければ止める（%）',
+      }),
+    ).toHaveValue(3.5);
+    await user.clear(confidence);
+    await user.type(confidence, '90');
+    await user.click(criteria.getByRole('button', { name: '保存' }));
+    expect(await criteria.findByText('保存しました')).toBeInTheDocument();
+    const saved = (await dataSource.getSettings()).review_criteria;
+    expect(saved.extraction_confidence_min).toBe(0.9);
+    expect(saved.match_margin_min).toBe(0.035);
   });
 
   it('範囲の外の値では保存できない', async () => {
@@ -252,7 +279,7 @@ describe('設定: 役割による出し分け', () => {
       expect(
         criteria.getByText('照合の1位と2位の差がこれより小さければ止める（%）'),
       ).toBeInTheDocument();
-      expect(criteria.getByText('3%')).toBeInTheDocument();
+      expect(criteria.getByText('5%')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
       expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: '取引先を追加' })).not.toBeInTheDocument();

@@ -54,7 +54,7 @@ function CriteriaForm({ initial }: { initial: TenantSettings }) {
   const dataSource = useDataSource();
   const [fields, setFields] = useState(criteriaFieldsOf(initial.review_criteria));
   const { saving, saved, error, save, edited } = useSaving();
-  const criteria = criteriaOf(fields);
+  const criteria = criteriaOf(fields, initial.review_criteria);
 
   function change(key: keyof CriteriaFields) {
     return (value: string) => {
@@ -96,7 +96,7 @@ function CriteriaForm({ initial }: { initial: TenantSettings }) {
         value={fields.margin}
         min={0}
         max={100}
-        step={1}
+        step={0.1}
         onChange={change('margin')}
       />
       <NumberField

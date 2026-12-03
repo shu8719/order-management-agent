@@ -147,7 +147,7 @@ export const fixtureSettings: TenantSettings = {
   review_criteria: {
     extraction_confidence_min: 0.85,
     match_similarity_min: 0.5,
-    match_margin_min: 0.03,
+    match_margin_min: 0.05,
     quantity_ratio_max: 5,
   },
 };

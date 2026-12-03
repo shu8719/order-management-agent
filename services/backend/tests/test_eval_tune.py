@@ -293,6 +293,25 @@ def test_price_check_runs_on_newly_decided_lines() -> None:
     assert row.errors[("matching", "aligned")] == (0, 1)
 
 
+def test_locked_lines_get_the_price_check_like_the_pipeline() -> None:
+    """人が選んだ品番（locked。候補は空）の行も、係と同じく、その品番のマスタの単価と比べる。"""
+    t = truth("order-0001.pdf", [t_line(1, "P-1001", "六角ボルト M8x30", price=15)])
+    got = [g_line(1, "六角ボルト M8x30", None, price=15, product="P-1001")]
+    res = recorded(
+        t,
+        got,
+        raw=raw_of(got),
+        match=matching_run(("locked", [])),
+        final=("matching", "needs_review"),
+        reasons=[matching.price_differs(1, 12)],
+    )
+    tuning = tune.tune(
+        [t], [res], CURRENT, PRICES, confidence_grid=(), similarity_grid=(), margin_grid=()
+    )
+    assert tuning.mismatches == []
+    assert _row(tuning.matching_rows, 0.85, 0.5, 0.05).stopped_by == {"matching": 1}
+
+
 def test_criteria_of_a_run_reads_the_recorded_margin() -> None:
     """基準線の回の run.json には差の下限が無い。照合の記録（stage_runs.input）から読む。"""
     run = {"review_criteria": {"extraction_confidence_min": 0.85, "match_similarity_min": 0.5}}

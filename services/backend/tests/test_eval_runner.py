@@ -335,7 +335,7 @@ def test_results_have_status_path_lines_and_stage_runs(
         "extraction_confidence_min": 0.85,
         "quantity_ratio_max": 5.0,
         "match_similarity_min": 0.5,
-        "match_margin_min": 0.03,
+        "match_margin_min": 0.05,
     }
     assert run["manage_inventory"] is True
     assert set(run["git"]) == {"commit", "dirty"}

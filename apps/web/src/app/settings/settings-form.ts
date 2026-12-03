@@ -2,7 +2,10 @@ import type { Customer, CustomerInput, TenantSettings } from '../shared/data/dat
 
 type ReviewCriteria = TenantSettings['review_criteria'];
 
-/** 確認の基準の入力欄の値 (確信度・似ている度合い・1位と2位の差は %、数量は倍) */
+/**
+ * 確認の基準の入力欄の値 (確信度・似ている度合い・1位と2位の差は %、数量は倍)。
+ * 1位と2位の差は小数1桁の % まで (意味のある差は 0.4〜0.9% のあたり)、ほかの % は整数
+ */
 export interface CriteriaFields {
   readonly confidence: string;
   readonly similarity: string;
@@ -14,16 +17,18 @@ export function criteriaFieldsOf(criteria: ReviewCriteria): CriteriaFields {
   return {
     confidence: String(Math.round(criteria.extraction_confidence_min * 100)),
     similarity: String(Math.round(criteria.match_similarity_min * 100)),
-    margin: String(Math.round(criteria.match_margin_min * 100)),
+    margin: String(Math.round(criteria.match_margin_min * 1000) / 10),
     ratio: String(criteria.quantity_ratio_max),
   };
 }
 
-// 0〜100 の整数の % を割合にする。範囲の外や空なら null
-function percent(text: string): number | null {
+// 0〜100 の % (小数 `decimals` 桁まで) を割合にする。範囲の外・桁が多い・空なら null
+function percent(text: string, decimals = 0): number | null {
+  const pattern = decimals > 0 ? new RegExp(`^\\d+(\\.\\d{1,${decimals}})?$`) : /^\d+$/;
   const value = Number(text);
-  if (text.trim() === '' || !Number.isInteger(value) || value < 0 || value > 100) return null;
-  return value / 100;
+  if (!pattern.test(text.trim()) || value > 100) return null;
+  const scale = 10 ** decimals;
+  return Math.round(value * scale) / (100 * scale);
 }
 
 // 1 より大きく 100 以下の倍。範囲の外や空なら null
@@ -33,15 +38,24 @@ function ratio(text: string): number | null {
   return value;
 }
 
-/** 入力欄の値を確認の基準に戻す。どれかが範囲の外や空なら null (保存できない)。 */
-export function criteriaOf(fields: CriteriaFields): ReviewCriteria | null {
-  const values = [
-    percent(fields.confidence),
-    percent(fields.similarity),
-    percent(fields.margin),
-    ratio(fields.ratio),
-  ];
-  const [confidence, similarity, margin, quantity] = values;
+/**
+ * 入力欄の値を確認の基準に戻す。どれかが範囲の外や空なら null (保存できない)。
+ * 欄の値が `base` を表示した値のままなら、`base` の値をそのまま使う (API で入れた 0.0355 などを、
+ * 表示で丸めた値で書き戻さない)
+ */
+export function criteriaOf(fields: CriteriaFields, base: ReviewCriteria): ReviewCriteria | null {
+  const shown = criteriaFieldsOf(base);
+  function read(
+    key: keyof CriteriaFields,
+    original: number,
+    parse: (text: string) => number | null,
+  ) {
+    return fields[key] === shown[key] ? original : parse(fields[key]);
+  }
+  const confidence = read('confidence', base.extraction_confidence_min, (t) => percent(t));
+  const similarity = read('similarity', base.match_similarity_min, (t) => percent(t));
+  const margin = read('margin', base.match_margin_min, (t) => percent(t, 1));
+  const quantity = read('ratio', base.quantity_ratio_max, ratio);
   if (confidence == null || similarity == null || margin == null || quantity == null) return null;
   return {
     extraction_confidence_min: confidence,
