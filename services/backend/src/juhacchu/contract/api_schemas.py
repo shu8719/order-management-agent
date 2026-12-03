@@ -242,6 +242,26 @@ class ProductOut(BaseModel):
     lead_time_days: int | None
 
 
+class ProductIn(BaseModel):
+    """PUT /products の1行。code で入れるか更新する（id は持たない）。"""
+
+    code: str
+    name: str
+    unit: str
+    unit_price: int | None
+    kind: ProductKind
+    lead_time_days: int | None
+
+
+class CustomerIn(BaseModel):
+    """PUT /customers の1行。code で入れるか更新する（id は持たない）。"""
+
+    code: str
+    name: str
+    fax: str | None
+    email: str | None
+
+
 class CustomerOut(BaseModel):
     id: UUID
     code: str
@@ -275,7 +295,8 @@ class InventoryEdit(BaseModel):
 class RowError(BaseModel):
     """PUT /products・/customers・/inventory の 422 の1件。
 
-    `loc` は ["body", 行の位置(0始まり), 項目名]。
+    `loc` は ["body", 行の位置(0始まり), 項目名]。`msg` は画面に出すためのものではない
+    （開発者向けで、文言は変わりうる）。画面は `loc` と `type` から自分の文言を作る。
     """
 
     loc: list[str | int]

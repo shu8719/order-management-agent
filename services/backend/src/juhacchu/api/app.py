@@ -18,6 +18,7 @@ from juhacchu.contract.api_schemas import (
     BatchApproveRequest,
     BatchApproveResponse,
     ConflictResponse,
+    CustomerIn,
     CustomerOut,
     DocumentUploadResponse,
     ErrorOut,
@@ -30,6 +31,7 @@ from juhacchu.contract.api_schemas import (
     OrderDetail,
     OrderListResponse,
     PageImage,
+    ProductIn,
     ProductOut,
     RejectRequest,
     RowErrorsOut,
@@ -365,7 +367,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             ]
 
     @app.put("/products", responses=_ROW_ERRORS, response_model=list[ProductOut])
-    def put_products(principal: Admin, body: list[ProductOut]) -> list[ProductOut]:  # pyright: ignore[reportUnusedFunction]
+    def put_products(principal: Admin, body: list[ProductIn]) -> list[ProductOut]:  # pyright: ignore[reportUnusedFunction]
         with tenant_session(_engine(), principal.tenant_id) as session:
             masters_service.put_products(session, principal.tenant_id, body)
         return list_products(principal)
@@ -392,7 +394,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             ]
 
     @app.put("/customers", responses=_ROW_ERRORS, response_model=list[CustomerOut])
-    def put_customers(principal: Admin, body: list[CustomerOut]) -> list[CustomerOut]:  # pyright: ignore[reportUnusedFunction]
+    def put_customers(principal: Admin, body: list[CustomerIn]) -> list[CustomerOut]:  # pyright: ignore[reportUnusedFunction]
         with tenant_session(_engine(), principal.tenant_id) as session:
             masters_service.put_customers(session, principal.tenant_id, body)
         return list_customers(principal)

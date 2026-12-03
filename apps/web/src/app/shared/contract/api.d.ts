@@ -437,6 +437,20 @@ export interface components {
             /** Current Version */
             current_version: number | null;
         };
+        /**
+         * CustomerIn
+         * @description PUT /customers の1行。code で入れるか更新する（id は持たない）。
+         */
+        CustomerIn: {
+            /** Code */
+            code: string;
+            /** Email */
+            email: string | null;
+            /** Fax */
+            fax: string | null;
+            /** Name */
+            name: string;
+        };
         /** CustomerOut */
         CustomerOut: {
             /** Code */
@@ -845,6 +859,27 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * ProductIn
+         * @description PUT /products の1行。code で入れるか更新する（id は持たない）。
+         */
+        ProductIn: {
+            /** Code */
+            code: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "stock" | "make_to_order";
+            /** Lead Time Days */
+            lead_time_days: number | null;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+            /** Unit Price */
+            unit_price: number | null;
+        };
         /** ProductOut */
         ProductOut: {
             /** Code */
@@ -897,7 +932,8 @@ export interface components {
          * RowError
          * @description PUT /products・/customers・/inventory の 422 の1件。
          *
-         *     `loc` は ["body", 行の位置(0始まり), 項目名]。
+         *     `loc` は ["body", 行の位置(0始まり), 項目名]。`msg` は画面に出すためのものではない
+         *     （開発者向けで、文言は変わりうる）。画面は `loc` と `type` から自分の文言を作る。
          */
         RowError: {
             /** Loc */
@@ -1047,7 +1083,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CustomerOut"][];
+                "application/json": components["schemas"]["CustomerIn"][];
             };
         };
         responses: {
@@ -1632,7 +1668,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProductOut"][];
+                "application/json": components["schemas"]["ProductIn"][];
             };
         };
         responses: {

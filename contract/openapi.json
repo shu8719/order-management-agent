@@ -228,6 +228,49 @@
         "title": "ConflictResponse",
         "type": "object"
       },
+      "CustomerIn": {
+        "description": "PUT /customers の1行。code で入れるか更新する（id は持たない）。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "fax": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fax"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "fax",
+          "email"
+        ],
+        "title": "CustomerIn",
+        "type": "object"
+      },
       "CustomerOut": {
         "properties": {
           "code": {
@@ -1315,6 +1358,63 @@
         "title": "PageImage",
         "type": "object"
       },
+      "ProductIn": {
+        "description": "PUT /products の1行。code で入れるか更新する（id は持たない）。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "stock",
+              "make_to_order"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lead_time_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Time Days"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "unit",
+          "unit_price",
+          "kind",
+          "lead_time_days"
+        ],
+        "title": "ProductIn",
+        "type": "object"
+      },
       "ProductOut": {
         "properties": {
           "code": {
@@ -1422,7 +1522,7 @@
         "type": "object"
       },
       "RowError": {
-        "description": "PUT /products・/customers・/inventory の 422 の1件。\n\n`loc` は [\"body\", 行の位置(0始まり), 項目名]。",
+        "description": "PUT /products・/customers・/inventory の 422 の1件。\n\n`loc` は [\"body\", 行の位置(0始まり), 項目名]。`msg` は画面に出すためのものではない\n（開発者向けで、文言は変わりうる）。画面は `loc` と `type` から自分の文言を作る。",
         "properties": {
           "loc": {
             "items": {
@@ -1736,7 +1836,7 @@
             "application/json": {
               "schema": {
                 "items": {
-                  "$ref": "#/components/schemas/CustomerOut"
+                  "$ref": "#/components/schemas/CustomerIn"
                 },
                 "title": "Body",
                 "type": "array"
@@ -2601,7 +2701,7 @@
             "application/json": {
               "schema": {
                 "items": {
-                  "$ref": "#/components/schemas/ProductOut"
+                  "$ref": "#/components/schemas/ProductIn"
                 },
                 "title": "Body",
                 "type": "array"

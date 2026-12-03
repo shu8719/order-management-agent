@@ -16,11 +16,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from juhacchu.contract.api_schemas import (
-    CustomerOut,
+    CustomerIn,
     IncomingOut,
     InventoryEdit,
     InventoryItemOut,
-    ProductOut,
+    ProductIn,
 )
 from juhacchu.tenants.masters import INT_MAX, KINDS
 
@@ -91,7 +91,7 @@ _UPSERT_INVENTORY = text(
 )
 
 
-def put_products(session: Session, tenant_id: UUID, rows: list[ProductOut]) -> None:
+def put_products(session: Session, tenant_id: UUID, rows: list[ProductIn]) -> None:
     errors: list[RowError] = []
     _check_codes([r.code for r in rows], errors)
     for i, r in enumerate(rows):
@@ -109,8 +109,8 @@ def put_products(session: Session, tenant_id: UUID, rows: list[ProductOut]) -> N
             {
                 "t": tenant_id,
                 "code": r.code.strip(),
-                "name": r.name,
-                "unit": r.unit,
+                "name": r.name.strip(),
+                "unit": r.unit.strip(),
                 "unit_price": r.unit_price,
                 "kind": r.kind,
                 "lead_time_days": r.lead_time_days,
@@ -118,7 +118,7 @@ def put_products(session: Session, tenant_id: UUID, rows: list[ProductOut]) -> N
         )
 
 
-def put_customers(session: Session, tenant_id: UUID, rows: list[CustomerOut]) -> None:
+def put_customers(session: Session, tenant_id: UUID, rows: list[CustomerIn]) -> None:
     errors: list[RowError] = []
     _check_codes([r.code for r in rows], errors)
     for i, r in enumerate(rows):
@@ -131,7 +131,7 @@ def put_customers(session: Session, tenant_id: UUID, rows: list[CustomerOut]) ->
             {
                 "t": tenant_id,
                 "code": r.code.strip(),
-                "name": r.name,
+                "name": r.name.strip(),
                 "fax": r.fax or None,
                 "email": r.email or None,
             },

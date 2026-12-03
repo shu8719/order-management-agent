@@ -21,7 +21,6 @@ def _h(
 
 def _product(code: str, **kw: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "id": "00000000-0000-0000-0000-000000000000",
         "code": code,
         "name": f"品名{code}",
         "unit": "個",
@@ -34,7 +33,6 @@ def _product(code: str, **kw: Any) -> dict[str, Any]:
 
 def _customer(code: str, **kw: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "id": "00000000-0000-0000-0000-000000000000",
         "code": code,
         "name": f"取引先{code}",
         "fax": None,
@@ -305,3 +303,28 @@ def test_masters_isolated_per_tenant(
     )
     assert r.status_code == 422  # 他社の品番は「無い」扱い
     assert api_client.get("/inventory", headers=ha).json() == []
+
+
+def test_put_without_id_is_accepted_and_trims_text(
+    api_client: httpx.Client,
+    verifier: FakeTokenVerifier,
+    make_tenant: MakeTenant,
+    make_user: MakeUser,
+) -> None:
+    h = _h(verifier, make_user, make_tenant("A"), "admin")
+    row = {
+        "code": " P-1 ",
+        "name": "  品名 ",
+        "unit": " 個 ",
+        "unit_price": None,
+        "kind": "stock",
+        "lead_time_days": None,
+    }
+    r = api_client.put("/products", json=[row], headers=h)
+    assert r.status_code == 200, r.text
+    assert (r.json()[0]["code"], r.json()[0]["name"], r.json()[0]["unit"]) == ("P-1", "品名", "個")
+    r = api_client.put(
+        "/customers", json=[{"code": "C", "name": " 社 ", "fax": None, "email": None}], headers=h
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()[0]["name"] == "社"
