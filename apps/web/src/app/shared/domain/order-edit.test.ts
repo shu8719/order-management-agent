@@ -53,7 +53,7 @@ describe('changesOf (直した項目)', () => {
       changed: false,
       calc: false,
       changedLines: [],
-      customerChanged: false,
+      restart: null,
     });
   });
 
@@ -67,12 +67,53 @@ describe('changesOf (直した項目)', () => {
     expect(changesOf(original, draft, awaiting)).toMatchObject({ changed: true, calc: true });
   });
 
-  it.each([
-    ['品名の表記', editLine(2, { rawName: '六角ナット M8 (黒)' })],
-    ['回答納期', editLine(2, { replyDate: '2026-12-15' })],
-    ['注文番号', editHeader({ orderNumber: 'PO-1042-2' })],
-  ])('%s は計算に関わらない項目', (_name, draft) => {
-    expect(changesOf(original, draft, awaiting)).toMatchObject({ changed: true, calc: false });
+  it('品名の表記は計算に関わらない項目', () => {
+    expect(
+      changesOf(original, editLine(2, { rawName: '六角ナット M8 (黒)' }), awaiting),
+    ).toMatchObject({ changed: true, calc: false, restart: null });
+  });
+
+  describe('回答の文面に出る項目 (回答納期・注文番号)', () => {
+    const replyEdits = [
+      ['回答納期', editLine(2, { replyDate: '2026-12-15' })],
+      ['回答納期を消す', { ...editLine(2, { replyDate: null }) }],
+      ['注文番号', editHeader({ orderNumber: 'PO-1042-2' })],
+    ] as const;
+    const withReplyDate = editLine(2, { replyDate: '2026-12-10' });
+
+    it.each(replyEdits)(
+      'awaiting_approval で %s を直すと、回答係から作り直す計算に関わる修正',
+      (_name, draft) => {
+        const before = draft.lines[1]?.replyDate === null ? withReplyDate : original;
+        const changes = changesOf(before, draft, awaiting);
+        expect(changes).toMatchObject({ changed: true, calc: true, restart: 'reply' });
+        expect(approvalButton('awaiting_approval', changes)).toEqual({
+          kind: 'recompute',
+          label: '修正して再計算',
+        });
+        expect(restartStageOf(changes)).toBe('reply');
+      },
+    );
+
+    it.each(['allocation', 'reply'] as const)(
+      'needs_review (%s) では「承認して再開」のまま',
+      (stage) => {
+        const changes = changesOf(original, editLine(2, { replyDate: '2026-12-15' }), {
+          status: 'needs_review',
+          stage,
+        });
+        expect(changes).toMatchObject({ changed: true, calc: false });
+        expect(approvalButton('needs_review', changes)).toEqual({
+          kind: 'resume',
+          label: '承認して再開',
+        });
+      },
+    );
+
+    it('数量も直したら、在庫係からやり直す', () => {
+      const draft = editLine(2, { replyDate: '2026-12-15', quantity: 1 });
+      expect(restartStageOf(changesOf(original, draft, awaiting))).toBe('allocation');
+    });
   });
 
   describe('品番が決まっていなかった行で品番を選ぶ', () => {
@@ -187,13 +228,13 @@ describe('approvalButton (承認のボタン。docs/prd.md 「注文の確認」
     ).toEqual({ kind: 'recompute', label: '修正して再計算' });
   });
 
-  it('awaiting_approval・明細でない項目 (注文番号) だけを直したら、修正して承認', () => {
+  it('awaiting_approval・注文番号を直したら、回答の文面を作り直すので修正して再計算', () => {
     expect(
       approvalButton(
         'awaiting_approval',
         changesOf(original, editHeader({ orderNumber: 'x' }), awaiting),
       ),
-    ).toEqual({ kind: 'approve', label: '修正して承認' });
+    ).toEqual({ kind: 'recompute', label: '修正して再計算' });
   });
 
   it.each(['queued', 'processing', 'confirmed', 'rejected', 'failed'] as const)(
@@ -214,6 +255,10 @@ describe('restartStageOf (やり直す段階)', () => {
     expect(restartStageOf(changesOf(original, editLine(1, { quantity: 1 }), awaiting))).toBe(
       'allocation',
     );
+  });
+
+  it('やり直しの要らない修正なら null', () => {
+    expect(restartStageOf(changesOf(original, editLine(1, { rawName: 'x' }), awaiting))).toBeNull();
   });
 });
 
@@ -278,8 +323,25 @@ describe('blankFieldsMessage (空にした項目があると承認できない)'
   });
 
   it('元から空だった項目が空のままなら止めない。回答納期を消すのも止めない', () => {
-    const blankOriginal = editLine(1, { quantity: null, replyDate: '2026-12-15' });
-    expect(blankFieldsMessage(blankOriginal, editLine(1, { quantity: null }))).toBeNull();
+    const blankOriginal = editLine(1, { quantity: null, productId: null, replyDate: '2026-12-15' });
+    expect(
+      blankFieldsMessage(blankOriginal, editLine(1, { quantity: null, productId: null })),
+    ).toBeNull();
+  });
+
+  it('品番がある明細の数量が空なら、元から空でも止める (在庫係が引き当てられない)', () => {
+    const noQuantity = editLine(2, { quantity: null });
+    expect(blankFieldsMessage(noQuantity, noQuantity)).toBe('2行目の数量を入力してください');
+    // 品番を選んだ明細も同じ
+    const unmatched = editLine(2, { quantity: null, productId: null });
+    expect(blankFieldsMessage(unmatched, noQuantity)).toBe('2行目の数量を入力してください');
+    // 空にした項目とまとめて、行の順に 1 回ずつ挙げる
+    expect(
+      blankFieldsMessage(original, {
+        ...editLine(2, { quantity: null }),
+        header: { ...original.header, orderNumber: null },
+      }),
+    ).toBe('注文番号、2行目の数量を入力してください');
   });
 });
 

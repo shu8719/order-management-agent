@@ -89,5 +89,13 @@ pnpm emulators:seed stop sato  # 利用者を停止 (購読が断られ、ログ
 
 - 注文の確認: 取引先と受信日時の確信度 (`header_confidence` は注文番号と希望納期だけ)。
 - 在庫の取り込み (`/inventory/imports`。CSV・Excel・写真) は backend 段 5 まで `501` で、ダイアログは `この機能はまだ使えません` を出す。取り込みで反映済みの CSV 出力の仮引当を片付けることも、段 5 まで本物版ではできない (仮引当は残る)。
+  - 確定した注文 (CSV を出力した注文も) の仮引当は、段 5 の在庫の取り込みまで残り、在庫を押さえ続ける。デモや smoke を同じ会社で繰り返すと引当できる数が減り続け、在庫係が `在庫が足りません` で止まるようになる。デモ用の会社でだけ、`juhacchu_operator` (BYPASSRLS。手元は `scripts/dev.py` の `operator-pw`、`127.0.0.1:5432/juhacchu`) で次の SQL を実行して戻す (確定していない注文の仮引当は残す)。配置した環境では `infra/deploy/README.md` の「確定した注文の仮引当」の手順でつなぐ。
+
+    ```sql
+    -- juhacchu_operator（BYPASSRLS）で実行する。:'tenant' はデモ用の会社の ID（psql -v tenant=<uuid>）
+    UPDATE allocations SET cleared_at = now()
+     WHERE tenant_id = :'tenant' AND cleared_at IS NULL
+       AND order_id IN (SELECT id FROM orders WHERE tenant_id = :'tenant' AND status = 'confirmed');
+    ```
 - 在庫数の手直しは、最後に保存した人の値になる (版番号を持たない)。
 - 会社名: クレーム `tenantName` が無ければ空。

@@ -62,9 +62,18 @@ interface FieldsProps {
   onCount: (count: string) => void;
 }
 
+// 新しい在庫数がその品目の仮引当の合計より少ないときの知らせ (保存は止めない)。無ければ null
+function belowProvisional(row: InventoryRow | undefined, count: string): string | null {
+  const text = count.trim();
+  const provisional = row?.provisional ?? 0;
+  if (!/^\d+$/.test(text) || Number(text) >= provisional) return null;
+  return `仮引当（${formatCount(provisional)}）より少ない数です。ほかの注文に約束した分が足りなくなります。`;
+}
+
 // 品番 (在庫品) と新しい在庫数の欄
 function EditFields({ stockRows, row, count, onChoose, onCount }: FieldsProps) {
-  const ids = { product: useId(), count: useId() };
+  const ids = { product: useId(), count: useId(), warning: useId() };
+  const warning = belowProvisional(row, count);
   if (stockRows.length === 0) {
     return <p className="master-dialog-message">一覧に在庫品がありません</p>;
   }
@@ -97,16 +106,22 @@ function EditFields({ stockRows, row, count, onChoose, onCount }: FieldsProps) {
           inputMode="numeric"
           required
           value={count}
+          aria-describedby={warning ? ids.warning : undefined}
           onChange={(event) => onCount(event.currentTarget.value)}
         />
       </div>
+      {warning && (
+        <p id={ids.warning} className="master-dialog-warning">
+          {warning}
+        </p>
+      )}
     </>
   );
 }
 
 /**
  * 在庫数を直す (admin のみ)。在庫品を選び、新しい在庫数を入れて保存する。時点は保存した今になる。
- * 仮引当と入荷予定は変わらない。
+ * 仮引当と入荷予定は変わらない。新しい在庫数が仮引当より少ないときは、止めずに知らせる。
  */
 export function InventoryEditDialog({ ref, rows, onClose, onSaved }: InventoryEditDialogProps) {
   const dataSource = useDataSource();

@@ -194,6 +194,23 @@ describe('品番マスタ・在庫: 在庫数を直す', () => {
     expect(screen.queryByRole('dialog', { name: '在庫数を直す' })).not.toBeInTheDocument();
   });
 
+  it('新しい在庫数が仮引当より少ないと、止めずに知らせる', async () => {
+    const { user } = renderMaster();
+    const dialog = await openEdit(user);
+    await user.selectOptions(dialog.getByRole('combobox', { name: '品番' }), 'HN-M8 六角ナット M8');
+    const count = dialog.getByRole('spinbutton', { name: '新しい在庫数' });
+    const warning = '仮引当（200）より少ない数です。ほかの注文に約束した分が足りなくなります。';
+    await user.type(count, '200');
+    expect(dialog.queryByText(warning)).not.toBeInTheDocument();
+    await user.clear(count);
+    await user.type(count, '150');
+    expect(dialog.getByText(warning)).toBeInTheDocument();
+    expect(count).toHaveAccessibleDescription(warning);
+    expect(dialog.getByRole('button', { name: '保存' })).toBeEnabled();
+    await user.click(dialog.getByRole('button', { name: '保存' }));
+    expect(await (await rowOf('HN-M8')).findByText('150')).toBeInTheDocument();
+  });
+
   it.each(['', '-1', '1.5'])('新しい在庫数が「%s」なら保存できない', async (value) => {
     const { user } = renderMaster();
     const dialog = await openEdit(user);

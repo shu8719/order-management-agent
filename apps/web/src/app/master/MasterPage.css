@@ -69,6 +69,14 @@
     font-weight: var(--s-font-weight-bold);
   }
 
+  .master-dialog-warning {
+    padding: var(--s-space-layout-3xs) var(--s-space-layout-xs);
+    border-radius: var(--s-radius-md);
+    background: var(--s-color-warning-bg);
+    color: var(--s-color-warning-text);
+    font-size: var(--s-font-size-sm);
+  }
+
   .master-dialog-error {
     display: flex;
     flex-direction: column;

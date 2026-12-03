@@ -275,7 +275,8 @@ describe('注文の確認: 空にした項目', () => {
     const user = userEvent.setup();
     renderReview('o1039');
     await user.clear(await screen.findByRole('textbox', { name: '注文番号' }));
-    const button = (await actions()).getByRole('button', { name: '修正して承認' });
+    // 最終承認待ちの注文番号は回答の文面に出るので、直すと「修正して再計算」
+    const button = (await actions()).getByRole('button', { name: '修正して再計算' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription('注文番号を入力してください');
   });
@@ -526,12 +527,41 @@ describe('注文の確認: 本物版の在庫と回答の下書き', () => {
   it('回答係の下書き (1 行目の件名と本文) を読める', async () => {
     await renderLive((detail) => ({
       ...detail,
+      stage: 'done',
+      status: 'awaiting_approval',
+      review_reasons: [],
       reply_draft: '件名: ご注文の受注確認とご回答\n\n架空機械株式会社 御中',
     }));
     const draft = await screen.findByRole('region', { name: '回答の下書き' });
     expect(draft).toHaveTextContent('件名: ご注文の受注確認とご回答');
     expect(draft).toHaveTextContent('架空機械株式会社 御中');
   });
+
+  it('品番がある明細の数量が空なら、承認を止めて数量の入力を求める', async () => {
+    await renderLive((detail) => ({
+      ...detail,
+      lines: detail.lines.map((line) =>
+        line.line_no === 2 ? { ...line, quantity: null, allocation_outcome: null } : line,
+      ),
+    }));
+    const button = (await actions()).getByRole('button', { name: '承認して再開' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription('2行目の数量を入力してください');
+  });
+
+  it.each(['matching', 'allocation', 'reply'] as const)(
+    '回答係が作り直す前 (%s) は、前の下書きが残っていても出さず、承認後に作る旨を出す',
+    async (stage) => {
+      await renderLive((detail) => ({
+        ...detail,
+        stage,
+        reply_draft: '件名: 古い回答\n\n古い回答納期の本文',
+      }));
+      const draft = await screen.findByRole('region', { name: '回答の下書き' });
+      expect(draft).toHaveTextContent('回答の下書きは、承認したあとに回答係が作ります');
+      expect(draft).not.toHaveTextContent('古い回答');
+    },
+  );
 });
 
 describe('注文の確認: 失敗した注文と役割', () => {

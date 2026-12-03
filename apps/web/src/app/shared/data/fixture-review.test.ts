@@ -97,14 +97,15 @@ describe('架空データ版の入口: 承認', () => {
     expect((await s.getOrderReview('o1042')).detail.lines[0]?.product_code).toBe('HB-M8-30');
   });
 
-  it('回答納期は明細の修正の reply_date で入れ、null で消す (計算に関わらない)', async () => {
+  it('回答納期は明細の修正の reply_date で入れ、null で消す (最終承認待ちなら回答係から作り直す)', async () => {
     const s = source();
     const result = await s.approveOrder('o1039', {
       version: 5,
       ...noEdits,
       lineEdits: [{ line_no: 1, reply_date: '2026-12-20' }],
     });
-    expect(result.outcome).toBe('confirmed');
+    expect(result.outcome).toBe('recomputing');
+    expect(s.getOrderSummaries()[1]).toMatchObject({ stage: 'reply', status: 'processing' });
     expect(result.order.lines[0]?.reply_date).toBe('2026-12-20');
     expect(result.order.lines[1]?.reply_date).not.toBeNull();
     const cleared = createFixtureDataSource({ orderSummaries: [awaiting] });
@@ -137,6 +138,17 @@ describe('架空データ版の入口: 承認', () => {
       headerEdit: { customer_id: 'customer-西川商店' },
     });
     expect(s.getOrderSummaries()[0]).toMatchObject({ stage: 'matching', status: 'processing' });
+  });
+
+  it('最終承認待ちで注文番号を直すと、回答係から作り直す (recomputing)', async () => {
+    const s = source();
+    const result = await s.approveOrder('o1039', {
+      version: 5,
+      ...noEdits,
+      headerEdit: { order_number: 'PO-9' },
+    });
+    expect(result.outcome).toBe('recomputing');
+    expect(s.getOrderSummaries()[1]).toMatchObject({ stage: 'reply', status: 'processing' });
   });
 
   it('版番号が違えば VersionConflictError', async () => {

@@ -127,6 +127,16 @@ function isCalc(input: ApproveInput): boolean {
   return lineCalc || header.customer_id !== undefined || header.requested_date !== undefined;
 }
 
+// 回答の文面に出る項目 (回答納期・注文番号) の修正か。回答の下書きができた後 (回答・完了の段階) なら
+// 回答係から作り直す (services/backend の orders/edits.py `restart_stage` と同じ)
+function isReplyEdit(input: ApproveInput, summary: OrderSummary): boolean {
+  if (summary.stage !== 'reply' && summary.stage !== 'done') return false;
+  return (
+    input.headerEdit?.order_number !== undefined ||
+    input.lineEdits.some((edit) => edit.reply_date !== undefined)
+  );
+}
+
 function nextStage(stage: OrderSummary['stage']): OrderSummary['stage'] {
   return stages[stages.indexOf(stage) + 1] ?? 'done';
 }
@@ -138,9 +148,10 @@ function outcomeOf(summary: OrderSummary, calc: boolean): ApproveResult['outcome
   return calc ? 'recomputing' : 'confirmed';
 }
 
-function restartStage(input: ApproveInput): OrderSummary['stage'] | null {
+function restartStage(input: ApproveInput, summary: OrderSummary): OrderSummary['stage'] | null {
   if (input.headerEdit?.customer_id !== undefined) return 'matching';
-  return isCalc(input) ? 'allocation' : null;
+  if (isCalc(input)) return 'allocation';
+  return isReplyEdit(input, summary) ? 'reply' : null;
 }
 
 function earlier(a: OrderSummary['stage'], b: OrderSummary['stage'] | null): OrderSummary['stage'] {
@@ -161,7 +172,7 @@ function nextSummary(
     batchApprovable: false,
   };
   if (outcome === 'confirmed') return { ...base, status: 'confirmed' };
-  const restart = restartStage(input);
+  const restart = restartStage(input, summary);
   const stage =
     outcome === 'resumed' ? earlier(nextStage(summary.stage), restart) : (restart ?? 'allocation');
   return { ...base, stage, status: 'processing', progressText: null };
@@ -187,7 +198,7 @@ export function approveOrder(
   now: Temporal.Instant,
 ): ReviewOperationResult<ApproveResult> {
   checkVersion(summary, input.version);
-  const outcome = outcomeOf(summary, isCalc(input));
+  const outcome = outcomeOf(summary, restartStage(input, summary) !== null);
   const next = nextSummary(summary, outcome, input, now);
   const edited = {
     ...applyEdits(detail, input, catalog),

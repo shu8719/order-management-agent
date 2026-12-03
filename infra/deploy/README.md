@@ -13,7 +13,7 @@
 | `load_masters.sh` | 取引先・品番マスタ・在庫・入荷予定を CSV から入れる（`juhacchu.tenants.cli load-masters` を operator で実行） |
 | `smoke.sh` / `smoke_user.py` | 本物の通しの確認（Hosting の `/api` 経由で見本の注文書をアップロード → 本物の Gemini で `awaiting_approval` か `needs_review` → 承認 → CSV 出力 → 明細の行数、最後にパスワード設定のリンクの形） |
 | `smoke_stage_runs.py` | `smoke.sh` から呼ぶ。注文の段階の記録（`stage_runs` のモデル・トークン数・時間）を出す（operator で読むだけ） |
-| `check_models.py` | `Settings` のモデル ID と場所（`intake_model`・`extraction_model`・`llm_location`）で、Vertex AI の Gemini を1回ずつ呼べるかを手元の ADC で確かめる |
+| `check_models.py` | `Settings` のモデル ID と場所（`intake_model`・`extraction_model`・`llm_location`、埋め込みは `embedding_model`・`embedding_location`（空なら `llm_location`））で、Vertex AI の Gemini を1回ずつ呼べるかを手元の ADC で確かめる。埋め込みは2文・task 付きで呼び、768 次元かとトークン数（無ければ `WARN`）を見る |
 | `check_action_link.py` | パスワード設定のリンクの `apiKey` が空でなく、いまある API キーを指すかを確かめる（送らない・表示しない） |
 
 ## 前提
@@ -125,6 +125,22 @@ infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --
 - `juhacchu_app`: api・worker。`BYPASSRLS` なし、`public` に `CREATE` なし、migrator のメンバーではない、
   `cloudsqlsuperuser` のメンバーでもない（`bootstrap_db.py` が毎回確かめ、違えば失敗する）。
 - `juhacchu_operator`: `BYPASSRLS`。手元の CLI（`create_tenant.sh`・`load_masters.sh`・`smoke.sh --prepare`）だけで使う。
+
+## 確定した注文の仮引当（デモ・smoke を繰り返すとき）
+
+確定した注文（CSV を出力した注文も）の仮引当は、段5の在庫の取り込みで「反映済みの CSV 出力」を
+選ぶまで残る（それまで在庫を押さえ続ける）。デモや `smoke.sh` を同じ会社で繰り返すと、引当できる数が
+減り続け、在庫係が「在庫が足りません」で止まるようになる。デモ用の会社でだけ、次の SQL で確定した
+注文の仮引当を戻す（最終承認待ちなど、確定していない注文の仮引当は残す）。Cloud SQL Auth Proxy
+（`config.sh` の `start_proxy`、`127.0.0.1:15432`）を立て、`juhacchu_operator`（パスワードは Secret
+Manager の `db-operator-password`）で psql からつなぐ。本番の会社では使わない。
+
+```sql
+-- juhacchu_operator（BYPASSRLS）で実行する。:'tenant' はデモ用の会社の ID（psql -v tenant=<uuid>）
+UPDATE allocations SET cleared_at = now()
+ WHERE tenant_id = :'tenant' AND cleared_at IS NULL
+   AND order_id IN (SELECT id FROM orders WHERE tenant_id = :'tenant' AND status = 'confirmed');
+```
 
 ## 注意
 
