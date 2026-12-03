@@ -12,6 +12,8 @@ MakeTenant = Callable[[str], UUID]
 MakeOrder = Callable[[UUID], UUID]
 
 TABLES = ("tenants", "users", "documents", "orders", "stage_runs", "outbox")
+NEW_TABLES = ("customers", "products", "order_lines", "reviews", "reply_drafts", "exports")
+ALL_TABLES = TABLES + NEW_TABLES
 
 
 def test_tenant_sees_only_own_rows(
@@ -150,9 +152,11 @@ def test_every_table_has_forced_rls_and_is_owned_by_migrator(migrator_engine: En
         assert (enabled, forced, owner) == (True, True, "juhacchu_migrator"), name
 
 
-def test_app_has_select_insert_update_but_not_delete(migrator_engine: Engine) -> None:
+def test_app_has_select_insert_update_and_delete_only_on_order_lines(
+    migrator_engine: Engine,
+) -> None:
     with migrator_engine.begin() as c:
-        for table in TABLES:
+        for table in ALL_TABLES:
             privs = {
                 p: c.execute(
                     text("select has_table_privilege('juhacchu_app', :t, :p)"),
@@ -164,7 +168,7 @@ def test_app_has_select_insert_update_but_not_delete(migrator_engine: Engine) ->
                 "SELECT": True,
                 "INSERT": True,
                 "UPDATE": True,
-                "DELETE": False,
+                "DELETE": table == "order_lines",
                 "TRUNCATE": False,
             }, table
 
@@ -201,10 +205,10 @@ def test_models_match_migration(migrator_engine: Engine) -> None:
     for table in Base.metadata.sorted_tables:
         db_columns = {c["name"] for c in insp.get_columns(table.name)}
         assert db_columns == {c.name for c in table.columns}, table.name
-    assert {t.name for t in Base.metadata.sorted_tables} == set(TABLES)
+    assert {t.name for t in Base.metadata.sorted_tables} == set(ALL_TABLES)
 
 
-TENANT_COLUMN = {t: ("id" if t == "tenants" else "tenant_id") for t in TABLES}
+TENANT_COLUMN = {t: ("id" if t == "tenants" else "tenant_id") for t in ALL_TABLES}
 
 
 @pytest.fixture
@@ -266,9 +270,9 @@ def test_policy_set_is_exactly_tenant_isolation_plus_gated_list_tenant_ids(
             )
         ).all()
     policies = {(r[0], r[1]): r[2:] for r in rows}
-    expected_keys = {(t, "tenant_isolation") for t in TABLES} | {("tenants", "list_tenant_ids")}
+    expected_keys = {(t, "tenant_isolation") for t in ALL_TABLES} | {("tenants", "list_tenant_ids")}
     assert set(policies) == expected_keys
-    for table in TABLES:
+    for table in ALL_TABLES:
         permissive, roles, cmd, qual, with_check = policies[(table, "tenant_isolation")]
         current = "(NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid"
         cond = f"({TENANT_COLUMN[table]} = {current})"
@@ -287,3 +291,162 @@ def test_policy_set_is_exactly_tenant_isolation_plus_gated_list_tenant_ids(
         "(SESSION_USER <> CURRENT_USER)",
         None,
     )
+
+
+# ---- 段2で足した6つのテーブル ----
+
+
+def _populate_new_tables(operator_engine: Engine, tenant: UUID, order: UUID, user_id: str) -> None:
+    with operator_engine.begin() as c:
+        customer = c.execute(
+            text(
+                "INSERT INTO customers (tenant_id, code, name) VALUES (:t, 'C1', 'n') RETURNING id"
+            ),
+            {"t": tenant},
+        ).scalar_one()
+        product = c.execute(
+            text(
+                "INSERT INTO products (tenant_id, code, name, unit, kind)"
+                " VALUES (:t, 'P1', 'n', '個', 'stock') RETURNING id"
+            ),
+            {"t": tenant},
+        ).scalar_one()
+        c.execute(
+            text(
+                "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name, product_id)"
+                " VALUES (:t, :o, 1, 'x', :p)"
+            ),
+            {"t": tenant, "o": order, "p": product},
+        )
+        c.execute(
+            text(
+                "INSERT INTO reviews (tenant_id, order_id, user_id, action, changes)"
+                " VALUES (:t, :o, :u, 'approve', '{}'::jsonb)"
+            ),
+            {"t": tenant, "o": order, "u": user_id},
+        )
+        c.execute(
+            text("INSERT INTO reply_drafts (tenant_id, order_id, body) VALUES (:t, :o, 'b')"),
+            {"t": tenant, "o": order},
+        )
+        export = c.execute(
+            text(
+                "INSERT INTO exports (tenant_id, created_by, encoding, columns, order_count)"
+                " VALUES (:t, :u, 'shift_jis', '[]'::jsonb, 1) RETURNING id"
+            ),
+            {"t": tenant, "u": user_id},
+        ).scalar_one()
+        c.execute(
+            text(
+                "UPDATE orders SET customer_id = :c, export_id = :e, confirmed_by = :u"
+                " WHERE id = :o"
+            ),
+            {"c": customer, "e": export, "u": user_id, "o": order},
+        )
+
+
+@pytest.fixture
+def two_tenants_with_new_rows(
+    operator_engine: Engine,
+    make_tenant: MakeTenant,
+    make_order: MakeOrder,
+    make_user: Callable[..., str],
+) -> tuple[UUID, UUID, UUID, UUID]:
+    """(会社A, 会社B, Aの注文, Bの注文)。両方に新しい6つのテーブルの行を作る。"""
+    out: list[UUID] = []
+    orders: list[UUID] = []
+    for name in ("A", "B"):
+        tenant = make_tenant(name)
+        order = make_order(tenant)
+        _populate_new_tables(operator_engine, tenant, order, make_user(tenant, "approver"))
+        out.append(tenant)
+        orders.append(order)
+    return out[0], out[1], orders[0], orders[1]
+
+
+def test_new_tables_force_rls(migrator_engine: Engine) -> None:
+    cond = "(tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)"
+    with migrator_engine.begin() as c:
+        rows = c.execute(
+            text(
+                "select c.relname, c.relrowsecurity, c.relforcerowsecurity,"
+                " pg_get_userbyid(c.relowner), p.qual, p.with_check"
+                " from pg_class c join pg_policies p"
+                "   on p.tablename = c.relname and p.policyname = 'tenant_isolation'"
+                " where c.relname = any(:names) and c.relkind = 'r'"
+            ),
+            {"names": list(NEW_TABLES)},
+        ).all()
+    assert {r[0] for r in rows} == set(NEW_TABLES)
+    for name, enabled, forced, owner, qual, with_check in rows:
+        assert (enabled, forced, owner, qual, with_check) == (
+            True,
+            True,
+            "juhacchu_migrator",
+            cond,
+            cond,
+        ), name
+
+
+@pytest.mark.parametrize("table", NEW_TABLES)
+def test_other_tenant_rows_invisible_on_new_tables(
+    app_engine: Engine, two_tenants_with_new_rows: tuple[UUID, UUID, UUID, UUID], table: str
+) -> None:
+    a, b, _, _ = two_tenants_with_new_rows
+    with tenant_session(app_engine, a) as s:
+        assert set(s.execute(text(f"select tenant_id from {table}")).scalars()) == {a}
+    with tenant_session(app_engine, b) as s:
+        assert set(s.execute(text(f"select tenant_id from {table}")).scalars()) == {b}
+    with app_engine.begin() as c:
+        assert c.execute(text(f"select count(*) from {table}")).scalar() == 0
+
+
+def test_cross_tenant_fk_rejected(
+    app_engine: Engine, two_tenants_with_new_rows: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    _, b, order_a, _ = two_tenants_with_new_rows
+    with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, b) as s:
+        s.execute(
+            text(
+                "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name)"
+                " VALUES (:t, :o, 2, 'x')"
+            ),
+            {"t": b, "o": order_a},
+        )
+    assert getattr(exc.value.orig, "sqlstate", None) == "23503"
+
+
+def test_app_can_delete_order_lines_only(
+    app_engine: Engine, two_tenants_with_new_rows: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    a, _, _, _ = two_tenants_with_new_rows
+    with tenant_session(app_engine, a) as s:
+        deleted = s.execute(text("delete from order_lines returning id")).all()
+        assert len(deleted) == 1
+    with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, a) as s:
+        s.execute(text("delete from orders"))
+    assert getattr(exc.value.orig, "sqlstate", None) == "42501"
+
+
+def test_users_email_unique_per_tenant(operator_engine: Engine, make_tenant: MakeTenant) -> None:
+    a, b = make_tenant("A"), make_tenant("B")
+    insert_user = text(
+        "INSERT INTO users (id, tenant_id, email, role, display_name)"
+        " VALUES (:id, :t, 'same@example.com', 'viewer', 'n')"
+    )
+    with operator_engine.begin() as c:
+        c.execute(insert_user, {"id": f"u-{uuid4().hex}", "t": a})
+        c.execute(insert_user, {"id": f"u-{uuid4().hex}", "t": b})
+    with pytest.raises(DBAPIError) as exc, operator_engine.begin() as c:
+        c.execute(insert_user, {"id": f"u-{uuid4().hex}", "t": a})
+    assert getattr(exc.value.orig, "sqlstate", None) == "23505"
+
+
+def test_outbox_unsent_partial_index_exists(migrator_engine: Engine) -> None:
+    with migrator_engine.begin() as c:
+        defs = (
+            c.execute(text("select indexdef from pg_indexes where tablename = 'outbox'"))
+            .scalars()
+            .all()
+        )
+    assert any("(tenant_id, created_at)" in d and "sent_at IS NULL" in d for d in defs)

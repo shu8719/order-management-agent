@@ -36,6 +36,8 @@
 
 ## 区切りの終わり
 
+段2以降の計画は `docs/superpowers/plans/` に置き、`docs/backend/step-N/plan.md` は作らない（判断）。
+
 1. `make check` を通す。
 2. `contract/` を変えたら、`make contract` を実行し、`cd ../../apps/web && pnpm contract:gen && pnpm check` まで通す。
 3. commit する。

@@ -3,7 +3,7 @@
 制約・RLS・権限はマイグレーションにだけ書く。列の一致は `tests/test_rls.py` で確かめる。
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -19,6 +19,7 @@ class Base(DeclarativeBase):
         datetime: DateTime(timezone=True),
         str: Text(),
         dict[str, Any]: JSONB(),
+        list[dict[str, Any]]: JSONB(),
         list[str]: JSONB(),
     }
 
@@ -72,6 +73,14 @@ class Order(Base):
     human_edited: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(server_default=_NOW)
     updated_at: Mapped[datetime] = mapped_column(server_default=_NOW)
+    customer_id: Mapped[UUID | None] = mapped_column(ForeignKey("customers.id"))
+    order_number: Mapped[str | None]
+    requested_date: Mapped[date | None]
+    header_confidence: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    attempt_floors: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    confirmed_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime | None]
+    export_id: Mapped[UUID | None] = mapped_column(ForeignKey("exports.id"))
 
 
 class StageRun(Base):
@@ -87,6 +96,11 @@ class StageRun(Base):
     outcome: Mapped[str | None]  # 'committed' | 'discarded' | 'failed'
     output: Mapped[dict[str, Any] | None]
     error: Mapped[str | None]
+    input: Mapped[dict[str, Any] | None]
+    model: Mapped[str | None]
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    duration_ms: Mapped[int | None]
 
 
 class Outbox(Base):
@@ -103,3 +117,83 @@ class Outbox(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=_NOW)
     sent_at: Mapped[datetime | None]
     last_error: Mapped[str | None]
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    code: Mapped[str]
+    name: Mapped[str]
+    fax: Mapped[str | None]
+    email: Mapped[str | None]
+
+
+class Product(Base):
+    __tablename__ = "products"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    code: Mapped[str]
+    name: Mapped[str]
+    unit: Mapped[str]
+    unit_price: Mapped[int | None]
+    kind: Mapped[str]  # 'stock' | 'make_to_order'（DB の CHECK）
+    lead_time_days: Mapped[int | None]
+
+
+class OrderLine(Base):
+    __tablename__ = "order_lines"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"))
+    line_no: Mapped[int]
+    raw_name: Mapped[str]
+    raw_code: Mapped[str | None]
+    quantity: Mapped[int | None]
+    unit: Mapped[str | None]
+    unit_price: Mapped[int | None]
+    product_id: Mapped[UUID | None] = mapped_column(ForeignKey("products.id"))
+    reply_date: Mapped[date | None]
+    confidence: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    match_candidates: Mapped[list[dict[str, Any]]] = mapped_column(
+        server_default=text("'[]'::jsonb")
+    )
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str]  # 'approve' | 'reject' | 'retry'（DB の CHECK）
+    changes: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    comment: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=_NOW)
+
+
+class ReplyDraft(Base):
+    __tablename__ = "reply_drafts"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"))
+    body: Mapped[str]
+    updated_at: Mapped[datetime] = mapped_column(server_default=_NOW)
+
+
+class Export(Base):
+    __tablename__ = "exports"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=_NOW)
+    encoding: Mapped[str]  # 'shift_jis' | 'utf-8-sig'（DB の CHECK）
+    columns: Mapped[list[str]]  # 出力した時点の列の並び
+    order_count: Mapped[int]
+    reflected_in_import_id: Mapped[UUID | None]
