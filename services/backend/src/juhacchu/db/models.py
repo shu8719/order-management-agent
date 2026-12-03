@@ -166,6 +166,8 @@ class OrderLine(Base):
         server_default=text("'[]'::jsonb")
     )
     product_locked: Mapped[bool] = mapped_column(server_default=text("false"))  # 人が品番を決めた
+    # 人が承認で回答納期を入れた（在庫係は上書きしない）
+    reply_date_locked: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class Review(Base):

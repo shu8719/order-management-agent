@@ -9,10 +9,11 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
 from juhacchu.contract.api_schemas import ApproveRequest, HeaderEdit, LineEdit
 from juhacchu.db.models import Order, OrderLine
-from juhacchu.orders.edits import InvalidEdit, restart_stage
+from juhacchu.orders.edits import InvalidEdit, apply_edits, restart_stage
 from juhacchu.pipeline.stages import Stage
 
 CUSTOMER = uuid4()
@@ -53,7 +54,11 @@ def _req(
         pytest.param(None, [{"line_no": 1, "quantity": 12}], Stage.allocation, id="quantity"),
         pytest.param(None, [{"line_no": 1, "unit": "箱"}], Stage.allocation, id="unit"),
         pytest.param({"requested_date": "2026-12-25"}, [], Stage.allocation, id="requested_date"),
-        pytest.param(None, [{"line_no": 2, "product_id": PRODUCT}], None, id="product_from_null"),
+        # 品番が決まっていなかった行で品番を選ぶ: まだ引き当てていないので在庫から（照合で止まって
+        # いた注文は、止まった段階の次（在庫）からの再開で変わらない）
+        pytest.param(
+            None, [{"line_no": 2, "product_id": PRODUCT}], Stage.allocation, id="product_from_null"
+        ),
         pytest.param(
             None, [{"line_no": 1, "product_id": OTHER}], Stage.allocation, id="product_to_other"
         ),
@@ -127,3 +132,16 @@ def test_edit_fields_document_null_handling() -> None:
     assert "null" in line["reply_date"]["description"]
     for props, field in [(line, "quantity"), (header, "customer_id")]:
         assert "422" in props[field]["description"], field
+
+
+def test_human_reply_date_locks_and_clearing_unlocks() -> None:
+    """人が回答納期を入れた明細には印を付け（在庫係が上書きしない）、消したら印も外す。"""
+    order, lines = _order(), _lines()
+    lines[1].reply_date_locked = False
+    session = Session()  # 回答納期だけの修正では DB を読まない
+
+    apply_edits(session, order, lines, _req(lines=[{"line_no": 2, "reply_date": "2026-12-24"}]))
+    assert (lines[1].reply_date, lines[1].reply_date_locked) == (date(2026, 12, 24), True)
+
+    apply_edits(session, order, lines, _req(lines=[{"line_no": 2, "reply_date": None}]))
+    assert (lines[1].reply_date, lines[1].reply_date_locked) == (None, False)

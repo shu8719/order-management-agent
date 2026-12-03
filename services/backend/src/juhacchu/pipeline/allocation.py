@@ -15,21 +15,22 @@ handler は何も読まず、すべてを書き込みのトランザクション
    - 受注生産品: 受信日（日本時間）+ 製作日数（営業日）を回答納期の案にし、希望納期に
      間に合わなければ止める。
 
-回答納期: 人が承認で入れた回答納期（`reviews.changes` の最新の値と同じもの）はそのまま残す。
-それ以外は在庫係が毎回決め直す（引き当てた在庫品は希望納期、無ければ受信日の翌営業日。
-受注生産品は案の日。止めた在庫品は空にして、人が決める）。
+回答納期: 人が承認で入れた回答納期（`reply_date_locked`）はそのまま残す。それ以外は在庫係が
+毎回決め直す（引き当てた在庫品は希望納期、無ければ受信日の翌営業日。受注生産品は案の日。
+止めた在庫品は空にして、人が決める）。人の回答納期がある明細が足りない・間に合わないときは、
+その日でよいかを確かめてもらう文にする。
 """
 
 from collections.abc import Collection, Sequence
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from juhacchu.db.models import Allocation, Document, Inventory, Order, OrderLine, Product, Review
+from juhacchu.db.models import Allocation, Document, Inventory, Order, OrderLine, Product
 from juhacchu.pipeline.business_days import add_business_days
 from juhacchu.pipeline.handlers import StageContext, StageHandler, StageResult
 from juhacchu.tenants.settings import load_settings
@@ -48,17 +49,26 @@ def no_inventory(line_no: int) -> str:
     return f"{line_no}行目は在庫情報がありません。回答納期を決めてください。"
 
 
-def shortage(line_no: int, name: str, needed: int, available: int) -> str:
+def _ask(entered: date | None) -> str:
+    """止まった理由の2文目。人の回答納期があれば、その日でよいかを確かめてもらう。"""
+    if entered is None:
+        return "回答納期を決めてください。"
+    return f"入力済みの回答納期（{_date(entered)}）でよいか確かめてください。"
+
+
+def shortage(
+    line_no: int, name: str, needed: int, available: int, entered: date | None = None
+) -> str:
     return (
         f"{line_no}行目の{name}は在庫が足りません（必要 {needed:,}、引当できる数 {available:,}）。"
-        "回答納期を決めてください。"
+        + _ask(entered)
     )
 
 
-def too_late(line_no: int, earliest: date) -> str:
+def too_late(line_no: int, earliest: date, entered: date | None = None) -> str:
     return (
         f"{line_no}行目は製作日数を足すと希望納期に間に合いません（最短 {_date(earliest)}）。"
-        "回答納期を決めてください。"
+        + _ask(entered)
     )
 
 
@@ -114,22 +124,6 @@ def _lock_available(
     return {pid: q - used.get(pid, 0) for pid, q in on_hand.items()}
 
 
-def _human_reply_dates(session: Session, order_id: UUID) -> dict[int, str | None]:
-    """行番号 → 人が承認で最後に入れた回答納期（ISO 形式。消したなら None）。"""
-    found: dict[int, str | None] = {}
-    changes_rows = session.scalars(
-        select(Review.changes)
-        .where(Review.order_id == order_id, Review.action == "approve")
-        .order_by(Review.created_at, Review.id)
-    )
-    for changes in changes_rows:
-        lines: list[dict[str, Any]] = changes.get("lines", [])
-        for line in lines:
-            if "reply_date" in line:
-                found[int(line["line_no"])] = line["reply_date"]["after"]
-    return found
-
-
 def _allocate(
     session: Session, order: Order, now: datetime, output: dict[str, object]
 ) -> list[str]:
@@ -154,7 +148,6 @@ def _allocate(
         pid for pid in product_ids if manage_inventory and products[pid].kind == "stock"
     )
     available = _lock_available(session, order.tenant_id, stock_ids)
-    human = _human_reply_dates(session, order.id)
 
     reasons: list[str] = []
     out_lines: list[dict[str, object]] = []
@@ -166,9 +159,7 @@ def _allocate(
         if quantity is None:  # 読取の理由で止まっているはず
             continue
         product = products[line.product_id]
-        by_human = (
-            line.reply_date is not None and human.get(line.line_no) == line.reply_date.isoformat()
-        )
+        entered = line.reply_date if line.reply_date_locked else None  # 人が入れた回答納期
         proposal: date | None = None
         allocated: int | None = None
         before = available.get(product.id)
@@ -190,14 +181,16 @@ def _allocate(
                 allocated = quantity
                 proposal = order.requested_date or add_business_days(received, 1)
             else:
-                reasons.append(shortage(line.line_no, product.name, quantity, max(before, 0)))
+                reasons.append(
+                    shortage(line.line_no, product.name, quantity, max(before, 0), entered)
+                )
         elif product.lead_time_days is None:
             reasons.append(no_lead_time(line.line_no))
         else:
             proposal = add_business_days(received, product.lead_time_days)
             if order.requested_date is not None and proposal > order.requested_date:
-                reasons.append(too_late(line.line_no, proposal))
-        if not by_human:
+                reasons.append(too_late(line.line_no, proposal, entered))
+        if entered is None:
             line.reply_date = proposal
         out_lines.append(
             {

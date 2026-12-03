@@ -71,7 +71,7 @@ describe('changesOf (直した項目)', () => {
     expect(changesOf(original, draft)).toMatchObject({ changed: true, calc: false });
   });
 
-  it('品番が決まっていなかった行で候補を選ぶのは、止まった理由の解消で、計算に関わる修正にしない', () => {
+  it('品番が決まっていなかった行で品番を選ぶのも計算に関わる修正 (まだ引き当てていないので在庫係から)', () => {
     const unmatched: OrderDraft = {
       ...original,
       lines: original.lines.map((l) =>
@@ -81,13 +81,18 @@ describe('changesOf (直した項目)', () => {
     const chosen = editLine(1, { productId: 'p1', productCode: 'HB-M8-30' });
     expect(changesOf(unmatched, chosen)).toMatchObject({
       changed: true,
-      calc: false,
+      calc: true,
       changedLines: [1],
     });
-    expect(approvalButton('needs_review', changesOf(unmatched, chosen))).toEqual({
-      kind: 'resume',
-      label: '承認して再開',
+    expect(approvalButton('awaiting_approval', changesOf(unmatched, chosen))).toEqual({
+      kind: 'recompute',
+      label: '修正して再計算',
     });
+    expect(approvalButton('needs_review', changesOf(unmatched, chosen))).toEqual({
+      kind: 'recompute',
+      label: '修正して再計算',
+    });
+    expect(restartStageOf(changesOf(unmatched, chosen))).toBe('allocation');
   });
 
   it('直した明細の行番号を返す', () => {

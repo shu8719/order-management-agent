@@ -116,13 +116,12 @@ export function applyEdits(
   };
 }
 
-// 計算に関わる修正か (数量・単位・品番の変更・希望納期・取引先)。品番が決まっていなかった行で候補を選ぶのは含めない
-function isCalc(detail: OrderDetail, input: ApproveInput): boolean {
-  const lineCalc = input.lineEdits.some((edit) => {
-    const before = detail.lines.find((l) => l.line_no === edit.line_no);
-    const productChanged = edit.product_id !== undefined && before?.product_id !== null;
-    return productChanged || edit.quantity !== undefined || edit.unit !== undefined;
-  });
+// 計算に関わる修正か (数量・単位・品番・希望納期・取引先)。品番が決まっていなかった行で品番を選ぶのも含める
+function isCalc(input: ApproveInput): boolean {
+  const lineCalc = input.lineEdits.some(
+    (edit) =>
+      edit.product_id !== undefined || edit.quantity !== undefined || edit.unit !== undefined,
+  );
   const header = input.headerEdit ?? {};
   return lineCalc || header.customer_id !== undefined || header.requested_date !== undefined;
 }
@@ -131,9 +130,20 @@ function nextStage(stage: OrderSummary['stage']): OrderSummary['stage'] {
   return stages[stages.indexOf(stage) + 1] ?? 'done';
 }
 
+// services/backend の orders/actions.py `approve` と同じ: needs_review は常に再開 (止まった段階の次と、
+// 直した内容からやり直す段階のうち前のほうから)、awaiting_approval は計算に関わる修正ならやり直す
 function outcomeOf(summary: OrderSummary, calc: boolean): ApproveResult['outcome'] {
-  if (calc) return 'recomputing';
-  return summary.status === 'needs_review' ? 'resumed' : 'confirmed';
+  if (summary.status === 'needs_review') return 'resumed';
+  return calc ? 'recomputing' : 'confirmed';
+}
+
+function restartStage(input: ApproveInput): OrderSummary['stage'] | null {
+  if (input.headerEdit?.customer_id !== undefined) return 'matching';
+  return isCalc(input) ? 'allocation' : null;
+}
+
+function earlier(a: OrderSummary['stage'], b: OrderSummary['stage'] | null): OrderSummary['stage'] {
+  return b !== null && stages.indexOf(b) < stages.indexOf(a) ? b : a;
 }
 
 function nextSummary(
@@ -150,12 +160,9 @@ function nextSummary(
     batchApprovable: false,
   };
   if (outcome === 'confirmed') return { ...base, status: 'confirmed' };
+  const restart = restartStage(input);
   const stage =
-    outcome === 'resumed'
-      ? nextStage(summary.stage)
-      : input.headerEdit?.customer_id !== undefined
-        ? 'matching'
-        : 'allocation';
+    outcome === 'resumed' ? earlier(nextStage(summary.stage), restart) : (restart ?? 'allocation');
   return { ...base, stage, status: 'processing', progressText: null };
 }
 
@@ -179,7 +186,7 @@ export function approveOrder(
   now: Temporal.Instant,
 ): ReviewOperationResult<ApproveResult> {
   checkVersion(summary, input.version);
-  const outcome = outcomeOf(summary, isCalc(detail, input));
+  const outcome = outcomeOf(summary, isCalc(input));
   const next = nextSummary(summary, outcome, input, now);
   const edited = {
     ...applyEdits(detail, input, catalog),

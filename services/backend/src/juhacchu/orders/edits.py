@@ -53,8 +53,8 @@ def restart_stage(order: Order, lines: Sequence[OrderLine], edits: ApproveReques
     """修正からやり直す段階。やり直しの要らない修正だけ（または修正なし）なら None。
 
     - 取引先 → 照合（取引先ごとの別名・過去平均が変わる）
-    - 数量・単位・希望納期、すでに決まっていた品番を別の品番に → 在庫
-    - 品番が決まっていなかった行で品番を選ぶ・品名・注文番号・回答納期 → やり直さない
+    - 数量・単位・希望納期・品番（決まっていなかった行で選ぶのも。まだ引き当てていないため）→ 在庫
+    - 品名・注文番号・回答納期 → やり直さない
     - 複数に当たれば、いちばん前の段階
     """
     by_no = _lines_by_no(lines, edits)
@@ -67,8 +67,11 @@ def restart_stage(order: Order, lines: Sequence[OrderLine], edits: ApproveReques
             found.append(Stage.allocation)
     for e in edits.line_edits:
         line = by_no[e.line_no]
-        product_changed = line.product_id is not None and _changed(e.product_id, line.product_id)
-        if product_changed or _changed(e.quantity, line.quantity) or _changed(e.unit, line.unit):
+        if (
+            _changed(e.product_id, line.product_id)
+            or _changed(e.quantity, line.quantity)
+            or _changed(e.unit, line.unit)
+        ):
             found.append(Stage.allocation)
     return earliest(*found)
 
@@ -140,6 +143,8 @@ def apply_edits(
         if "reply_date" in e.model_fields_set and e.reply_date != line.reply_date:
             diff |= _diff("reply_date", line.reply_date, e.reply_date)
             line.reply_date = e.reply_date
+            # 人が入れた回答納期は在庫係が上書きしない。消したら在庫係の案に戻す
+            line.reply_date_locked = e.reply_date is not None
         if diff:
             line_changes.append({"line_no": e.line_no, **diff})
     if line_changes:

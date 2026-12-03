@@ -44,10 +44,14 @@ function differs<T>(a: T, b: T, fields: readonly (keyof T)[]): boolean {
   return fields.some((field) => a[field] !== b[field]);
 }
 
-// 計算に関わる明細の修正。品番が決まっていなかった行で候補を選ぶのは、止まった理由の解消なので含めない
+// 計算に関わる明細の修正。品番が決まっていなかった行で品番を選ぶのも含める (まだ引き当てていないので、
+// 在庫係からやり直す。services/backend の orders/edits.py `restart_stage` と同じ判定)
 function calcLineChange(before: LineDraft, line: LineDraft): boolean {
-  const productChanged = before.productId !== null && before.productId !== line.productId;
-  return productChanged || before.quantity !== line.quantity || before.unit !== line.unit;
+  return (
+    before.productId !== line.productId ||
+    before.quantity !== line.quantity ||
+    before.unit !== line.unit
+  );
 }
 
 /** 元の内容と比べて、直した項目を調べる。 */

@@ -6,7 +6,7 @@ from sqlalchemy import Engine, insert, inspect, select, text
 from sqlalchemy.exc import DBAPIError
 
 from juhacchu.db.engine import list_tenant_ids, tenant_session
-from juhacchu.db.models import Base, Document, Order
+from juhacchu.db.models import Base, Document, Order, OrderLine
 
 MakeTenant = Callable[[str], UUID]
 MakeOrder = Callable[[UUID], UUID]
@@ -569,6 +569,20 @@ def test_stage3_columns_and_indexes(migrator_engine: Engine) -> None:
     assert tuple(locked) == ("boolean", "NO", "false")
     assert any("(tenant_id, product_id)" in d and "cleared_at IS NULL" in d for d in alloc_idx)
     assert any("(tenant_id, product_id, date)" in d for d in inbound_idx)
+
+
+def test_reply_date_locked_column(migrator_engine: Engine) -> None:
+    """人が入れた回答納期の印（0006）。在庫係は印の付いた回答納期を上書きしない。"""
+    with migrator_engine.begin() as c:
+        locked = c.execute(
+            text(
+                "select data_type, is_nullable, column_default from information_schema.columns"
+                " where table_name = 'order_lines' and column_name = 'reply_date_locked'"
+            )
+        ).one_or_none()
+    assert locked is not None
+    assert tuple(locked) == ("boolean", "NO", "false")
+    assert "reply_date_locked" in OrderLine.__table__.columns
 
 
 def test_cross_tenant_fk_rejected(

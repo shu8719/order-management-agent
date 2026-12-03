@@ -285,15 +285,10 @@ def test_approve_awaiting_with_name_only_edit_confirms_and_marks_edited(
     world.upload()
     drive(world)
     add_lines(operator_engine, world, add_product(operator_engine, world.tenant_id))
-    product = add_product(operator_engine, world.tenant_id)
 
     r = approve(
         world,
-        lines=[
-            {"line_no": 1, "raw_name": "六角ボルト", "reply_date": "2026-12-24"},
-            # 品番が決まっていなかった行で品番を選ぶのは、計算に関わる修正ではない
-            {"line_no": 2, "product_id": str(product)},
-        ],
+        lines=[{"line_no": 1, "raw_name": "六角ボルト", "reply_date": "2026-12-24"}],
         header={"order_number": "PO-9"},
     )
 
@@ -303,7 +298,6 @@ def test_approve_awaiting_with_name_only_edit_confirms_and_marks_edited(
     assert (o.status, o.human_edited, o.order_number) == ("confirmed", True, "PO-9")
     lines = {ln["line_no"]: ln for ln in r.json()["order"]["lines"]}
     assert (lines[1]["raw_name"], lines[1]["reply_date"]) == ("六角ボルト", "2026-12-24")
-    assert lines[2]["product_id"] == str(product)
     [review] = reviews(operator_engine, o.id)
     assert review.action == "approve"
     assert review.changes["header"] == {"order_number": {"before": None, "after": "PO-9"}}
@@ -313,7 +307,6 @@ def test_approve_awaiting_with_name_only_edit_confirms_and_marks_edited(
             "raw_name": {"before": "ボルト", "after": "六角ボルト"},
             "reply_date": {"before": None, "after": "2026-12-24"},
         },
-        {"line_no": 2, "product_id": {"before": None, "after": str(product)}},
     ]
 
 

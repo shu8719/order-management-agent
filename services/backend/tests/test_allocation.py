@@ -93,7 +93,10 @@ class A:
         requested_date: date | None = None,
         received_at: datetime = RECEIVED,
     ) -> UUID:
-        """在庫の段階の `queued` まで進んだ注文を作る。明細は (品番, 数量[, 回答納期])。"""
+        """在庫の段階の `queued` まで進んだ注文を作る。
+
+        明細は (品番, 数量[, 人が入れた回答納期])。回答納期があれば `reply_date_locked` も付ける。
+        """
         t = self.world.tenant_id
         with self.db.begin() as c:
             no = c.execute(
@@ -124,8 +127,9 @@ class A:
                 c.execute(
                     text(
                         "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name,"
-                        " quantity, unit, product_id, reply_date)"
-                        " VALUES (:t, :o, :n, :name, :q, '個', :p, :rd)"
+                        " quantity, unit, product_id, reply_date, reply_date_locked)"
+                        " VALUES (:t, :o, :n, :name, :q, '個', :p, :rd,"
+                        " CAST(:rd AS date) IS NOT NULL)"
                     ),
                     {
                         "t": t,
@@ -159,6 +163,16 @@ class A:
         with self.db.begin() as c:
             c.execute(
                 text("UPDATE orders SET stage = 'allocation', status = 'queued' WHERE id = :o"),
+                {"o": order_id},
+            )
+
+    def awaiting(self, order_id: UUID) -> None:
+        """回答まで終えて最終承認待ちにする（回答係は素通りの代わり）。"""
+        with self.db.begin() as c:
+            c.execute(
+                text(
+                    "UPDATE orders SET stage = 'done', status = 'awaiting_approval' WHERE id = :o"
+                ),
                 {"o": order_id},
             )
 
@@ -488,3 +502,91 @@ def test_human_reply_date_is_kept(a: A) -> None:
         date(2026, 12, 21),  # 人が入れた回答納期（希望納期より優先）
     ]
     assert [(r.line_no, r.quantity) for r in a.allocations(order)] == [(1, 10), (3, 100)]
+
+
+def test_same_product_on_two_lines_counts_the_first_line(a: A) -> None:
+    bolt = a.product("六角ボルト", on_hand=10)
+    order = a.order((bolt, 6), (bolt, 6))
+
+    assert a.run(order) == "committed"
+
+    assert [(r.line_no, r.quantity) for r in a.allocations(order)] == [(1, 6)]
+    assert a.state(order).review_reasons == [
+        "2行目の六角ボルトは在庫が足りません（必要 6、引当できる数 4）。回答納期を決めてください。"
+    ]
+    assert a.provisional(bolt) == 6
+
+
+def test_product_chosen_at_allocation_stop_is_allocated(a: A) -> None:
+    """在庫係が「品番が決まっていません」で止めた明細に人が品番を選ぶと、在庫係からやり直す。"""
+    bolt = a.product("六角ボルト", on_hand=10)
+    nut = a.product("六角ナット", on_hand=2)
+    enough, short = a.order((None, 5)), a.order((None, 5))
+    for order in (enough, short):
+        assert a.run(order) == "committed"
+        assert a.state(order).review_reasons == [
+            "1行目の品番が決まっていません。品番を選んでください。"
+        ]
+
+    for order, product in ((enough, bolt), (short, nut)):
+        outcome = a.approve(
+            order,
+            ApproveRequest(
+                version=a.state(order).version,
+                line_edits=[LineEdit(line_no=1, product_id=product)],
+            ),
+        )
+        assert outcome == "resumed"
+        assert (a.state(order).stage, a.state(order).status) == ("allocation", "queued")
+        assert a.run(order) == "committed"
+
+    assert a.state(enough).status == "queued"
+    assert [(r.line_no, r.product_id, r.quantity) for r in a.allocations(enough)] == [(1, bolt, 5)]
+    assert a.state(short).review_reasons == [
+        "1行目の六角ナットは在庫が足りません（必要 5、引当できる数 2）。回答納期を決めてください。"
+    ]
+    assert a.allocations(short) == []
+
+
+def test_locked_reply_date_changes_the_reason(a: A) -> None:
+    """人が回答納期を入れてある明細が足りない・間に合わないときは、その日でよいかを確かめてもらう。"""
+    bolt = a.product("六角ボルト", on_hand=1)
+    made = a.product("特注金具", kind="make_to_order", lead_time_days=5)
+    order = a.order(
+        (bolt, 5, date(2026, 12, 21)),
+        (made, 1, date(2026, 12, 24)),
+        requested_date=date(2026, 12, 10),
+    )
+
+    assert a.run(order) == "committed"
+
+    assert a.state(order).review_reasons == [
+        "1行目の六角ボルトは在庫が足りません（必要 5、引当できる数 1）。"
+        "入力済みの回答納期（2026年12月21日）でよいか確かめてください。",
+        "2行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月11日）。"
+        "入力済みの回答納期（2026年12月24日）でよいか確かめてください。",
+    ]
+    assert [ln.reply_date for ln in a.lines(order)] == [date(2026, 12, 21), date(2026, 12, 24)]
+    assert a.allocations(order) == []
+
+
+def test_cleared_reply_date_returns_to_the_clerks_proposal(a: A) -> None:
+    made = a.product("特注金具", kind="make_to_order", lead_time_days=5)
+    order = a.order((made, 1, date(2026, 12, 24)), requested_date=date(2026, 12, 20))
+    assert a.run(order) == "committed"
+    assert a.lines(order)[0].reply_date == date(2026, 12, 24)  # 人の回答納期のまま
+
+    # 最終承認待ちで、人が回答納期を消し、数量を直して承認 → 在庫からやり直す
+    a.awaiting(order)
+    outcome = a.approve(
+        order,
+        ApproveRequest(
+            version=a.state(order).version,
+            line_edits=[LineEdit(line_no=1, quantity=2, reply_date=None)],
+        ),
+    )
+    assert outcome == "recomputing"
+    assert a.run(order) == "committed"
+
+    [line] = a.lines(order)
+    assert (line.reply_date, line.reply_date_locked) == (date(2026, 12, 11), False)  # 案に戻る
