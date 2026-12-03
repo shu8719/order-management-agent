@@ -9,11 +9,14 @@ Google の認証は、Cloud Run に付けたサービスアカウント（ADC）
 
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
 
 from fastapi import FastAPI
 
 from juhacchu.adapters import build_blob_store, build_summary_store, build_task_queue
+from juhacchu.adapters.local import HttpTaskQueue, LocalBlobStore
 from juhacchu.api.app import ApiDeps, create_api
+from juhacchu.api.root import create_root
 from juhacchu.db.engine import make_engine
 from juhacchu.settings import Settings
 from juhacchu.worker.app import WorkerDeps, create_worker
@@ -36,7 +39,25 @@ def _init_firebase(settings: Settings) -> None:
         )
 
 
+# 手元の署名つき URL の鍵。手元の開発専用（本番では使われない）。
+_LOCAL_SIGNING_KEY = b"juhacchu-local-dev-signing-key"
+
+
+def _is_local(settings: Settings) -> bool:
+    return settings.environment == "local"
+
+
+def _local_blobs(settings: Settings) -> LocalBlobStore:
+    return LocalBlobStore(Path(settings.local_dir) / "blobs", _LOCAL_SIGNING_KEY, "/api")
+
+
+def _local_tasks(settings: Settings) -> HttpTaskQueue:
+    return HttpTaskQueue(settings.worker_url, settings.max_task_attempts)
+
+
 def build_api_deps(settings: Settings) -> ApiDeps:
+    if _is_local(settings):
+        return _build_local_api_deps(settings)
     settings.require(*_COMMON, *_TASKS, "firebase_web_api_key")
     _init_firebase(settings)
     from juhacchu.adapters.firebase_identity import FirebaseIdentityAdmin
@@ -54,7 +75,36 @@ def build_api_deps(settings: Settings) -> ApiDeps:
     )
 
 
+def _build_local_api_deps(settings: Settings) -> ApiDeps:
+    """手元: GCS・Cloud Tasks の代わりにファイルと HTTP。Firestore・Auth はエミュレータ。"""
+    settings.require("database_url", "project_id", "worker_url")
+    _init_firebase(settings)
+    from juhacchu.adapters.firebase_identity import FirebaseIdentityAdmin
+    from juhacchu.auth.verifier import FirebaseTokenVerifier
+
+    return ApiDeps(
+        engine=make_engine(settings.database_url),
+        blobs=_local_blobs(settings),
+        tasks=_local_tasks(settings),
+        summaries=build_summary_store(settings),
+        identity=FirebaseIdentityAdmin(settings.firebase_web_api_key),
+        clock=SystemClock(),
+        verifier=FirebaseTokenVerifier(),
+        settings=settings,
+    )
+
+
 def build_worker_deps(settings: Settings) -> WorkerDeps:
+    if _is_local(settings):
+        settings.require("database_url", "project_id", "worker_url")
+        return WorkerDeps(
+            engine=make_engine(settings.database_url),
+            blobs=_local_blobs(settings),
+            tasks=_local_tasks(settings),
+            summaries=build_summary_store(settings),
+            clock=SystemClock(),
+            settings=settings,
+        )
     settings.require(*_COMMON, *_TASKS)
     return WorkerDeps(
         engine=make_engine(settings.database_url),
@@ -68,7 +118,7 @@ def build_worker_deps(settings: Settings) -> WorkerDeps:
 
 def api_app() -> FastAPI:
     logging.basicConfig(level=logging.INFO)
-    return create_api(build_api_deps(Settings()))
+    return create_root(create_api(build_api_deps(Settings())))
 
 
 def worker_app() -> FastAPI:

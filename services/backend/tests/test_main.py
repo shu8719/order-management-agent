@@ -86,7 +86,7 @@ def test_blob_store_requires_bucket() -> None:
 def test_api_deps_fail_fast_on_missing_settings() -> None:
     """GCP の client を作る前に、足りない設定をまとめて知らせる。"""
     with pytest.raises(MissingSettings) as e:
-        build_api_deps(Settings())
+        build_api_deps(Settings(environment="prod"))
     assert set(e.value.names) >= {
         "database_url",
         "project_id",
@@ -101,7 +101,7 @@ def test_api_deps_fail_fast_on_missing_settings() -> None:
 
 def test_worker_deps_fail_fast_on_missing_settings() -> None:
     with pytest.raises(MissingSettings) as e:
-        build_worker_deps(Settings())
+        build_worker_deps(Settings(environment="prod"))
     assert "firebase_web_api_key" not in e.value.names
     assert set(e.value.names) >= {"database_url", "project_id", "region", "worker_url"}
 

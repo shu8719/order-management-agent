@@ -30,6 +30,21 @@
 - `contract/openapi.json` と `contract/firestore.schema.json` は `make contract` で出力する。Firestore の文書は camelCase、API は snake_case。
 - 時刻は UTC・tz 付きで扱い、`Clock` ポート経由で取る。
 
+## 手元での動かし方
+
+api は `/api` の下に置かれる（worker は根のまま）。`contract/openapi.json` は接頭辞なしのパスのまま。
+
+```
+docker compose up -d postgres                                   # リポジトリの根で
+./infra/firestore/node_modules/.bin/firebase emulators:start \
+    --project demo-juhacchu --only auth,firestore               # 別の端末で
+uv run python scripts/dev.py setup    # 初回: DB ユーザー3つ・拡張・マイグレーション（juhacchu_migrator で実行）
+uv run python scripts/dev.py seed     # 初回: 会社「大阪精機（開発用）」・取引先3社・品番5件・利用者3人（password123）
+uv run python scripts/dev.py          # api :8000 / worker :8001 / 1分ごとの見回りを起動
+```
+
+`environment == "local"`（既定）のとき、GCS の代わりに `.local/blobs/`（`LocalBlobStore`）、Cloud Tasks の代わりに worker への HTTP（`HttpTaskQueue`）を使い、Firestore・Firebase Auth はエミュレータにつなぐ。足りないもの（DB・エミュレータ）は、起動前に名前を挙げて知らせて止まる。確かめ方: Auth エミュレータの `signInWithPassword` で `sato@example.com` の ID トークンを取り、`POST http://127.0.0.1:8000/api/documents` に `tests/fixtures/order.pdf` を送る。
+
 ## 検査
 
 `make check`（`lint` → `type` → `test`）を通す。lint は ruff、型は pyright（strict）、テストは pytest。

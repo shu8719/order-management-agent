@@ -1,6 +1,8 @@
 # pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
 """IdentityAdmin の Firebase 実装（firebase-admin）。テストでは使わない（fake を使う）。"""
 
+import logging
+import os
 from uuid import UUID
 
 import firebase_admin  # pyright: ignore[reportMissingTypeStubs]
@@ -8,6 +10,8 @@ import httpx
 from firebase_admin import auth  # pyright: ignore[reportMissingTypeStubs]
 
 from juhacchu.auth.principal import Role
+
+logger = logging.getLogger(__name__)
 
 SEND_OOB_CODE_URL = "https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode"
 
@@ -35,6 +39,11 @@ class FirebaseIdentityAdmin:
 
     def send_password_setup(self, email: str) -> None:
         """Firebase の「パスワード再設定」メールのテンプレートで実際に送る（REST）。"""
+        if os.environ.get("FIREBASE_AUTH_EMULATOR_HOST"):
+            self._ensure_app()
+            uid = auth.get_user_by_email(email).uid
+            logger.info("(emulator) password-setup mail skipped for %s", uid)
+            return
         if not self._web_api_key:
             raise RuntimeError("FIREBASE_WEB_API_KEY is not set")
         resp = self._http.post(
@@ -43,6 +52,11 @@ class FirebaseIdentityAdmin:
             json={"requestType": "PASSWORD_RESET", "email": email},
         )
         resp.raise_for_status()
+
+    def set_password(self, uid: str, password: str) -> None:
+        """手元の開発用（種まき）。"""
+        self._ensure_app()
+        auth.update_user(uid, password=password)
 
     def disable_and_revoke(self, uid: str) -> None:
         self._ensure_app()

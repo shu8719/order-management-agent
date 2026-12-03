@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本物の通し: admin でログイン → order.pdf を POST /documents → Firestore の
+# 本物の通し: admin でログイン → order.pdf を POST /api/documents → Firestore の
 # tenants/{t}/orderSummaries/{orderId} が awaiting_approval になるまで最大2分待つ。
 #
 #   infra/deploy/smoke.sh --prepare   # 初回: smoke 用の admin を用意してから実行
@@ -49,11 +49,18 @@ while (( ${#payload} % 4 )); do payload+="="; done
 TENANT_ID="$(base64 -d <<<"$payload" | jq -r '.tenantId')"
 echo "signed in as $SMOKE_ADMIN_EMAIL (tenant $TENANT_ID)"
 
+# ---- api が /api の下で生きているか ---------------------------------------------
+HEALTH=$(curl -sS -o /dev/null -w '%{http_code}' "${API_URL}/api/health")
+if [[ "$HEALTH" != "200" ]]; then
+  echo "FAIL ${API_URL}/api/health: HTTP $HEALTH" >&2
+  exit 1
+fi
+
 # ---- アップロード -------------------------------------------------------------
 cp "${BACKEND_DIR}/tests/fixtures/order.pdf" "$WORK/order.pdf"
 printf '\n%% juhacchu smoke %s\n' "$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM" >>"$WORK/order.pdf"
 START=$(date +%s)
-HTTP=$(curl -sS -o "$WORK/upload.json" -w '%{http_code}' -X POST "${API_URL}/documents" \
+HTTP=$(curl -sS -o "$WORK/upload.json" -w '%{http_code}' -X POST "${API_URL}/api/documents" \
   -H "Authorization: Bearer ${ID_TOKEN}" -F "file=@${WORK}/order.pdf;type=application/pdf")
 if [[ "$HTTP" != "201" ]]; then
   echo "FAIL upload: HTTP $HTTP $(cat "$WORK/upload.json")" >&2
