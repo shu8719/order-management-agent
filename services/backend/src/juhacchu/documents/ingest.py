@@ -102,7 +102,7 @@ def ingest_document(
                 ]
             ] = [
                 ("task", "intake", 1, None),
-                ("summary", None, None, build_order_summary(order, document, now)),
+                ("summary", None, None, build_order_summary(session, order, now)),
                 ("activity", None, None, build_activity(order, Stage.intake, "received", now)),
             ]
             for kind, stage, attempt, doc in rows:

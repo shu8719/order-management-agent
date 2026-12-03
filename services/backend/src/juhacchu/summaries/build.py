@@ -1,14 +1,18 @@
 """表示用の文書（設計書8.2）を、注文の行から作る。
 
 状態を変えるのと同じトランザクションで呼び、結果を outbox の payload に入れる（送るのは後）。
-段1では明細・取引先・金額がまだないので、`customerName=None`・`lineCount=0`・`amount=None`。
+取引先・明細は渡された session で読む（呼び出し元は注文・明細の変更を書いた後に呼ぶ。
+autoflush で同じトランザクションの書き込みが見える）。
 """
 
 from datetime import datetime
 from typing import Literal
 
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
 from juhacchu.contract.firestore_docs import ActivityDoc, OrderSummaryDoc
-from juhacchu.db.models import Document, Order
+from juhacchu.db.models import Customer, Document, Order, OrderLine
 from juhacchu.pipeline.stages import Stage
 
 ActivityEvent = Literal["received", "started", "completed", "needs_review", "failed"]
@@ -43,15 +47,30 @@ def _progress_text(order: Order, document: Document) -> str | None:
             return None
 
 
-def build_order_summary(order: Order, document: Document, now: datetime) -> OrderSummaryDoc:
+def build_order_summary(session: Session, order: Order, now: datetime) -> OrderSummaryDoc:
+    document = session.get(Document, order.document_id)
+    if document is None:
+        raise LookupError(f"document {order.document_id} of order {order.id} not found")
+    customer_name = (
+        session.execute(select(Customer.name).where(Customer.id == order.customer_id)).scalar()
+        if order.customer_id is not None
+        else None
+    )
+    line_count, amount = session.execute(
+        select(
+            func.count(),
+            # 数量と単価の両方がある明細だけ足す。1行も無ければ NULL
+            func.sum(OrderLine.quantity * OrderLine.unit_price),
+        ).where(OrderLine.order_id == order.id)
+    ).one()
     return OrderSummaryDoc.model_validate(
         {
             "receiptNo": order.receipt_no,
-            "customerName": None,
+            "customerName": customer_name,
             "receivedAt": document.received_at,
             "source": document.source,
-            "lineCount": 0,
-            "amount": None,
+            "lineCount": line_count,
+            "amount": int(amount) if amount is not None else None,
             "stage": order.stage,
             "status": order.status,
             "progressText": _progress_text(order, document),

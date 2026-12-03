@@ -1,6 +1,7 @@
 """見回り（設計書7.4）。Cloud Scheduler が1分ごとに worker の `POST /internal/sweep` を呼ぶ。
 
 会社ごとに（`list_tenant_ids` で列挙し、会社ごとに `tenant_session` を開く。RLS は迂回しない）:
+0. 本日の数字（stats/today）を数え直して書く。失敗しても、ほかの見回りは続ける。
 1. outbox の未送信の行を送り直す。
 2. 引継ぎの期限を過ぎた `processing` の注文について、その段階の task を
    「試行番号 = 最新 + 1」で outbox に足してから送る。注文そのものは変えない（引き継ぐのは
@@ -41,6 +42,7 @@ from juhacchu.pipeline.runner import (
     next_attempt,
 )
 from juhacchu.pipeline.stages import Stage
+from juhacchu.summaries.stats import build_stats, today_in_jst
 
 if TYPE_CHECKING:
     from juhacchu.worker.app import WorkerDeps
@@ -138,6 +140,16 @@ def _requeue_expired(engine: Engine, tenant_id: UUID, now: datetime) -> tuple[in
     return requeued, failed
 
 
+def _write_stats(deps: "WorkerDeps", engine: Engine, tenant_id: UUID, now: datetime) -> None:
+    """本日の数字を数え直して Firestore に書く（毎回全部数え直すので outbox は使わない）。
+
+    数えるのは短いトランザクションの中だけ。Firestore への書き込みはその外で行う。
+    """
+    with tenant_session(engine, tenant_id) as session:
+        doc = build_stats(session, today_in_jst(now))
+    deps.summaries.put_stats(tenant_id, doc)
+
+
 def sweep(deps: "WorkerDeps", now: datetime) -> SweepReport:
     engine = deps.engine
     if engine is None:
@@ -152,6 +164,10 @@ def sweep(deps: "WorkerDeps", now: datetime) -> SweepReport:
             )
         except Exception:
             logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)
+        try:
+            _write_stats(deps, engine, tenant_id, now)
+        except Exception:
+            logger.exception("sweep: stats write failed for tenant %s", tenant_id)
         try:
             added, failed = _requeue_expired(engine, tenant_id, now)
         except Exception:

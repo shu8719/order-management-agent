@@ -21,7 +21,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from juhacchu.db.engine import tenant_session
-from juhacchu.db.models import Document, Order, Outbox, StageRun
+from juhacchu.db.models import Order, Outbox, StageRun
 from juhacchu.pipeline.handlers import StageContext, StageResult
 from juhacchu.pipeline.outbox import add_outbox, dispatch_outbox
 from juhacchu.pipeline.stages import LEASE_SECONDS, NEXT_STAGE, Stage
@@ -120,11 +120,8 @@ def _add_transition(
 
     文書はここで作って payload に入れる。送るのが遅れても、この時点の内容が送られる。
     """
-    document = session.get(Document, order.document_id)
-    if document is None:
-        raise LookupError(f"document {order.document_id} of order {order.id} not found")
     rows: list[tuple[Literal["summary", "activity"], dict[str, object]]] = [
-        ("summary", build_order_summary(order, document, now).model_dump(mode="json")),
+        ("summary", build_order_summary(session, order, now).model_dump(mode="json")),
         ("activity", build_activity(order, stage, event, now).model_dump(mode="json")),
     ]
     for kind, payload in rows:
