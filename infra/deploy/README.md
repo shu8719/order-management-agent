@@ -11,7 +11,9 @@
 | `deploy.sh` | イメージの作成 → マイグレーション → worker → api → 見回り → Firebase |
 | `create_tenant.sh` | 会社と最初の admin を作る（`juhacchu.tenants.cli` を operator で実行） |
 | `load_masters.sh` | 取引先・品番マスタを CSV から入れる（`juhacchu.tenants.cli load-masters` を operator で実行） |
-| `smoke.sh` / `smoke_user.py` | 本物の通しの確認（アップロード → Firestore で `awaiting_approval`、最後にパスワード設定のリンクの形） |
+| `smoke.sh` / `smoke_user.py` | 本物の通しの確認（Hosting の `/api` 経由で見本の注文書をアップロード → 本物の Gemini で `awaiting_approval` か `needs_review` → 承認 → CSV 出力 → 明細の行数、最後にパスワード設定のリンクの形） |
+| `smoke_stage_runs.py` | `smoke.sh` から呼ぶ。注文の段階の記録（`stage_runs` のモデル・トークン数・時間）を出す（operator で読むだけ） |
+| `check_models.py` | `Settings` のモデル ID と場所（`intake_model`・`extraction_model`・`llm_location`）で、Vertex AI の Gemini を1回ずつ呼べるかを手元の ADC で確かめる |
 | `check_action_link.py` | パスワード設定のリンクの `apiKey` が空でなく、いまある API キーを指すかを確かめる（送らない・表示しない） |
 
 ## 前提
@@ -30,12 +32,22 @@ BILLING_ACCOUNT=XXXXXX-XXXXXX-XXXXXX infra/deploy/setup.sh
 infra/deploy/deploy.sh
 infra/deploy/create_tenant.sh --name 大阪精機 --admin-email <admin のメール>
 infra/deploy/load_masters.sh --tenant-id <会社ID> \
-    --customers data/samples/customers.csv --products data/samples/products.csv
+    --customers data/samples/customers.csv --products data/samples/products.csv   # smoke の前提
 OWNER_EMAIL=<admin のメール> infra/deploy/smoke.sh --prepare   # 2回目以降は smoke.sh だけ
 ```
 
 `deploy.sh` は段階を選べる: `deploy.sh build migrate worker api scheduler web` のうち必要なもの。
 build を飛ばすと Artifact Registry の最新のイメージを使う。
+
+モデル ID を変える・確かめるとき（Vertex AI API を有効にした後）:
+
+```bash
+source infra/deploy/config.sh
+uv run --project services/backend python infra/deploy/check_models.py   # 既定は Settings の値
+# project=order-management-agent-26 location=global
+# OK   intake gemini-3.1-flash-lite -> model=gemini-3.1-flash-lite in=1220 out=26 value={...}
+# OK   extraction gemini-3.5-flash -> model=gemini-3.5-flash in=1220 out=209 value={...}
+```
 
 ## 取引先・品番マスタを入れる（`load_masters.sh`）
 
@@ -62,16 +74,17 @@ infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --
 
 | 種類 | 名前 | 要点 |
 | --- | --- | --- |
-| Cloud Run | `api` | `--allow-unauthenticated`（認証はアプリで Firebase の ID トークン）。SA `api-sa` |
-| Cloud Run | `worker` | `--no-allow-unauthenticated`。`run.invoker` は `tasks-invoker-sa` と `scheduler-sa` だけ。SA `worker-sa` |
-| Cloud Tasks | `pipeline` | maxAttempts=5（= `Settings.max_task_attempts`）、minBackoff=10s、maxBackoff=300s、maxDoublings=4、maxConcurrentDispatches=10（worker の 2台 × 同時5）。queue.yaml は使わない |
+| Cloud Run | `api` | `--allow-unauthenticated`（認証はアプリで Firebase の ID トークン）。SA `api-sa`。512Mi・同時5・最大2台 |
+| Cloud Run | `worker` | `--no-allow-unauthenticated`。`run.invoker` は `tasks-invoker-sa` と `scheduler-sa` だけ。SA `worker-sa`。2Gi・同時2・最大2台（読取は全ページの画像を前処理して持つ）。`JUHACCHU_LLM=vertex` |
+| Cloud Tasks | `pipeline` | maxAttempts=5（= `Settings.max_task_attempts`）、minBackoff=10s、maxBackoff=300s、maxDoublings=4、maxConcurrentDispatches=4（worker の 2台 × 同時2）。queue.yaml は使わない |
+| Vertex AI | Gemini（`global`） | 受付 `gemini-3.1-flash-lite`、読取 `gemini-3.5-flash`（`Settings` の既定）。worker から ADC で呼ぶ |
 | Cloud Scheduler | `sweep` | 毎分 `POST /internal/sweep`、OIDC（`scheduler-sa`、audience = worker の URL） |
 | Cloud SQL | `juhacchu-db` / DB `juhacchu` | PostgreSQL 17、Enterprise、`db-f1-micro`、SSD 10GB。承認済みネットワークなし・クライアント証明書必須（コネクタ経由のみ） |
 | Cloud Storage | `<project>-documents` | 均一アクセス・公開アクセス防止。`api-sa`・`worker-sa` に objectAdmin |
 | Artifact Registry | `juhacchu`（docker） | イメージ `backend` |
 | Firestore | `(default)` | ネイティブモード、`asia-northeast1`。ルールは `infra/firestore/firestore.rules` |
 | Firebase Auth | Identity Platform | メール/パスワードのみ、自分での登録は無効（`client.permissions.disabledUserSignup=true`） |
-| Firebase Hosting | `<project>.web.app` | `apps/web/dist`（fixture 版） |
+| Firebase Hosting | `<project>.web.app` | `apps/web/dist`（本物版。`VITE_DATA_SOURCE=live`・`VITE_API_BASE_URL=/api`）。`/api/**` は Cloud Run の `api` へ中継（`firebase.json` の rewrites）、ほかは `index.html` |
 | Secret Manager | `db-*-password`、`app-database-url`、`firebase-web-api-key`、`smoke-admin-password` | 値は画面にもリポジトリにも出さない |
 | Firebase Web アプリ | `juhacchu-web` | その API キー（"Browser key (auto created by Firebase)"）を `firebase-web-api-key` に入れる |
 | API キー | Browser key (auto created by Firebase) | `FIREBASE_WEB_API_KEY`（api の `sendOobCode`、smoke の `signInWithPassword`）。Web アプリの設定に入る公開前提のキー。使える API を identitytoolkit・securetoken・firestore・firebaseinstallations に制限。**HTTP リファラーの制限はまだ付けない**（api＝サーバーからも呼ぶため。付けると 403）。画面とサーバーでキーを分けるときに付ける |
@@ -80,9 +93,10 @@ infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --
 サービスアカウントの権限（最小）:
 
 - `api-sa`: `cloudsql.client`・`datastore.user`・`firebaseauth.admin`（招待）、バケットの objectAdmin、
+  自分自身への `iam.serviceAccountTokenCreator`（ページ画像の署名付き URL を IAM の signBlob で作る）、
   キュー `pipeline` の `cloudtasks.enqueuer`、`tasks-invoker-sa` の `serviceAccountUser`、
   シークレット `app-database-url`・`firebase-web-api-key` の読み取り。
-- `worker-sa`: `cloudsql.client`・`datastore.user`、バケットの objectAdmin、キューの enqueuer、
+- `worker-sa`: `cloudsql.client`・`datastore.user`・`aiplatform.user`（Gemini）、バケットの objectAdmin、キューの enqueuer、
   `tasks-invoker-sa` の `serviceAccountUser`、シークレット `app-database-url` の読み取り。
 - `tasks-invoker-sa`・`scheduler-sa`: worker の `run.invoker` だけ。
 - 鍵ファイル（JSON キー）は作らない。Cloud Run に付けた SA の ADC を使う。
@@ -108,8 +122,9 @@ infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --
   API キーを消す前に `smoke.sh` の最後の確認（`check_action_link.py`）が通ることを確かめる。
 
 - Cloud Run のリクエストの大きさの上限は HTTP/1 で 32MB。アップロードの上限 20MB は通る。
-- `db-f1-micro` の接続数は約25。api・worker とも `--max-instances=2 --concurrency=5` にして、
-  接続の総数がそれを超えないようにしている。台数を増やすときはティアを上げる。
+- `db-f1-micro` の接続数は約25。api は `--max-instances=2 --concurrency=5`、worker は
+  `--max-instances=2 --concurrency=2` にして、接続の総数がそれを超えないようにしている。台数を増やす
+  ときはティアを上げる。worker の同時の数を変えたら、キューの maxConcurrentDispatches（setup.sh）も合わせる。
 
 ## 確認の記録
 
@@ -184,3 +199,43 @@ OK awaiting_approval in 6s (order 4d4c8e11-816d-4ebf-8b9d-c30f99932f7b)
   キーを指すことを確かめた。本物の admin には、デプロイ済みの api の招待（`POST /users/invite`）で
   パスワード設定のメールを送り直した（HTTP 201 ＝ `sendOobCode` 成功）。
 
+
+### 2026-12-03 段2の配置（Vertex AI・Hosting の /api 中継）
+
+- `setup.sh` の足した部分だけを実行: `aiplatform.googleapis.com` を有効化、`worker-sa` に
+  `roles/aiplatform.user`、`api-sa` に自分自身への `roles/iam.serviceAccountTokenCreator`、
+  キュー `pipeline` の同時配信を 4 に。
+- `check_models.py`（既定の値のまま）: `global` で `gemini-3.1-flash-lite`・`gemini-3.5-flash` とも答えた。
+- `deploy.sh`（すべて）: マイグレーションは `0004 (head)`。worker 2Gi・同時2、api 512Mi・同時5。
+  画面は本物版を Hosting に。
+- `load_masters.sh` で、smoke 用の admin の会社（`3471a488-…`）に見本の取引先3社・品番5件を入れた。
+
+`smoke.sh`（Hosting の `/api` 経由・本物の Gemini）:
+
+```
+signed in as smoke-admin@example.com (tenant 3471a488-f09f-4d56-8ee0-7ea4da3abfe3)
+api via https://order-management-agent-26.web.app/api: healthy
+uploaded: {"document_id":"2321343b-…","order_id":"b1b498ae-…","receipt_no":6,"duplicate":false}
+  3s status=queued
+  5s status=processing
+  7s status=queued
+  16s status=processing
+  27s status=awaiting_approval
+OK awaiting_approval in 27s (order b1b498ae-6822-45aa-ac6d-34104c020827)
+{"customer":"架空機械株式会社","order_number":"KK-2026-1203-01","requested_date":"2026-12-18","review_reasons":[],"lines":[…3行…]}
+page image URL: HTTP 200
+  approved: outcome=confirmed version=12
+export: {"id":"3da128e9-…","order_count":1,"encoding":"shift_jis"}
+OK awaiting_approval -> confirmed -> exported: CSV has 3 rows for receipt 6 (30s)
+
+stage | attempt | outcome | model | input_tokens | output_tokens | duration_ms
+intake | 1 | committed | gemini-3.1-flash-lite | 1471 | 26 | 2927
+extraction | 1 | committed | gemini-3.5-flash | 2000 | 1230 | 8517
+matching | 1 | committed | - | - | - | 240
+allocation | 1 | committed | - | - | - | 515
+reply | 1 | committed | - | - | - | 232
+```
+
+大きなファイル: 18,890,144 バイト（4ページ）の PDF を Hosting の `/api/documents` へ送り、
+HTTP 201（約28秒）。受付は「注文書以外」「取引先を特定できない」で `needs_review` になり、確認用の
+アップロードなので差し戻した。Hosting の中継は大きさでは断らなかった（CORS への切り替えはしていない）。
