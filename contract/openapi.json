@@ -153,6 +153,12 @@
             "type": "string"
           },
           "reason": {
+            "enum": [
+              "not_found",
+              "version_conflict",
+              "not_batch_approvable",
+              "error"
+            ],
             "title": "Reason",
             "type": "string"
           }
@@ -398,7 +404,7 @@
         "type": "object"
       },
       "HeaderEdit": {
-        "description": "注文の修正。null（省略）の項目は直さない（今の値のまま）。",
+        "description": "注文の修正。",
         "properties": {
           "customer_id": {
             "anyOf": [
@@ -410,6 +416,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Customer Id"
           },
           "order_number": {
@@ -421,6 +428,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Order Number"
           },
           "requested_date": {
@@ -433,6 +441,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Requested Date"
           }
         },
@@ -597,7 +606,7 @@
         "type": "object"
       },
       "LineEdit": {
-        "description": "明細の修正。null（省略）の項目は直さない（今の値のまま）。",
+        "description": "明細の修正。",
         "properties": {
           "line_no": {
             "title": "Line No",
@@ -613,6 +622,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Product Id"
           },
           "quantity": {
@@ -624,6 +634,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Quantity"
           },
           "raw_name": {
@@ -635,6 +646,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Raw Name"
           },
           "reply_date": {
@@ -647,6 +659,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null を送ると回答納期を消す。",
             "title": "Reply Date"
           },
           "unit": {
@@ -658,6 +671,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Unit"
           }
         },

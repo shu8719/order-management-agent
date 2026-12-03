@@ -5,6 +5,8 @@ api（承認など）と worker（段階・見回り）を `World` で同じ fak
 （止めたい段階だけ確認待ちにする handler に差し替える）。
 """
 
+import threading
+import time
 from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
@@ -14,9 +16,14 @@ import pytest
 from conftest import AuthHeaders, World
 from sqlalchemy import Engine, Row, text
 
+from juhacchu.auth.principal import Principal
+from juhacchu.contract.api_schemas import ApproveRequest
+from juhacchu.db.engine import tenant_session
+from juhacchu.orders import actions as order_actions
 from juhacchu.pipeline.handlers import StageContext, StageResult
 from juhacchu.pipeline.runner import MAX_STAGE_ATTEMPTS, claim
 from juhacchu.pipeline.stages import LEASE_SECONDS, Stage
+from juhacchu.pipeline.sweeper import STALE_QUEUED_SECONDS
 from juhacchu.testing.fakes import SimulatedCrash
 
 REASON = "読取の確信度が低い項目があります。"
@@ -600,4 +607,159 @@ def test_other_tenant_cannot_approve(
         r = api_client.post(f"/orders/{world.order_id}/{path}", json=body, headers=headers)
         assert r.status_code == 404, path
     assert world.order().status == "awaiting_approval"
+    assert world.order().version == version
+
+
+# ---- 修正し直し（fix round 1） ----
+
+
+def test_retry_after_stale_queued_failure_uses_a_fresh_task_name(
+    world: World, operator_engine: Engine
+) -> None:
+    """受け取られないまま捨てられた task（stale queued）で failed になった注文の再実行は、
+    使い済みでない新しいタスク名で登録し、見回りを待たずにすぐ受け取られる。"""
+    world.upload()
+    world.drop_pending()  # intake-1 は一度も受け取られずに捨てられた
+    for _ in range(MAX_STAGE_ATTEMPTS):
+        world.clock.advance(STALE_QUEUED_SECONDS + 1)
+        world.sweep()  # 新しい番号で登録し直すが、それも捨てられる
+        world.drop_pending()
+    assert world.order().status == "failed"
+    used = set(task_names(operator_engine, world.order_id))
+    duplicates = len(world.queue.duplicates)
+
+    r = world.post(f"/orders/{world.order_id}/retry")
+
+    assert r.status_code == 200, r.text
+    new = task_names(operator_engine, world.order_id)[-1]
+    assert new not in used
+    assert len(world.queue.duplicates) == duplicates  # 登録が黙って捨てられていない
+    attempt = int(new.rsplit("-", 1)[1])
+    assert floors(operator_engine, world.order_id)["intake"] == attempt - 1
+    # 見回りなしで、次の配信がすぐ受け取る
+    assert world.has_pending()
+    world.clock.advance(1)
+    assert world.deliver_next() == "committed"
+    drive(world)
+    assert world.order().status == "awaiting_approval"
+
+
+def test_concurrent_approve_one_wins_other_gets_version_conflict(
+    world: World, operator_engine: Engine
+) -> None:
+    """同じ版番号で2人が同時に承認しても、通るのは1人だけ。もう1人は 409 version_conflict。"""
+    stop_at(world, Stage.matching)
+    world.upload()
+    drive(world)
+    version = world.order().version
+    tasks_before = len(task_names(operator_engine, world.order_id))
+    engine = world.deps.engine
+    assert engine is not None
+    principal = Principal(uid=world.uid, tenant_id=world.tenant_id, role="approver")
+    request = ApproveRequest(version=version, line_edits=[])
+    results: list[object] = []
+
+    def approve_in_own_session() -> None:
+        try:
+            with tenant_session(engine, world.tenant_id) as s:
+                results.append(
+                    order_actions.approve(s, principal, world.order_id, request, world.clock.now())
+                )
+        except order_actions.Conflict as e:
+            results.append((e.code, e.current_version))
+
+    # 注文の行を先にロックしておき、2つの承認がどちらもロック待ちになってから放す
+    with operator_engine.begin() as holder:
+        holder.execute(
+            text("SELECT id FROM orders WHERE id = :o FOR UPDATE"), {"o": world.order_id}
+        )
+        threads = [threading.Thread(target=approve_in_own_session) for _ in range(2)]
+        for t in threads:
+            t.start()
+        _wait_for_lock_waiters(operator_engine, 2)
+    for t in threads:
+        t.join(timeout=10)
+    assert sorted(results, key=str) == sorted(
+        ["resumed", ("version_conflict", version + 1)], key=str
+    )
+    assert len(task_names(operator_engine, world.order_id)) == tasks_before + 1
+    assert len(reviews(operator_engine, world.order_id)) == 1
+
+
+def _wait_for_lock_waiters(operator_engine: Engine, n: int) -> None:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        with operator_engine.connect() as c:
+            # テストは1つずつ動くので、ロック待ちの接続はこの2つの承認だけ
+            waiting = c.execute(
+                text("SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted")
+            ).scalar_one()
+        if waiting >= n:
+            return
+        time.sleep(0.01)
+    raise AssertionError(f"{n} lock waiters did not appear")
+
+
+def test_approve_needs_review_at_reply_goes_to_awaiting_approval(
+    world: World, operator_engine: Engine
+) -> None:
+    stop_at(world, Stage.reply)
+    world.upload()
+    drive(world)
+    assert (world.order().stage, world.order().status) == ("reply", "needs_review")
+    tasks = task_names(operator_engine, world.order_id)
+
+    r = approve(world)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["outcome"] == "resumed"
+    o = world.order()
+    assert (o.stage, o.status, o.review_reasons) == ("done", "awaiting_approval", [])
+    assert task_names(operator_engine, o.id) == tasks
+    assert world.summaries.summaries[(world.tenant_id, o.id)].status == "awaiting_approval"
+
+
+def test_approve_with_null_reply_date_clears_it(world: World, operator_engine: Engine) -> None:
+    world.upload()
+    drive(world)
+    add_lines(operator_engine, world)
+    with operator_engine.begin() as c:
+        c.execute(
+            text("UPDATE order_lines SET reply_date = '2026-12-24' WHERE order_id = :o"),
+            {"o": world.order_id},
+        )
+
+    r = approve(world, lines=[{"line_no": 1, "reply_date": None}])
+
+    assert r.status_code == 200, r.text
+    assert r.json()["outcome"] == "confirmed"  # 回答納期は計算に関わらない
+    lines = {ln["line_no"]: ln for ln in r.json()["order"]["lines"]}
+    assert (lines[1]["reply_date"], lines[2]["reply_date"]) == (None, "2026-12-24")
+    [review] = reviews(operator_engine, world.order_id)
+    assert review.changes["lines"] == [
+        {"line_no": 1, "reply_date": {"before": "2026-12-24", "after": None}}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("lines", "header"),
+    [
+        ([{"line_no": 1, "quantity": None}], None),
+        ([{"line_no": 1, "product_id": None}], None),
+        ([{"line_no": 1, "unit": None}], None),
+        ([{"line_no": 1, "raw_name": None}], None),
+        ([], {"customer_id": None}),
+        ([], {"requested_date": None}),
+        ([], {"order_number": None}),
+    ],
+)
+def test_approve_with_explicit_null_is_422(
+    world: World, operator_engine: Engine, lines: list[dict[str, Any]], header: Any
+) -> None:
+    world.upload()
+    drive(world)
+    add_lines(operator_engine, world)
+    version = world.order().version
+    r = approve(world, lines=lines, header=header)
+    assert r.status_code == 422, r.text
     assert world.order().version == version

@@ -306,6 +306,14 @@ class World:
                 return task, 0
         return self._retries.popleft() if self._retries else None
 
+    def drop_pending(self) -> None:
+        """届いていない task を配らずに捨てる。
+
+        受け取られないまま Cloud Tasks が再試行を使い切った状態（worker の障害など）。
+        """
+        self._cursor = len(self.queue.tasks)
+        self._retries.clear()
+
     def has_pending(self) -> bool:
         own = str(self.tenant_id)
         rest = self.queue.tasks[self._cursor :]

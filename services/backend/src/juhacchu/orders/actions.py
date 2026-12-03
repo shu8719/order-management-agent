@@ -29,7 +29,7 @@ from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Order, OrderLine, Review, User
 from juhacchu.orders.edits import apply_edits, earliest, restart_stage
 from juhacchu.pipeline.outbox import add_outbox
-from juhacchu.pipeline.runner import next_attempt
+from juhacchu.pipeline.runner import restart_attempt
 from juhacchu.pipeline.stages import NEXT_STAGE, Stage
 from juhacchu.summaries.build import HumanAction, build_human_activity, build_order_summary
 
@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 ApproveOutcome = Literal["confirmed", "resumed", "recomputing"]
 ConflictCode = Literal["version_conflict", "invalid_state"]
+SkipReason = Literal["not_found", "version_conflict", "not_batch_approvable", "error"]
 _WORK_STAGES = list(NEXT_STAGE)  # intake .. reply
 
 
@@ -82,10 +83,18 @@ def _lines(session: Session, order_id: UUID) -> list[OrderLine]:
 
 
 def _queue(session: Session, order: Order, stage: Stage) -> None:
-    """`stage` から動かし直す。その段階から回答までの試行を数え直し、task を outbox に書く。"""
+    """`stage` から動かし直す。その段階から回答までの試行を数え直し、task を outbox に書く。
+
+    task は使い済みでない新しい番号（`restart_attempt`）で登録し、数え直しの起点はその番号 − 1。
+    後の段階も同じ決め方で起点を置く（その段階の task は、前の段階の書き込みが `next_attempt`
+    で書く。起点からの回数は 1 以下になる）。
+    """
+    attempts = {
+        s: restart_attempt(session, order.id, s) for s in _WORK_STAGES[_WORK_STAGES.index(stage) :]
+    }
     floors = dict(order.attempt_floors)
-    for s in _WORK_STAGES[_WORK_STAGES.index(stage) :]:
-        floors[str(s)] = next_attempt(session, order.id, s) - 1
+    for s, attempt in attempts.items():
+        floors[str(s)] = attempt - 1
     order.attempt_floors = floors  # JSONB は入れ替えないと変更として記録されない
     order.stage = stage
     order.status = "queued"
@@ -96,7 +105,7 @@ def _queue(session: Session, order: Order, stage: Stage) -> None:
         kind="task",
         order_id=order.id,
         stage=stage,
-        attempt=next_attempt(session, order.id, stage),
+        attempt=attempts[stage],
         payload={},
     )
 
@@ -248,6 +257,7 @@ def approve_batch(
     confirmed: list[UUID] = []
     skipped: list[BatchSkipped] = []
     for item in request.items:
+        reason: SkipReason
         try:
             _approve_one(engine, principal, item.order_id, item.version, now)
         except OrderNotFound:

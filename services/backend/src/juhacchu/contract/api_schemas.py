@@ -1,10 +1,10 @@
 """API の入出力（設計書9章）。`contract/openapi.json` の元になる。"""
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from juhacchu.auth.principal import Role
 from juhacchu.contract.firestore_docs import Source, Stage, Status
@@ -139,23 +139,48 @@ class OrderDetail(BaseModel):
     stage_history: list[StageHistoryItem]
 
 
+# 修正の項目: 省略すると直さない（今の値のまま）。null を送れるのは回答納期（消す）だけで、
+# ほかの項目の null は 422（null を「直さない」と「消す」のどちらにも読めるため）。
+_KEEP = "省略すると直さない。null は送れない（422）。"
+
+
+def _reject_nulls(model: BaseModel, clearable: frozenset[str] = frozenset()) -> None:
+    nulls = sorted(
+        f for f in model.model_fields_set if f not in clearable and getattr(model, f) is None
+    )
+    if nulls:
+        raise ValueError(f"null is not allowed for {', '.join(nulls)} (omit to keep)")
+
+
 class LineEdit(BaseModel):
-    """明細の修正。null（省略）の項目は直さない（今の値のまま）。"""
+    """明細の修正。"""
 
     line_no: int
-    product_id: UUID | None = None
-    quantity: int | None = None
-    unit: str | None = None
-    raw_name: str | None = None
-    reply_date: date | None = None
+    product_id: UUID | None = Field(default=None, description=_KEEP)
+    quantity: int | None = Field(default=None, description=_KEEP)
+    unit: str | None = Field(default=None, description=_KEEP)
+    raw_name: str | None = Field(default=None, description=_KEEP)
+    reply_date: date | None = Field(
+        default=None, description="省略すると直さない。null を送ると回答納期を消す。"
+    )
+
+    @model_validator(mode="after")
+    def _no_nulls(self) -> Self:
+        _reject_nulls(self, frozenset({"reply_date"}))
+        return self
 
 
 class HeaderEdit(BaseModel):
-    """注文の修正。null（省略）の項目は直さない（今の値のまま）。"""
+    """注文の修正。"""
 
-    customer_id: UUID | None = None
-    requested_date: date | None = None
-    order_number: str | None = None
+    customer_id: UUID | None = Field(default=None, description=_KEEP)
+    requested_date: date | None = Field(default=None, description=_KEEP)
+    order_number: str | None = Field(default=None, description=_KEEP)
+
+    @model_validator(mode="after")
+    def _no_nulls(self) -> Self:
+        _reject_nulls(self)
+        return self
 
 
 class ApproveRequest(BaseModel):
@@ -180,7 +205,8 @@ class BatchApproveRequest(BaseModel):
 
 class BatchSkipped(BaseModel):
     order_id: UUID
-    reason: str
+    # error: 思わぬ失敗（記録してある）。ほかの3つは確定できなかった理由
+    reason: Literal["not_found", "version_conflict", "not_batch_approvable", "error"]
 
 
 class BatchApproveResponse(BaseModel):

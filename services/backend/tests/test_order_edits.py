@@ -8,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from juhacchu.contract.api_schemas import ApproveRequest, HeaderEdit, LineEdit
 from juhacchu.db.models import Order, OrderLine
@@ -89,3 +90,40 @@ def test_restart_stage_rejects_unknown_line() -> None:
 def test_line_edit_accepts_reply_date() -> None:
     edit = LineEdit.model_validate({"line_no": 1, "reply_date": "2026-12-24"})
     assert edit.reply_date == date(2026, 12, 24)
+
+
+@pytest.mark.parametrize(
+    ("model", "field"),
+    [
+        (LineEdit, "product_id"),
+        (LineEdit, "quantity"),
+        (LineEdit, "unit"),
+        (LineEdit, "raw_name"),
+        (HeaderEdit, "customer_id"),
+        (HeaderEdit, "requested_date"),
+        (HeaderEdit, "order_number"),
+    ],
+)
+def test_explicit_null_is_rejected_except_reply_date(
+    model: type[LineEdit] | type[HeaderEdit], field: str
+) -> None:
+    """省略は「直さない」。null を送れるのは回答納期（消す）だけ。"""
+    with pytest.raises(ValidationError):
+        model.model_validate({"line_no": 1, field: None})
+
+
+def test_null_reply_date_is_a_clear_not_a_restart() -> None:
+    edit = LineEdit.model_validate({"line_no": 1, "reply_date": None})
+    assert "reply_date" in edit.model_fields_set
+    lines = _lines()
+    lines[0].reply_date = date(2026, 12, 24)
+    req = ApproveRequest(version=1, line_edits=[edit])
+    assert restart_stage(_order(), lines, req) is None
+
+
+def test_edit_fields_document_null_handling() -> None:
+    line = LineEdit.model_json_schema()["properties"]
+    header = HeaderEdit.model_json_schema()["properties"]
+    assert "null" in line["reply_date"]["description"]
+    for props, field in [(line, "quantity"), (header, "customer_id")]:
+        assert "422" in props[field]["description"], field

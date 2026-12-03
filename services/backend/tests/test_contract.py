@@ -69,3 +69,13 @@ def test_exported_contract_is_up_to_date(tmp_path: Path) -> None:
     for name in ("openapi.json", "firestore.schema.json"):
         committed = (ROOT.parents[1] / "contract" / name).read_text()
         assert (tmp_path / name).read_text() == committed, f"{name} is stale: run `make contract`"
+
+
+def test_batch_skipped_reason_is_an_enum(api_app: FastAPI) -> None:
+    schema = api_app.openapi()["components"]["schemas"]["BatchSkipped"]
+    assert set(schema["properties"]["reason"]["enum"]) == {
+        "not_found",
+        "version_conflict",
+        "not_batch_approvable",
+        "error",
+    }

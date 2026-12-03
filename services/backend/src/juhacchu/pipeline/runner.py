@@ -113,6 +113,20 @@ def next_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
     )
 
 
+def restart_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
+    """人が段階を動かし直す（再開・やり直し・再実行）ときの試行番号。使い済みのどの番号とも違う。
+
+    `next_attempt` は、まだ受け取られていない task の番号を返すことがある（同じ名前で登録し直して
+    1つにまとめるため）。しかしその task は、Cloud Tasks が受け取られないまま捨てた後かもしれず、
+    捨てられた名前はしばらく登録できない（AlreadyExists で何も起きない）。人の操作はすぐ動いて
+    ほしいので、試行・タスク名のどちらとも重ならない新しい番号にする。数え直しの起点
+    （`attempt_floors`）は、この番号 − 1 にする（受け取りの `next_attempt` もこの番号になる）。
+    """
+    return (
+        max(max_attempt(session, order_id, stage), max_task_attempt(session, order_id, stage)) + 1
+    )
+
+
 def attempt_floor(order: Order, stage: Stage) -> int:
     """その段階の試行を数え直した起点（人が再開・やり直し・再実行した時点の最新の試行番号）。"""
     return int(order.attempt_floors.get(str(stage), 0))

@@ -411,8 +411,11 @@ export interface components {
              * Format: uuid
              */
             order_id: string;
-            /** Reason */
-            reason: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "not_found" | "version_conflict" | "not_batch_approvable" | "error";
         };
         /** Body_create_inventory_import_inventory_imports_post */
         Body_create_inventory_import_inventory_imports_post: {
@@ -513,14 +516,23 @@ export interface components {
         };
         /**
          * HeaderEdit
-         * @description 注文の修正。null（省略）の項目は直さない（今の値のまま）。
+         * @description 注文の修正。
          */
         HeaderEdit: {
-            /** Customer Id */
+            /**
+             * Customer Id
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             customer_id?: string | null;
-            /** Order Number */
+            /**
+             * Order Number
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             order_number?: string | null;
-            /** Requested Date */
+            /**
+             * Requested Date
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             requested_date?: string | null;
         };
         /** InventoryDiffRow */
@@ -584,20 +596,35 @@ export interface components {
         };
         /**
          * LineEdit
-         * @description 明細の修正。null（省略）の項目は直さない（今の値のまま）。
+         * @description 明細の修正。
          */
         LineEdit: {
             /** Line No */
             line_no: number;
-            /** Product Id */
+            /**
+             * Product Id
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             product_id?: string | null;
-            /** Quantity */
+            /**
+             * Quantity
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             quantity?: number | null;
-            /** Raw Name */
+            /**
+             * Raw Name
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             raw_name?: string | null;
-            /** Reply Date */
+            /**
+             * Reply Date
+             * @description 省略すると直さない。null を送ると回答納期を消す。
+             */
             reply_date?: string | null;
-            /** Unit */
+            /**
+             * Unit
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             unit?: string | null;
         };
         /** MatchCandidate */

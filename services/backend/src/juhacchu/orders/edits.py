@@ -4,7 +4,8 @@
   order-edit.ts`（`changesOf`・`calcLineChange`）の「計算に関わる修正」と同じ判定にする。
 - `apply_edits`: 修正を注文と明細に書き、`reviews.changes` に残す差分を返す。
 
-修正の項目が None なら「直さない」。今と同じ値を送っても修正ではない。
+修正の項目を省略すると「直さない」（null を送れるのは回答納期だけで、消す。ほかの null は
+契約の検証で 422）。今と同じ値を送っても修正ではない。
 """
 
 from collections.abc import Sequence
@@ -133,7 +134,8 @@ def apply_edits(
         if e.raw_name is not None and e.raw_name != line.raw_name:
             diff |= _diff("raw_name", line.raw_name, e.raw_name)
             line.raw_name = e.raw_name
-        if _changed(e.reply_date, line.reply_date):
+        # 回答納期だけは null を送れる（消す）
+        if "reply_date" in e.model_fields_set and e.reply_date != line.reply_date:
             diff |= _diff("reply_date", line.reply_date, e.reply_date)
             line.reply_date = e.reply_date
         if diff:

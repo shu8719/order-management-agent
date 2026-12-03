@@ -25,6 +25,7 @@ from juhacchu.contract.api_schemas import (
 )
 from juhacchu.contract.firestore_docs import Status
 from juhacchu.db.models import Customer, Document, Order, OrderLine, Product, ReplyDraft, StageRun
+from juhacchu.pipeline.runner import attempt_floor
 from juhacchu.pipeline.stages import Stage
 from juhacchu.summaries.build import WORK_NAMES, build_order_summary
 
@@ -165,7 +166,7 @@ class OrderDetailData:
 
 def _failure_reason(session: Session, order: Order) -> str:
     stage = Stage(order.stage)
-    floor = int(order.attempt_floors.get(order.stage, 0))
+    floor = attempt_floor(order, stage)
     attempts = session.scalar(
         select(func.count()).where(
             StageRun.order_id == order.id,

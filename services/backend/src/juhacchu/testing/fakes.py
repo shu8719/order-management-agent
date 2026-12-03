@@ -40,6 +40,9 @@ class RecordingTaskQueue:
         self.tasks: list[RecordedTask] = []
         self.fail_next = False
         self.fail = False  # True の間はすべて失敗する（Cloud Tasks の障害・キューの一時停止）
+        # 使い済みの名前での登録（Cloud Tasks と同じく何もしない）。payload が違えば別の行から
+        # 来た登録なので、新しいタスクのつもりが黙って捨てられたことになる（テストで確かめる）
+        self.duplicates: list[RecordedTask] = []
 
     def enqueue(self, *, task_name: str, url_path: str, payload: dict[str, object]) -> None:
         if self.fail:
@@ -48,6 +51,7 @@ class RecordingTaskQueue:
             self.fail_next = False
             raise RuntimeError("enqueue failed (fail_next)")
         if any(t.task_name == task_name for t in self.tasks):
+            self.duplicates.append(RecordedTask(task_name, url_path, payload))
             return
         self.tasks.append(RecordedTask(task_name, url_path, payload))
 
