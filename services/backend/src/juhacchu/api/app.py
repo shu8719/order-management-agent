@@ -208,16 +208,25 @@ def create_api(deps: ApiDeps) -> FastAPI:
             counts=result.counts,
         )
 
+    def _page_images(order_id: UUID, paths: list[str]) -> list[PageImage]:
+        """ページ画像の署名付き URL。署名に失敗したら記録して空にする（操作は確定済みのことがある
+        ので 500 にしない。画面は原本なしで内容を出せる）。"""
+        try:
+            return [
+                PageImage(page_no=n, url=deps.blobs.signed_url(path, ttl_seconds=900))
+                for n, path in enumerate(paths, start=1)
+            ]
+        except Exception:
+            logger.exception("signing page urls failed (order %s); returning no pages", order_id)
+            return []
+
     def _order_detail(tenant_id: UUID, order_id: UUID) -> OrderDetail:
         """注文の詳細。DB を読むトランザクションを閉じてから、ページ画像の URL を署名する。"""
         with tenant_session(_engine(), tenant_id) as session:
             data = orders_query.get_order_detail(session, order_id)
         if data is None:
             raise HTTPException(status_code=404, detail="not found")
-        pages = [
-            PageImage(page_no=n, url=deps.blobs.signed_url(path, ttl_seconds=900))
-            for n, path in enumerate(data.page_paths, start=1)
-        ]
+        pages = _page_images(order_id, data.page_paths)
         return data.detail.model_copy(update={"pages": pages})
 
     # 固定パスは `{order_id}` より先に登録する

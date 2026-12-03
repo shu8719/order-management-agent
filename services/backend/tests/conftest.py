@@ -298,6 +298,10 @@ class World:
         """approver として api を呼ぶ。"""
         return self._api.post(path, json=json, headers=self._headers)
 
+    def get(self, path: str):  # TestClient の Response（httpx2）
+        """approver として api を読む。"""
+        return self._api.get(path, headers=self._headers)
+
     def _take_next(self) -> tuple[RecordedTask, int] | None:
         while self._cursor < len(self.queue.tasks):
             task = self.queue.tasks[self._cursor]

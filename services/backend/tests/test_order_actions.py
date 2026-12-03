@@ -763,3 +763,44 @@ def test_approve_with_explicit_null_is_422(
     r = approve(world, lines=lines, header=header)
     assert r.status_code == 422, r.text
     assert world.order().version == version
+
+
+# ---- ページ画像の署名に失敗しても、確定した操作を 500 にしない（final review C1） ----
+
+
+def _signing_fails(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(path: str, ttl_seconds: int) -> str:
+        raise AttributeError("you need a private key to sign credentials")
+
+    monkeypatch.setattr(world.deps.blobs, "signed_url", boom)
+
+
+def test_signing_failure_after_committed_approve_returns_200_without_pages(
+    world: World, operator_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order_id = insert_awaiting(operator_engine, world.tenant_id)
+    _signing_fails(world, monkeypatch)
+
+    r = world.post(
+        f"/orders/{order_id}/approve", {"version": 1, "line_edits": [], "header_edit": None}
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["outcome"] == "confirmed"
+    assert r.json()["order"]["status"] == "confirmed"
+    assert r.json()["order"]["pages"] == []
+
+
+def test_signing_failure_after_reject_and_on_get_returns_200_without_pages(
+    world: World, operator_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order_id = insert_awaiting(operator_engine, world.tenant_id)
+    _signing_fails(world, monkeypatch)
+
+    r = world.post(f"/orders/{order_id}/reject", {"version": 1, "reason": "取引先に確認します"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["status"], r.json()["pages"]) == ("rejected", [])
+
+    got = world.get(f"/orders/{order_id}")
+    assert got.status_code == 200, got.text
+    assert got.json()["pages"] == []
