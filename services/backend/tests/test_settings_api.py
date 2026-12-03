@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID
@@ -71,7 +72,7 @@ def test_admin_put_settings_roundtrip(api_client: httpx.Client, auth_headers: Au
 
 
 @pytest.mark.parametrize(
-    "columns", [["受注番号", "存在しない列"], ["受注番号", "品番", "受注番号"]]
+    "columns", [[], ["受注番号", "存在しない列"], ["受注番号", "品番", "受注番号"]]
 )
 def test_put_settings_rejects_unknown_or_duplicate_columns(
     api_client: httpx.Client, auth_headers: AuthHeaders, columns: list[str]
@@ -111,3 +112,16 @@ def test_settings_isolated_per_tenant(api_client: httpx.Client, auth_headers: Au
         "品番",
         "数量",
     ]
+
+
+def test_put_settings_rejects_non_finite_criteria(
+    api_client: httpx.Client, auth_headers: AuthHeaders
+) -> None:
+    body = _valid_body()
+    body["review_criteria"] = {**body["review_criteria"], "quantity_ratio_max": 1e999}
+    r = api_client.put(
+        "/settings",
+        content=json.dumps(body),
+        headers={**auth_headers("admin"), "Content-Type": "application/json"},
+    )
+    assert r.status_code == 422

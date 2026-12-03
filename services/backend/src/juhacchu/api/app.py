@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from typing import Annotated, NoReturn
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import Engine, case, select
 
@@ -65,6 +66,22 @@ def _not_implemented() -> NoReturn:
     raise HTTPException(status_code=501, detail="not implemented")
 
 
+def _error(status_code: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code, content=ErrorOut(code=code, message=message).model_dump()
+    )
+
+
+def _conflict_or_upstream(e: Exception) -> JSONResponse:
+    if isinstance(e, users_service.UserConflict):
+        return _error(409, "conflict", "この利用者は招待できません。")
+    if isinstance(e, users_service.LastAdminError):
+        return _error(409, "last_admin", "最後の管理者は変更できません。")
+    return _error(
+        502, "upstream_failure", "外部サービスへの反映に失敗しました。もう一度お試しください。"
+    )
+
+
 def _dispatch_new_order(deps: ApiDeps, tenant_id: UUID, order_id: UUID) -> None:
     """取り込んだ注文の最初のタスクと表示をすぐ送る。失敗しても見回りが送り直す。"""
     assert deps.engine is not None
@@ -84,6 +101,14 @@ def _dispatch_new_order(deps: ApiDeps, tenant_id: UUID, order_id: UUID) -> None:
 def create_api(deps: ApiDeps) -> FastAPI:
     app = FastAPI(title="juhacchu api", version="1")
     app.state.deps = deps
+
+    @app.exception_handler(RequestValidationError)
+    def _validation_error(  # pyright: ignore[reportUnusedFunction]
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        # 入力値（inf など JSON にできない値を含みうる）は返さない
+        errors = [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": errors})
 
     def _engine() -> Engine:
         if deps.engine is None:
@@ -260,11 +285,9 @@ def create_api(deps: ApiDeps) -> FastAPI:
         status_code=201,
         responses={409: {"model": ErrorOut}, 502: {"model": ErrorOut}},
     )
-    def invite_user(principal: Admin, body: InviteRequest) -> UserOut:  # pyright: ignore[reportUnusedFunction]
-        if deps.engine is None:
-            raise RuntimeError("ApiDeps.engine is not configured")
+    def invite_user(principal: Admin, body: InviteRequest) -> UserOut | JSONResponse:  # pyright: ignore[reportUnusedFunction]
         try:
-            with tenant_session(deps.engine, principal.tenant_id) as session:
+            with tenant_session(_engine(), principal.tenant_id) as session:
                 return users_service.invite_user(
                     session,
                     deps.identity,
@@ -274,30 +297,26 @@ def create_api(deps: ApiDeps) -> FastAPI:
                     role=body.role,
                     display_name=body.display_name,
                 )
-        except users_service.UserConflict:
-            raise HTTPException(status_code=409, detail="conflict") from None
-        except users_service.LastAdminError:
-            raise HTTPException(status_code=409, detail="last_admin") from None
-        except users_service.ExternalServiceError:
-            raise HTTPException(status_code=502, detail="upstream failure") from None
+        except (
+            users_service.UserConflict,
+            users_service.LastAdminError,
+            users_service.ExternalServiceError,
+        ) as e:
+            return _conflict_or_upstream(e)
 
     @app.post(
         "/users/{uid}/deactivate",
         response_model=UserOut,
         responses={409: {"model": ErrorOut}, 502: {"model": ErrorOut}},
     )
-    def deactivate_user(principal: Admin, uid: str) -> UserOut:  # pyright: ignore[reportUnusedFunction]
-        if deps.engine is None:
-            raise RuntimeError("ApiDeps.engine is not configured")
+    def deactivate_user(principal: Admin, uid: str) -> UserOut | JSONResponse:  # pyright: ignore[reportUnusedFunction]
         try:
             return users_service.deactivate_user(
-                deps.engine, deps.identity, deps.summaries, tenant_id=principal.tenant_id, uid=uid
+                _engine(), deps.identity, deps.summaries, tenant_id=principal.tenant_id, uid=uid
             )
         except users_service.UserNotFound:
             raise HTTPException(status_code=404, detail="not found") from None
-        except users_service.LastAdminError:
-            raise HTTPException(status_code=409, detail="last_admin") from None
-        except users_service.ExternalServiceError:
-            raise HTTPException(status_code=502, detail="upstream failure") from None
+        except (users_service.LastAdminError, users_service.ExternalServiceError) as e:
+            return _conflict_or_upstream(e)
 
     return app

@@ -230,9 +230,9 @@ class ApplyImportRequest(BaseModel):
 
 
 class ReviewCriteria(BaseModel):
-    extraction_confidence_min: float = Field(default=0.85, ge=0, le=1)
-    quantity_ratio_max: float = Field(default=5.0, ge=1)
-    match_similarity_min: float = Field(default=0.5, ge=0, le=1)
+    extraction_confidence_min: float = Field(default=0.85, ge=0, le=1, allow_inf_nan=False)
+    quantity_ratio_max: float = Field(default=5.0, ge=1, allow_inf_nan=False)
+    match_similarity_min: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
 
 
 class TenantSettings(BaseModel):

@@ -27,7 +27,7 @@ DEFAULT_CSV_COLUMNS: list[str] = [
 
 
 class InvalidSettings(Exception):
-    """設定の値が不正（CSV の列が不明、または重複）。"""
+    """設定の値が不正（CSV の列が空・不明・重複）。"""
 
 
 def load_settings(session: Session, tenant_id: UUID) -> TenantSettings:
@@ -41,7 +41,11 @@ def load_settings(session: Session, tenant_id: UUID) -> TenantSettings:
 def save_settings(session: Session, tenant_id: UUID, settings: TenantSettings) -> TenantSettings:
     """設定を保存して返す。`session` は `tenant_session`（呼び出し側が commit する）。"""
     columns = settings.csv_columns
-    if len(set(columns)) != len(columns) or not set(columns) <= set(DEFAULT_CSV_COLUMNS):
+    if (
+        not columns
+        or len(set(columns)) != len(columns)
+        or not set(columns) <= set(DEFAULT_CSV_COLUMNS)
+    ):
         raise InvalidSettings("csv_columns")
     tenant = session.get(Tenant, tenant_id)
     if tenant is None:
