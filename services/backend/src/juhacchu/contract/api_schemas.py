@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from juhacchu.auth.principal import Role
 from juhacchu.contract.firestore_docs import Source, Stage, Status
@@ -16,6 +16,11 @@ CsvEncoding = Literal["shift_jis", "utf-8-sig"]
 class ErrorOut(BaseModel):
     code: str
     message: str
+
+
+class ConflictResponse(BaseModel):
+    code: Literal["version_conflict", "invalid_state", "nothing_to_export"]
+    current_version: int | None
 
 
 class DocumentUploadResponse(BaseModel):
@@ -185,6 +190,7 @@ class ProductOut(BaseModel):
 
 class CustomerOut(BaseModel):
     id: UUID
+    code: str
     name: str
     fax: str | None
     email: str | None
@@ -224,9 +230,9 @@ class ApplyImportRequest(BaseModel):
 
 
 class ReviewCriteria(BaseModel):
-    extraction_confidence_min: float = 0.85
-    quantity_ratio_max: float = 5.0
-    match_similarity_min: float = 0.5
+    extraction_confidence_min: float = Field(default=0.85, ge=0, le=1)
+    quantity_ratio_max: float = Field(default=5.0, ge=1)
+    match_similarity_min: float = Field(default=0.5, ge=0, le=1)
 
 
 class TenantSettings(BaseModel):

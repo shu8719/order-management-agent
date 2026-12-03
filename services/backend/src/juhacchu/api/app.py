@@ -5,9 +5,9 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse
-from sqlalchemy import Engine
+from sqlalchemy import Engine, case, select
 
-from juhacchu.auth.principal import Principal, require_role
+from juhacchu.auth.principal import Principal, parse_role, require_role
 from juhacchu.auth.verifier import TokenVerifier
 from juhacchu.contract.api_schemas import (
     ApplyImportRequest,
@@ -17,6 +17,7 @@ from juhacchu.contract.api_schemas import (
     BatchApproveResponse,
     CustomerOut,
     DocumentUploadResponse,
+    ErrorOut,
     ExportOut,
     InventoryImportDraft,
     InventoryItemOut,
@@ -30,11 +31,13 @@ from juhacchu.contract.api_schemas import (
     UserOut,
 )
 from juhacchu.db.engine import tenant_session
+from juhacchu.db.models import Customer, Product, User
 from juhacchu.documents.ingest import ingest_document
 from juhacchu.documents.validate import UploadRejected
 from juhacchu.pipeline.outbox import dispatch_outbox
 from juhacchu.ports import BlobStore, Clock, IdentityAdmin, SummaryStore, TaskQueue
 from juhacchu.settings import Settings
+from juhacchu.tenants.settings import InvalidSettings, load_settings, save_settings
 from juhacchu.users import service as users_service
 
 logger = logging.getLogger(__name__)
@@ -81,6 +84,11 @@ def _dispatch_new_order(deps: ApiDeps, tenant_id: UUID, order_id: UUID) -> None:
 def create_api(deps: ApiDeps) -> FastAPI:
     app = FastAPI(title="juhacchu api", version="1")
     app.state.deps = deps
+
+    def _engine() -> Engine:
+        if deps.engine is None:
+            raise RuntimeError("ApiDeps.engine is not configured")
+        return deps.engine
 
     @app.get("/health")
     def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
@@ -163,7 +171,20 @@ def create_api(deps: ApiDeps) -> FastAPI:
 
     @app.get("/products", response_model=list[ProductOut])
     def list_products(principal: Viewer) -> list[ProductOut]:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            rows = session.scalars(select(Product).order_by(Product.code)).all()
+            return [
+                ProductOut(
+                    id=p.id,
+                    code=p.code,
+                    name=p.name,
+                    unit=p.unit,
+                    unit_price=p.unit_price,
+                    kind=p.kind,  # pyright: ignore[reportArgumentType]  # DB の CHECK が保証
+                    lead_time_days=p.lead_time_days,
+                )
+                for p in rows
+            ]
 
     @app.put("/products", response_model=list[ProductOut])
     def put_products(principal: Admin, body: list[ProductOut]) -> list[ProductOut]:  # pyright: ignore[reportUnusedFunction]
@@ -179,7 +200,12 @@ def create_api(deps: ApiDeps) -> FastAPI:
 
     @app.get("/customers", response_model=list[CustomerOut])
     def list_customers(principal: Viewer) -> list[CustomerOut]:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            rows = session.scalars(select(Customer).order_by(Customer.code)).all()
+            return [
+                CustomerOut(id=c.id, code=c.code, name=c.name, fax=c.fax, email=c.email)
+                for c in rows
+            ]
 
     @app.put("/customers", response_model=list[CustomerOut])
     def put_customers(principal: Admin, body: list[CustomerOut]) -> list[CustomerOut]:  # pyright: ignore[reportUnusedFunction]
@@ -200,14 +226,40 @@ def create_api(deps: ApiDeps) -> FastAPI:
         _not_implemented()
 
     @app.get("/settings", response_model=TenantSettings)
-    def get_settings(principal: Admin) -> TenantSettings:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    def get_settings(principal: Viewer) -> TenantSettings:  # pyright: ignore[reportUnusedFunction]
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            return load_settings(session, principal.tenant_id)
 
     @app.put("/settings", response_model=TenantSettings)
     def put_settings(principal: Admin, body: TenantSettings) -> TenantSettings:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+        try:
+            with tenant_session(_engine(), principal.tenant_id) as session:
+                return save_settings(session, principal.tenant_id, body)
+        except InvalidSettings:
+            raise HTTPException(status_code=422, detail="invalid settings") from None
 
-    @app.post("/users/invite", response_model=UserOut, status_code=201)
+    @app.get("/users", response_model=list[UserOut])
+    def list_users(principal: Viewer) -> list[UserOut]:  # pyright: ignore[reportUnusedFunction]
+        rank = case((User.role == "admin", 0), (User.role == "approver", 1), else_=2)
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            rows = session.scalars(select(User).order_by(rank, User.email)).all()
+            return [
+                UserOut(
+                    uid=u.id,
+                    email=u.email,
+                    role=parse_role(u.role) or "viewer",
+                    display_name=u.display_name,
+                    active=u.active,
+                )
+                for u in rows
+            ]
+
+    @app.post(
+        "/users/invite",
+        response_model=UserOut,
+        status_code=201,
+        responses={409: {"model": ErrorOut}, 502: {"model": ErrorOut}},
+    )
     def invite_user(principal: Admin, body: InviteRequest) -> UserOut:  # pyright: ignore[reportUnusedFunction]
         if deps.engine is None:
             raise RuntimeError("ApiDeps.engine is not configured")
@@ -229,7 +281,11 @@ def create_api(deps: ApiDeps) -> FastAPI:
         except users_service.ExternalServiceError:
             raise HTTPException(status_code=502, detail="upstream failure") from None
 
-    @app.post("/users/{uid}/deactivate", response_model=UserOut)
+    @app.post(
+        "/users/{uid}/deactivate",
+        response_model=UserOut,
+        responses={409: {"model": ErrorOut}, 502: {"model": ErrorOut}},
+    )
     def deactivate_user(principal: Admin, uid: str) -> UserOut:  # pyright: ignore[reportUnusedFunction]
         if deps.engine is None:
             raise RuntimeError("ApiDeps.engine is not configured")

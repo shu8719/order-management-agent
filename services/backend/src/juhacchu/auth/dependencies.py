@@ -29,17 +29,13 @@ def _unauthorized() -> NoReturn:
     )
 
 
-def _forbidden() -> NoReturn:
-    # 理由（クレームの欠け・行なし・停止中・食い違い）は返さない
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="forbidden")
-
-
 def current_principal(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Principal:
-    """トークンが無い・無効なら 401。クレームの欠け、`users` の行が無い、`active=false`、
-    クレームと行の会社・役割の食い違いは、すべて 403。"""
+    """利用者として認められないものは、すべて 401（トークンが無い・無効、クレームの欠け、
+    `users` の行が無い、`active=false`、クレームと行の会社・役割の食い違い）。理由は返さない。
+    役割が足りないときの 403 は `require_role` が返す。"""
     deps = cast("ApiDeps", request.app.state.deps)
     if credentials is None:
         _unauthorized()
@@ -51,11 +47,11 @@ def current_principal(
     claim_role = parse_role(claims.get("role"))
     raw_tenant = claims.get("tenantId")
     if claim_role is None or not raw_tenant:
-        _forbidden()
+        _unauthorized()
     try:
         tenant_id = UUID(raw_tenant)
     except ValueError:
-        _forbidden()
+        _unauthorized()
 
     if deps.engine is None:
         raise RuntimeError("ApiDeps.engine is not configured")
@@ -63,8 +59,8 @@ def current_principal(
     with tenant_session(deps.engine, tenant_id) as session:
         user = session.get(User, claims["uid"])
     if user is None or not user.active or user.tenant_id != tenant_id:
-        _forbidden()
+        _unauthorized()
     row_role = parse_role(user.role)
     if row_role is None or row_role != claim_role:
-        _forbidden()
+        _unauthorized()
     return Principal(uid=user.id, tenant_id=user.tenant_id, role=row_role)

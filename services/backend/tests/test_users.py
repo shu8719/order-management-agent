@@ -188,11 +188,11 @@ def test_deactivate_blocks_api_immediately(
 ) -> None:
     victim = make_user(tenant_a, "viewer")
     old_token = {"Authorization": f"Bearer {verifier.issue(victim, tenant_a, 'viewer')}"}
-    assert api_client.get("/products", headers=old_token).status_code != 403
+    assert api_client.get("/products", headers=old_token).status_code == 200
     r = api_client.post(f"/users/{victim}/deactivate", headers=admin[1])
     assert r.status_code == 200
     assert r.json()["active"] is False
-    assert api_client.get("/products", headers=old_token).status_code == 403
+    assert api_client.get("/products", headers=old_token).status_code == 401
     assert victim in ctx.identity.disabled
     assert ctx.summaries.members[(tenant_a, victim)].active is False
 
@@ -215,7 +215,7 @@ def test_deactivate_order_db_then_member_then_identity(
         assert not c.execute(
             text("SELECT active FROM users WHERE id = :i"), {"i": victim}
         ).scalar_one()
-    assert api_client.get("/products", headers=token).status_code == 403
+    assert api_client.get("/products", headers=token).status_code == 401
     assert victim not in ctx.identity.disabled
 
     ctx.summaries.fail = False

@@ -106,7 +106,7 @@ describe('架空データ版の入口: 設定・取引先・利用者', () => {
     const customers = await source.listCustomers();
     await source.putCustomers([
       ...customers,
-      { id: 'customer-new', name: '新町商事', email: null, fax: null },
+      { id: 'customer-new', code: 'C999', name: '新町商事', email: null, fax: null },
     ]);
     expect((await source.listCustomers()).map((c) => c.name)).toContain('新町商事');
   });

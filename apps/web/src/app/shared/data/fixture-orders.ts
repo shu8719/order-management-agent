@@ -57,6 +57,7 @@ export const fixtureCustomers: readonly Customer[] = [
   '中央機工',
 ].map((name, index) => ({
   id: `customer-${name}`,
+  code: `C${String(index + 1).padStart(3, '0')}`,
   name,
   email: `order${index + 1}@example.com`,
   fax: null,

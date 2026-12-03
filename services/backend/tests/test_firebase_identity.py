@@ -21,7 +21,6 @@ def test_send_password_setup_posts_password_reset_request() -> None:
     (req,) = seen
     assert req.method == "POST"
     assert str(req.url.copy_with(query=None)) == SEND_OOB_CODE_URL
-    assert req.url.params["key"] == "web-key"
     assert json.loads(req.content) == {"requestType": "PASSWORD_RESET", "email": "a@example.com"}
 
 
@@ -37,3 +36,17 @@ def test_send_password_setup_requires_api_key() -> None:
     transport = httpx.MockTransport(lambda r: httpx.Response(200))
     with pytest.raises(RuntimeError):
         _admin(transport, key="").send_password_setup("a@example.com")
+
+
+def test_send_oob_code_sends_key_in_header() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={})
+
+    _admin(httpx.MockTransport(handler)).send_password_setup("a@example.com")
+    (req,) = seen
+    assert "key=" not in str(req.url)
+    assert req.url.query == b""
+    assert req.headers["X-Goog-Api-Key"] == "web-key"

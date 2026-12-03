@@ -39,7 +39,7 @@ class FirebaseIdentityAdmin:
             raise RuntimeError("FIREBASE_WEB_API_KEY is not set")
         resp = self._http.post(
             SEND_OOB_CODE_URL,
-            params={"key": self._web_api_key},
+            headers={"X-Goog-Api-Key": self._web_api_key},
             json={"requestType": "PASSWORD_RESET", "email": email},
         )
         resp.raise_for_status()

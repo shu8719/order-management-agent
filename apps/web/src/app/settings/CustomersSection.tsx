@@ -50,6 +50,7 @@ function AddCustomerForm({
     if (duplicate || name.trim() === '') return;
     const customer: Customer = {
       id: `customer-${crypto.randomUUID()}`,
+      code: `C${String(customers.length + 1).padStart(3, '0')}`,
       name: name.trim(),
       email: email.trim() || null,
       fax: null,

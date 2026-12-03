@@ -194,6 +194,10 @@
       },
       "CustomerOut": {
         "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
           "email": {
             "anyOf": [
               {
@@ -228,6 +232,7 @@
         },
         "required": [
           "id",
+          "code",
           "name",
           "fax",
           "email"
@@ -282,6 +287,24 @@
           "duplicate"
         ],
         "title": "DocumentUploadResponse",
+        "type": "object"
+      },
+      "ErrorOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorOut",
         "type": "object"
       },
       "ExportOut": {
@@ -1146,16 +1169,21 @@
         "properties": {
           "extraction_confidence_min": {
             "default": 0.85,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Extraction Confidence Min",
             "type": "number"
           },
           "match_similarity_min": {
             "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Match Similarity Min",
             "type": "number"
           },
           "quantity_ratio_max": {
             "default": 5.0,
+            "minimum": 1.0,
             "title": "Quantity Ratio Max",
             "type": "number"
           }
@@ -2361,6 +2389,33 @@
         "summary": "Put Settings"
       }
     },
+    "/users": {
+      "get": {
+        "operationId": "list_users_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserOut"
+                  },
+                  "title": "Response List Users Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Users"
+      }
+    },
     "/users/invite": {
       "post": {
         "operationId": "invite_user_users_invite_post",
@@ -2385,6 +2440,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2394,6 +2459,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           }
         },
         "security": [
@@ -2429,6 +2504,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2438,6 +2523,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           }
         },
         "security": [
