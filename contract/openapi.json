@@ -808,6 +808,38 @@
         "title": "LineEdit",
         "type": "object"
       },
+      "LineStockOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "incoming": {
+            "items": {
+              "$ref": "#/components/schemas/IncomingOut"
+            },
+            "title": "Incoming",
+            "type": "array"
+          },
+          "on_hand": {
+            "title": "On Hand",
+            "type": "integer"
+          },
+          "provisional_others": {
+            "title": "Provisional Others",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "on_hand",
+          "as_of",
+          "provisional_others",
+          "incoming"
+        ],
+        "title": "LineStockOut",
+        "type": "object"
+      },
       "MatchCandidate": {
         "properties": {
           "code": {
@@ -818,10 +850,25 @@
             "title": "Name",
             "type": "string"
           },
+          "on_hand": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Hand"
+          },
           "product_id": {
             "format": "uuid",
             "title": "Product Id",
             "type": "string"
+          },
+          "recommended": {
+            "title": "Recommended",
+            "type": "boolean"
           },
           "score": {
             "title": "Score",
@@ -832,7 +879,9 @@
           "product_id",
           "code",
           "name",
-          "score"
+          "score",
+          "on_hand",
+          "recommended"
         ],
         "title": "MatchCandidate",
         "type": "object"
@@ -1145,6 +1194,16 @@
             ],
             "title": "Reply Date"
           },
+          "stock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineStockOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unit": {
             "anyOf": [
               {
@@ -1169,6 +1228,7 @@
           "candidates",
           "confidence",
           "allocated_quantity",
+          "stock",
           "reply_date"
         ],
         "title": "OrderLineOut",

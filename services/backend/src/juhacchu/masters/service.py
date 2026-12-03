@@ -173,35 +173,58 @@ def put_inventory(
         )
 
 
-def list_inventory(session: Session, now: datetime) -> list[InventoryItemOut]:
-    """在庫の行がある品番だけ、品番 code の順。入荷予定は今日（日本時間）以降。"""
+def provisional_sums(
+    session: Session,
+    product_ids: Sequence[UUID] | None = None,
+    *,
+    exclude_order: UUID | None = None,
+) -> dict[UUID, int]:
+    """品番ごとの有効な仮引当の合計（1回の問い合わせ）。`exclude_order` の引当は数えない。"""
+    sql = (
+        "SELECT product_id, sum(quantity)::int FROM allocations WHERE cleared_at IS NULL"
+        " AND (CAST(:ex AS uuid) IS NULL OR order_id <> :ex)"
+        " AND (CAST(:ids AS uuid[]) IS NULL OR product_id = ANY(CAST(:ids AS uuid[])))"
+        " GROUP BY product_id"
+    )
+    ids = None if product_ids is None else list(product_ids)
+    return {pid: q for pid, q in session.execute(text(sql), {"ex": exclude_order, "ids": ids})}
+
+
+def incoming_by_product(
+    session: Session, now: datetime, product_ids: Sequence[UUID] | None = None
+) -> dict[UUID, list[IncomingOut]]:
+    """今日（日本時間）以降の入荷予定を品番ごとに、日付の順で（1回の問い合わせ）。"""
     today: date = now.astimezone(_JST).date()
-    rows = session.execute(
-        text(
-            "SELECT i.product_id, i.on_hand, i.as_of,"
-            " COALESCE((SELECT sum(a.quantity) FROM allocations a"
-            "  WHERE a.tenant_id = i.tenant_id AND a.product_id = i.product_id"
-            "  AND a.cleared_at IS NULL), 0)::int AS provisional"
-            " FROM inventory i JOIN products p"
-            " ON p.tenant_id = i.tenant_id AND p.id = i.product_id ORDER BY p.code"
-        )
-    ).all()
     incoming: dict[UUID, list[IncomingOut]] = {}
     for product_id, day, quantity in session.execute(
         text(
-            "SELECT product_id, date, quantity FROM inbound_schedules"
-            " WHERE date >= :today ORDER BY date, quantity"
+            "SELECT product_id, date, quantity FROM inbound_schedules WHERE date >= :today"
+            " AND (CAST(:ids AS uuid[]) IS NULL OR product_id = ANY(CAST(:ids AS uuid[])))"
+            " ORDER BY date, quantity"
         ),
-        {"today": today},
+        {"today": today, "ids": None if product_ids is None else list(product_ids)},
     ):
         incoming.setdefault(product_id, []).append(IncomingOut(date=day, quantity=quantity))
+    return incoming
+
+
+def list_inventory(session: Session, now: datetime) -> list[InventoryItemOut]:
+    """在庫の行がある品番だけ、品番 code の順。入荷予定は今日（日本時間）以降。"""
+    rows = session.execute(
+        text(
+            "SELECT i.product_id, i.on_hand, i.as_of FROM inventory i JOIN products p"
+            " ON p.tenant_id = i.tenant_id AND p.id = i.product_id ORDER BY p.code"
+        )
+    ).all()
+    provisional = provisional_sums(session)
+    incoming = incoming_by_product(session, now)
     return [
         InventoryItemOut(
             product_id=product_id,
             on_hand=on_hand,
             as_of=as_of.astimezone(UTC),
-            provisional=provisional,
+            provisional=provisional.get(product_id, 0),
             incoming=incoming.get(product_id, []),
         )
-        for product_id, on_hand, as_of, provisional in rows
+        for product_id, on_hand, as_of in rows
     ]

@@ -674,17 +674,35 @@ export interface components {
              */
             unit?: string | null;
         };
+        /** LineStockOut */
+        LineStockOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Incoming */
+            incoming: components["schemas"]["IncomingOut"][];
+            /** On Hand */
+            on_hand: number;
+            /** Provisional Others */
+            provisional_others: number;
+        };
         /** MatchCandidate */
         MatchCandidate: {
             /** Code */
             code: string;
             /** Name */
             name: string;
+            /** On Hand */
+            on_hand: number | null;
             /**
              * Product Id
              * Format: uuid
              */
             product_id: string;
+            /** Recommended */
+            recommended: boolean;
             /** Score */
             score: number;
         };
@@ -785,6 +803,7 @@ export interface components {
             raw_name: string;
             /** Reply Date */
             reply_date: string | null;
+            stock: components["schemas"]["LineStockOut"] | null;
             /** Unit */
             unit: string | null;
         };

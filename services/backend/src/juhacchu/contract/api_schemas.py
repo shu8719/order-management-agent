@@ -79,11 +79,28 @@ class OrderListResponse(BaseModel):
     counts: OrderCounts
 
 
+_Date = date
+
+
+class IncomingOut(BaseModel):
+    date: _Date
+    quantity: int
+
+
 class MatchCandidate(BaseModel):
     product_id: UUID
     code: str
     name: str
     score: float
+    on_hand: int | None  # 在庫の行が無ければ null
+    recommended: bool  # 候補の1位。品番がまだ決まっていない明細だけ true になりうる
+
+
+class LineStockOut(BaseModel):
+    on_hand: int
+    as_of: datetime
+    provisional_others: int  # この注文以外の有効な仮引当の合計
+    incoming: list[IncomingOut]  # 今日（日本時間）以降。日付の順
 
 
 class OrderLineOut(BaseModel):
@@ -98,6 +115,7 @@ class OrderLineOut(BaseModel):
     candidates: list[MatchCandidate]
     confidence: dict[str, float]
     allocated_quantity: int | None
+    stock: LineStockOut | None  # 在庫品で、在庫の行があるとき
     reply_date: date | None
 
 
@@ -268,14 +286,6 @@ class CustomerOut(BaseModel):
     name: str
     fax: str | None
     email: str | None
-
-
-_Date = date
-
-
-class IncomingOut(BaseModel):
-    date: _Date
-    quantity: int
 
 
 class InventoryItemOut(BaseModel):

@@ -103,6 +103,7 @@ function baseLine(summary: OrderSummary, index: number): Line {
     quantity,
     unit: product.unit,
     allocated_quantity: quantity,
+    stock: null,
     reply_date: tokyoDate(summary.receivedAt, 3 + index),
     confidence: { product: 0.96, quantity: 0.98 },
     candidates: [],
@@ -120,6 +121,7 @@ function unmatchedLine(line: Line): Line {
     product_name: null,
     unit: '本',
     allocated_quantity: null,
+    stock: null,
     reply_date: null,
     confidence: { product: 0.41, quantity: 0.97 },
     candidates: [
@@ -128,12 +130,16 @@ function unmatchedLine(line: Line): Line {
         code: 'HB-M8-30',
         name: '六角ボルト M8×30 半ねじ',
         score: 0.82,
+        on_hand: null,
+        recommended: true,
       },
       {
         product_id: 'product-HB-M8-30F',
         code: 'HB-M8-30F',
         name: '六角ボルト M8×30 全ねじ',
         score: 0.64,
+        on_hand: null,
+        recommended: false,
       },
     ],
   };

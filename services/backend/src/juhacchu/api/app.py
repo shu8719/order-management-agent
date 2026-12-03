@@ -243,7 +243,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
     def _order_detail(tenant_id: UUID, order_id: UUID) -> OrderDetail:
         """注文の詳細。DB を読むトランザクションを閉じてから、ページ画像の URL を署名する。"""
         with tenant_session(_engine(), tenant_id) as session:
-            data = orders_query.get_order_detail(session, order_id)
+            data = orders_query.get_order_detail(session, order_id, deps.clock.now())
         if data is None:
             raise HTTPException(status_code=404, detail="not found")
         pages = _page_images(order_id, data.page_paths)

@@ -398,3 +398,123 @@ def test_other_tenant_order_is_404(
     assert env.get(f"/orders/{uuid4()}").status_code == 404
     assert _ids(env.get("/orders")) == [str(mine)]
     assert env.get("/orders", q=str(1)).json()["total"] == 1
+
+
+def _product(e: Any, env: Env, code: str, kind: str = "stock", stock: int | None = None) -> UUID:
+    pid = e.execute(
+        text(
+            "INSERT INTO products (tenant_id, code, name, unit, kind)"
+            " VALUES (:t, :c, :c, '個', :k) RETURNING id"
+        ),
+        {"t": env.tenant, "c": code, "k": kind},
+    ).scalar_one()
+    if stock is not None:
+        e.execute(
+            text(
+                "INSERT INTO inventory (tenant_id, product_id, on_hand, as_of)"
+                " VALUES (:t, :p, :n, '2026-11-30T00:00:00+09:00')"
+            ),
+            {"t": env.tenant, "p": pid, "n": stock},
+        )
+    return pid
+
+
+def _cand(*pids_codes: tuple[UUID, str]) -> str:
+    import json
+
+    return json.dumps(
+        [
+            {"product_id": str(p), "code": c, "name": c, "score": 0.9 - i / 10}
+            for i, (p, c) in enumerate(pids_codes)
+        ]
+    )
+
+
+def _line_row(e: Any, env: Env, o: UUID, no: int, product: UUID | None, cands: str = "[]") -> UUID:
+    return e.execute(
+        text(
+            "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name, quantity,"
+            " product_id, match_candidates) VALUES (:t, :o, :n, 'x', 1, :p, CAST(:c AS jsonb))"
+            " RETURNING id"
+        ),
+        {"t": env.tenant, "o": o, "n": no, "p": product, "c": cands},
+    ).scalar_one()
+
+
+def _alloc(e: Any, env: Env, o: UUID, line: UUID, product: UUID, qty: int, cleared: bool) -> None:
+    e.execute(
+        text(
+            "INSERT INTO allocations (tenant_id, order_id, order_line_id, product_id, quantity,"
+            " cleared_at) VALUES (:t, :o, :l, :p, :q, CASE WHEN :c THEN now() END)"
+        ),
+        {"t": env.tenant, "o": o, "l": line, "p": product, "q": qty, "c": cleared},
+    )
+
+
+def test_candidates_have_stock_and_recommendation(env: Env) -> None:
+    o = env.order(status="needs_review", stage="matching")
+    with env.engine.begin() as e:
+        a = _product(e, env, "A", stock=40)
+        b = _product(e, env, "B")  # 在庫の行なし
+        c = _product(e, env, "C", stock=5)
+        _line_row(e, env, o, 1, None, _cand((a, "A"), (b, "B")))
+        _line_row(e, env, o, 2, c, _cand((c, "C"), (a, "A")))  # 決まっている明細
+    lines = env.get(f"/orders/{o}").json()["lines"]
+    first = lines[0]["candidates"]
+    assert [(x["on_hand"], x["recommended"]) for x in first] == [(40, True), (None, False)]
+    second = lines[1]["candidates"]
+    assert [(x["on_hand"], x["recommended"]) for x in second] == [(5, False), (40, False)]
+
+
+def test_line_stock_excludes_own_allocation(env: Env) -> None:
+    o = env.order(status="needs_review", stage="allocation")
+    other = env.order()
+    with env.engine.begin() as e:
+        a = _product(e, env, "A", stock=40)
+        mine = _line_row(e, env, o, 1, a)
+        theirs = _line_row(e, env, other, 1, a)
+        _alloc(e, env, o, mine, a, 10, False)
+        _alloc(e, env, other, theirs, a, 7, False)
+        _alloc(e, env, other, theirs, a, 99, True)  # 解除済みは数えない
+    stock = env.get(f"/orders/{o}").json()["lines"][0]["stock"]
+    assert stock["on_hand"] == 40
+    assert stock["provisional_others"] == 7
+    assert stock["as_of"].startswith("2026-11-29T15:00:00")
+
+
+def test_incoming_only_future_and_sorted(env: Env) -> None:
+    o = env.order(status="needs_review", stage="allocation")
+    with env.engine.begin() as e:
+        a = _product(e, env, "A", stock=1)
+        other = _product(e, env, "Z", stock=1)
+        _line_row(e, env, o, 1, a)
+        for pid, day, qty in (
+            (a, "2026-12-05", 7),
+            (a, "2026-11-30", 99),  # 過去
+            (a, "2026-12-01", 3),  # 今日（日本時間）は含む
+            (other, "2026-12-02", 1),
+        ):
+            e.execute(
+                text(
+                    "INSERT INTO inbound_schedules (tenant_id, product_id, date, quantity)"
+                    " VALUES (:t, :p, :d, :q)"
+                ),
+                {"t": env.tenant, "p": pid, "d": day, "q": qty},
+            )
+    stock = env.get(f"/orders/{o}").json()["lines"][0]["stock"]
+    assert stock["incoming"] == [
+        {"date": "2026-12-01", "quantity": 3},
+        {"date": "2026-12-05", "quantity": 7},
+    ]
+
+
+def test_make_to_order_line_has_no_stock(env: Env) -> None:
+    o = env.order(status="needs_review", stage="allocation")
+    with env.engine.begin() as e:
+        m = _product(e, env, "M", kind="make_to_order", stock=9)
+        n = _product(e, env, "N")  # 在庫品だが在庫の行なし
+        _line_row(e, env, o, 1, m)
+        _line_row(e, env, o, 2, n)
+        _line_row(e, env, o, 3, None)
+    lines = env.get(f"/orders/{o}").json()["lines"]
+    assert [ln["stock"] for ln in lines] == [None, None, None]
