@@ -24,7 +24,16 @@ from juhacchu.contract.api_schemas import (
     StageHistoryItem,
 )
 from juhacchu.contract.firestore_docs import Status
-from juhacchu.db.models import Customer, Document, Order, OrderLine, Product, ReplyDraft, StageRun
+from juhacchu.db.models import (
+    Allocation,
+    Customer,
+    Document,
+    Order,
+    OrderLine,
+    Product,
+    ReplyDraft,
+    StageRun,
+)
 from juhacchu.pipeline.runner import attempt_floor
 from juhacchu.pipeline.stages import Stage
 from juhacchu.summaries.build import WORK_NAMES, build_order_summary
@@ -224,6 +233,15 @@ def get_order_detail(session: Session, order_id: UUID) -> OrderDetailData | None
         .where(OrderLine.order_id == order.id)
         .order_by(OrderLine.line_no)
     ).all()
+    # 明細ごとの有効な仮引当の数量（在庫係は1行に1件だけ入れる）
+    allocated: dict[UUID, int] = {
+        line_id: int(q)
+        for line_id, q in session.execute(
+            select(Allocation.order_line_id, func.sum(Allocation.quantity))
+            .where(Allocation.order_id == order.id, Allocation.cleared_at.is_(None))
+            .group_by(Allocation.order_line_id)
+        )
+    }
     lines = [
         OrderLineOut(
             line_no=ln.line_no,
@@ -236,7 +254,7 @@ def get_order_detail(session: Session, order_id: UUID) -> OrderDetailData | None
             product_name=p.name if p else None,
             candidates=[MatchCandidate.model_validate(c) for c in ln.match_candidates],
             confidence={k: float(v) for k, v in ln.confidence.items()},
-            allocated_quantity=None,  # 在庫の引当は後の段で埋まる（列はまだ無い）
+            allocated_quantity=allocated.get(ln.id),
             reply_date=ln.reply_date,
         )
         for ln, p in line_rows

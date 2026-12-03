@@ -335,6 +335,34 @@ def test_persist_runs_only_when_still_owner(
         assert number.scalar_one() == "by-2"
 
 
+def test_persist_reasons_stop_the_order(
+    app_engine: Engine, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    """`persist` が返した理由は、handler の理由の後ろに足され、注文を確認待ちで止める。"""
+    t, oid = uploaded_order.tenant_id, uploaded_order.order_id
+
+    def persist(session: Session, order: Order) -> list[str]:
+        return ["在庫が足りません。"]
+
+    result = StageResult(
+        output={}, review_reasons=["先の理由。"], progress_text=None, persist=persist
+    )
+    assert claim(app_engine, t, oid, Stage.intake, clock.now()) == Claimed(1)
+
+    assert commit_result(
+        app_engine, StageContext(t, oid, Stage.intake, 1), result, clock.now()
+    ) == ("committed")
+
+    o = db.order(uploaded_order)
+    assert (o.stage, o.status, o.review_reasons, o.ever_flagged) == (
+        "intake",
+        "needs_review",
+        ["先の理由。", "在庫が足りません。"],
+        True,
+    )
+    assert [r.stage for r in db.outbox(uploaded_order, "task")] == ["intake"]  # 次へ進まない
+
+
 def _bad_persist(kind: str) -> StageResult:
     def raises(session: Session, order: Order) -> None:
         raise ValueError("persist broke")

@@ -28,6 +28,7 @@ from juhacchu.contract.api_schemas import (
 from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Order, OrderLine, Review, User
 from juhacchu.orders.edits import apply_edits, earliest, restart_stage
+from juhacchu.pipeline.allocation import release_allocations
 from juhacchu.pipeline.outbox import add_outbox
 from juhacchu.pipeline.runner import restart_attempt
 from juhacchu.pipeline.stages import NEXT_STAGE, Stage
@@ -80,6 +81,11 @@ def _lines(session: Session, order_id: UUID) -> list[OrderLine]:
             select(OrderLine).where(OrderLine.order_id == order_id).order_by(OrderLine.line_no)
         )
     )
+
+
+def _calculated(line: OrderLine) -> tuple[object, ...]:
+    """在庫の計算に使う明細の項目（直すと仮引当が変わる）。"""
+    return (line.product_id, line.quantity, line.unit)
 
 
 def _queue(session: Session, order: Order, stage: Stage) -> None:
@@ -179,9 +185,15 @@ def approve(
     )
     lines = _lines(session, order.id)
     restart = restart_stage(order, lines, request)  # 修正を書く前の値と比べる
+    before = {ln.id: _calculated(ln) for ln in lines}
     changes = apply_edits(session, order, lines, request)
     if changes:
         order.human_edited = True
+    if restart is not None:
+        # 直した明細（品番・数量・単位）の古い仮引当を、やり直しの前に戻す（7.2 規則5）。直して
+        # いない明細の仮引当は、在庫係が引き当て直すとき（同じトランザクションの中）に戻す
+        edited = [ln.id for ln in lines if _calculated(ln) != before[ln.id]]
+        release_allocations(session, order.id, now, line_ids=edited)
     outcome: ApproveOutcome
     if order.status == "needs_review":
         order.review_reasons = []
@@ -197,7 +209,6 @@ def approve(
         _confirm(order, principal, now)
         outcome = "confirmed"
     else:
-        # 段3: ここで、直した明細の古い仮引当を戻す
         _queue(session, order, restart)
         outcome = "recomputing"
     _finish(session, order, principal, "approve", now, changes=changes)
@@ -219,6 +230,7 @@ def reject(
     )
     order.status = "rejected"
     order.lease_until = None
+    release_allocations(session, order.id, now)  # 差し戻した注文の仮引当は、その場で戻す（11.5）
     _finish(session, order, principal, "reject", now, comment=reason)
 
 

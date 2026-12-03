@@ -24,6 +24,7 @@ dependencies = [
   "tzdata>=2026.6",
   "numpy>=2.5.5",
   "pgvector>=0.5.1",
+  "jpholiday>=1.0.3",
 ]
 
 [dependency-groups]

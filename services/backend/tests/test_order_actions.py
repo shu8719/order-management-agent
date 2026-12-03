@@ -20,11 +20,12 @@ from juhacchu.auth.principal import Principal
 from juhacchu.contract.api_schemas import ApproveRequest
 from juhacchu.db.engine import tenant_session
 from juhacchu.orders import actions as order_actions
+from juhacchu.pipeline.build import build_handlers
 from juhacchu.pipeline.handlers import StageContext, StageResult, passthrough
 from juhacchu.pipeline.runner import MAX_STAGE_ATTEMPTS, claim, commit_result
 from juhacchu.pipeline.stages import LEASE_SECONDS, Stage
 from juhacchu.pipeline.sweeper import STALE_QUEUED_SECONDS
-from juhacchu.testing.fakes import SimulatedCrash
+from juhacchu.testing.fakes import ScriptedLlm, SimulatedCrash
 
 REASON = "読取の確信度が低い項目があります。"
 
@@ -381,6 +382,115 @@ def test_approve_awaiting_with_quantity_edit_recomputes_from_allocation(
     assert world.committed_count_per_stage()["allocation"] == 2
     assert world.committed_count_per_stage()["reply"] == 2
     assert world.committed_count_per_stage()["matching"] == 1
+
+
+# ---- 仮引当（設計書7.2 規則5・7、11.5） ----
+
+
+def _allocate_two_lines(world: World, operator_engine: Engine) -> tuple[UUID, UUID]:
+    """在庫係を本物にし、在庫品2行（10個・5個。在庫は各20個）を引き当てて最終承認待ちにする。"""
+    world.deps = replace(
+        world.deps,
+        handlers={
+            **world.deps.handlers,
+            Stage.allocation: build_handlers(world.deps, ScriptedLlm())[Stage.allocation],
+        },
+    )
+    bolt, nut = (
+        add_product(operator_engine, world.tenant_id),
+        add_product(operator_engine, world.tenant_id),
+    )
+    with operator_engine.begin() as c:
+        for p in (bolt, nut):
+            c.execute(
+                text(
+                    "INSERT INTO inventory (tenant_id, product_id, on_hand, as_of)"
+                    " VALUES (:t, :p, 20, now())"
+                ),
+                {"t": world.tenant_id, "p": p},
+            )
+    world.upload()
+    for _ in range(3):  # 受付・読取・照合（素通り）
+        world.clock.advance(1)
+        assert world.deliver_next() == "committed"
+    add_lines(operator_engine, world, bolt)
+    with operator_engine.begin() as c:
+        c.execute(
+            text("UPDATE order_lines SET product_id = :p WHERE order_id = :o AND line_no = 2"),
+            {"p": nut, "o": world.order_id},
+        )
+    drive(world)
+    assert (world.order().status, active_allocations(operator_engine, world.order_id)) == (
+        "awaiting_approval",
+        [(1, 10), (2, 5)],
+    )
+    return bolt, nut
+
+
+def active_allocations(operator_engine: Engine, order_id: UUID) -> list[tuple[int, int]]:
+    """その注文の有効な仮引当（行番号, 数量）。"""
+    with operator_engine.connect() as c:
+        rows = c.execute(
+            text(
+                "SELECT l.line_no, a.quantity FROM allocations a"
+                " JOIN order_lines l ON l.id = a.order_line_id"
+                " WHERE a.order_id = :o AND a.cleared_at IS NULL ORDER BY l.line_no"
+            ),
+            {"o": order_id},
+        ).all()
+    return [(n, q) for n, q in rows]
+
+
+def cleared_count(operator_engine: Engine, order_id: UUID) -> int:
+    with operator_engine.connect() as c:
+        return c.execute(
+            text("SELECT count(*) FROM allocations WHERE order_id = :o AND cleared_at IS NOT NULL"),
+            {"o": order_id},
+        ).scalar_one()
+
+
+def test_reject_releases_allocations(world: World, operator_engine: Engine) -> None:
+    _allocate_two_lines(world, operator_engine)
+
+    r = world.post(
+        f"/orders/{world.order_id}/reject",
+        {"version": world.order().version, "reason": "取引先から取り消しの連絡"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert active_allocations(operator_engine, world.order_id) == []
+    assert cleared_count(operator_engine, world.order_id) == 2  # 1回ずつだけ戻した
+    with operator_engine.connect() as c:
+        cleared_at = c.execute(
+            text("SELECT DISTINCT cleared_at FROM allocations WHERE order_id = :o"),
+            {"o": world.order_id},
+        ).scalar_one()
+    assert cleared_at == world.clock.now()
+    assert [ln["allocated_quantity"] for ln in r.json()["lines"]] == [None, None]
+
+
+def test_recompute_releases_then_reallocates(world: World, operator_engine: Engine) -> None:
+    _allocate_two_lines(world, operator_engine)
+    detail = world.get(f"/orders/{world.order_id}").json()
+    assert [ln["allocated_quantity"] for ln in detail["lines"]] == [10, 5]
+
+    r = approve(world, lines=[{"line_no": 1, "quantity": 18}])
+
+    assert r.status_code == 200, r.text
+    assert r.json()["outcome"] == "recomputing"
+    # 直した明細の古い仮引当は、その場で戻す（ほかの注文が引き当てられる数が増える）。
+    # 直していない明細の仮引当は、在庫係が引き当て直すまで持っておく
+    assert active_allocations(operator_engine, world.order_id) == [(2, 5)]
+    assert cleared_count(operator_engine, world.order_id) == 1
+
+    drive(world)
+
+    assert world.order().status == "awaiting_approval"
+    # 古い 10 個を戻してあるので、在庫 20 個から 18 個を引き当て直せる
+    assert active_allocations(operator_engine, world.order_id) == [(1, 18), (2, 5)]
+    assert cleared_count(operator_engine, world.order_id) == 2
+    detail = world.get(f"/orders/{world.order_id}").json()
+    assert [ln["allocated_quantity"] for ln in detail["lines"]] == [18, 5]
 
 
 def test_approve_customer_edit_recomputes_from_matching(

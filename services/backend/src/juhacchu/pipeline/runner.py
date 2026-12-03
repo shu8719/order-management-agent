@@ -300,15 +300,17 @@ def commit_result(
 
     持ち主でなければ `persist` を呼ばず、何も書かない（試行の行を discarded にするだけ）。
     持ち主なら、注文の状態を変える前に `persist` で段階の結果を業務テーブルに反映し、
-    stage_runs に入力・出力・使ったモデル・トークン数・所要時間を残す。
+    stage_runs に入力・出力・使ったモデル・トークン数・所要時間を残す。`persist` が返した
+    止まる理由は、handler の理由の後ろに足してから状態を決める。
     """
     with tenant_session(engine, ctx.tenant_id) as session:
         order, run = _owned(session, ctx)
         if order is None or run is None:
             _discard(run, now)
             return "discarded"
+        reasons = list(result.review_reasons)
         if result.persist is not None:
-            result.persist(session, order)
+            reasons += result.persist(session, order) or []
         run.outcome = "committed"
         run.output = dict(result.output)
         run.input = dict(result.input) if result.input is not None else None
@@ -321,9 +323,9 @@ def commit_result(
         order.version += 1
         order.lease_until = None
         order.updated_at = now
-        if result.review_reasons:
+        if reasons:
             order.status = "needs_review"
-            order.review_reasons = list(result.review_reasons)
+            order.review_reasons = reasons
             order.ever_flagged = True
             _add_transition(session, order, ctx.stage, "needs_review", now, ctx.attempt)
             return "committed"
