@@ -23,6 +23,7 @@ dependencies = [
   "opencv-python-headless>=5.1.0.95",
   "tzdata>=2026.6",
   "numpy>=2.5.5",
+  "pgvector>=0.5.1",
 ]
 
 [dependency-groups]

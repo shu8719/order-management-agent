@@ -13,7 +13,8 @@ MakeOrder = Callable[[UUID], UUID]
 
 TABLES = ("tenants", "users", "documents", "orders", "stage_runs", "outbox")
 NEW_TABLES = ("customers", "products", "order_lines", "reviews", "reply_drafts", "exports")
-ALL_TABLES = TABLES + NEW_TABLES
+STAGE3_TABLES = ("inventory", "allocations", "inbound_schedules")
+ALL_TABLES = TABLES + NEW_TABLES + STAGE3_TABLES
 
 
 def test_tenant_sees_only_own_rows(
@@ -375,9 +376,9 @@ def test_new_tables_force_rls(migrator_engine: Engine) -> None:
                 "   on p.tablename = c.relname and p.policyname = 'tenant_isolation'"
                 " where c.relname = any(:names) and c.relkind = 'r'"
             ),
-            {"names": list(NEW_TABLES)},
+            {"names": list(NEW_TABLES + STAGE3_TABLES)},
         ).all()
-    assert {r[0] for r in rows} == set(NEW_TABLES)
+    assert {r[0] for r in rows} == set(NEW_TABLES + STAGE3_TABLES)
     for name, enabled, forced, owner, qual, with_check in rows:
         assert (enabled, forced, owner, qual, with_check) == (
             True,
@@ -399,6 +400,145 @@ def test_other_tenant_rows_invisible_on_new_tables(
         assert set(s.execute(text(f"select tenant_id from {table}")).scalars()) == {b}
     with app_engine.begin() as c:
         assert c.execute(text(f"select count(*) from {table}")).scalar() == 0
+
+
+def _populate_stage3_tables(operator_engine: Engine, tenant: UUID, order: UUID) -> None:
+    with operator_engine.begin() as c:
+        product = c.execute(
+            text("SELECT product_id, id FROM order_lines WHERE tenant_id = :t"), {"t": tenant}
+        ).one()
+        c.execute(
+            text(
+                "INSERT INTO inventory (tenant_id, product_id, on_hand, as_of)"
+                " VALUES (:t, :p, 5, now())"
+            ),
+            {"t": tenant, "p": product[0]},
+        )
+        c.execute(
+            text(
+                "INSERT INTO allocations (tenant_id, order_id, order_line_id, product_id, quantity)"
+                " VALUES (:t, :o, :l, :p, 2)"
+            ),
+            {"t": tenant, "o": order, "l": product[1], "p": product[0]},
+        )
+        c.execute(
+            text(
+                "INSERT INTO inbound_schedules (tenant_id, product_id, date, quantity)"
+                " VALUES (:t, :p, '2026-12-20', 10)"
+            ),
+            {"t": tenant, "p": product[0]},
+        )
+
+
+@pytest.fixture
+def two_tenants_with_stage3_rows(
+    operator_engine: Engine, two_tenants_with_new_rows: tuple[UUID, UUID, UUID, UUID]
+) -> tuple[UUID, UUID, UUID, UUID]:
+    a, b, order_a, order_b = two_tenants_with_new_rows
+    _populate_stage3_tables(operator_engine, a, order_a)
+    _populate_stage3_tables(operator_engine, b, order_b)
+    return a, b, order_a, order_b
+
+
+@pytest.mark.parametrize("table", STAGE3_TABLES)
+def test_other_tenant_rows_invisible_on_stage3_tables(
+    app_engine: Engine, two_tenants_with_stage3_rows: tuple[UUID, UUID, UUID, UUID], table: str
+) -> None:
+    a, b, _, _ = two_tenants_with_stage3_rows
+    with tenant_session(app_engine, a) as s:
+        assert set(s.execute(text(f"select tenant_id from {table}")).scalars()) == {a}
+    with tenant_session(app_engine, b) as s:
+        assert set(s.execute(text(f"select tenant_id from {table}")).scalars()) == {b}
+    with app_engine.begin() as c:
+        assert c.execute(text(f"select count(*) from {table}")).scalar() == 0
+
+
+def test_stage3_cross_tenant_fk_rejected(
+    app_engine: Engine, two_tenants_with_stage3_rows: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    a, b, order_a, _ = two_tenants_with_stage3_rows
+    with tenant_session(app_engine, a) as s:
+        product_a, line_a = s.execute(text("select product_id, id from order_lines")).one()
+    statements = {
+        "inventory": (
+            "INSERT INTO inventory (tenant_id, product_id, on_hand, as_of)"
+            " VALUES (:t, :p, 1, now())"
+        ),
+        "inbound": (
+            "INSERT INTO inbound_schedules (tenant_id, product_id, date, quantity)"
+            " VALUES (:t, :p, '2026-12-21', 1)"
+        ),
+        "allocations": (
+            "INSERT INTO allocations (tenant_id, order_id, order_line_id, product_id, quantity)"
+            " VALUES (:t, :o, :l, :p, 1)"
+        ),
+    }
+    for name, stmt in statements.items():
+        with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, b) as s:
+            s.execute(text(stmt), {"t": b, "o": order_a, "l": line_a, "p": product_a})
+        assert getattr(exc.value.orig, "sqlstate", None) == "23503", name
+
+
+def test_stage3_check_constraints(
+    app_engine: Engine, two_tenants_with_stage3_rows: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    a, _, _, _ = two_tenants_with_stage3_rows
+    bad = (
+        "UPDATE inventory SET on_hand = -1",
+        "UPDATE inbound_schedules SET quantity = 0",
+        "UPDATE allocations SET quantity = 0",
+    )
+    for stmt in bad:
+        with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, a) as s:
+            s.execute(text(stmt))
+        assert getattr(exc.value.orig, "sqlstate", None) == "23514", stmt
+
+
+def test_app_cannot_delete_stage3_rows(
+    app_engine: Engine, two_tenants_with_stage3_rows: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    a, _, _, _ = two_tenants_with_stage3_rows
+    for table in STAGE3_TABLES:
+        with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, a) as s:
+            s.execute(text(f"delete from {table}"))
+        assert getattr(exc.value.orig, "sqlstate", None) == "42501", table
+
+
+def test_stage3_columns_and_indexes(migrator_engine: Engine) -> None:
+    with migrator_engine.begin() as c:
+        embedding = c.execute(
+            text(
+                "select format_type(atttypid, atttypmod) from pg_attribute"
+                " where attrelid = 'products'::regclass and attname = 'embedding'"
+            )
+        ).scalar()
+        embedded_text = c.execute(
+            text(
+                "select format_type(atttypid, atttypmod) from pg_attribute"
+                " where attrelid = 'products'::regclass and attname = 'embedded_text'"
+            )
+        ).scalar()
+        locked = c.execute(
+            text(
+                "select data_type, is_nullable, column_default from information_schema.columns"
+                " where table_name = 'order_lines' and column_name = 'product_locked'"
+            )
+        ).one()
+        alloc_idx = (
+            c.execute(text("select indexdef from pg_indexes where tablename = 'allocations'"))
+            .scalars()
+            .all()
+        )
+        inbound_idx = (
+            c.execute(text("select indexdef from pg_indexes where tablename = 'inbound_schedules'"))
+            .scalars()
+            .all()
+        )
+    assert embedding == "vector(768)"
+    assert embedded_text == "text"
+    assert tuple(locked) == ("boolean", "NO", "false")
+    assert any("(tenant_id, product_id)" in d and "cleared_at IS NULL" in d for d in alloc_idx)
+    assert any("(tenant_id, product_id, date)" in d for d in inbound_idx)
 
 
 def test_cross_tenant_fk_rejected(

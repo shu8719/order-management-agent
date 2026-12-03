@@ -10,7 +10,7 @@
 | `bootstrap_db.py` | `setup.sh` から呼ぶ。DB ユーザー3つ・`vector` 拡張・権限を整え、確かめる |
 | `deploy.sh` | イメージの作成 → マイグレーション → worker → api → 見回り → Firebase |
 | `create_tenant.sh` | 会社と最初の admin を作る（`juhacchu.tenants.cli` を operator で実行） |
-| `load_masters.sh` | 取引先・品番マスタを CSV から入れる（`juhacchu.tenants.cli load-masters` を operator で実行） |
+| `load_masters.sh` | 取引先・品番マスタ・在庫・入荷予定を CSV から入れる（`juhacchu.tenants.cli load-masters` を operator で実行） |
 | `smoke.sh` / `smoke_user.py` | 本物の通しの確認（Hosting の `/api` 経由で見本の注文書をアップロード → 本物の Gemini で `awaiting_approval` か `needs_review` → 承認 → CSV 出力 → 明細の行数、最後にパスワード設定のリンクの形） |
 | `smoke_stage_runs.py` | `smoke.sh` から呼ぶ。注文の段階の記録（`stage_runs` のモデル・トークン数・時間）を出す（operator で読むだけ） |
 | `check_models.py` | `Settings` のモデル ID と場所（`intake_model`・`extraction_model`・`llm_location`）で、Vertex AI の Gemini を1回ずつ呼べるかを手元の ADC で確かめる |
@@ -49,24 +49,35 @@ uv run --project services/backend python infra/deploy/check_models.py   # 既定
 # OK   extraction gemini-3.5-flash -> model=gemini-3.5-flash in=1220 out=209 value={...}
 ```
 
-## 取引先・品番マスタを入れる（`load_masters.sh`）
+## 取引先・品番・在庫・入荷予定を入れる（`load_masters.sh`）
 
 段2では画面からマスタを登録できない（`PUT /customers`・`PUT /products` は段3まで 501）。本番の会社には
 運営者がこのスクリプトで入れる。`--tenant-id` は `create_tenant.sh` が出した `tenant_id`。
 
 ```bash
-infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --products products.csv
-# customers: 3 (new 3, updated 0)
-# products: 5 (new 5, updated 0)
+infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --products products.csv \
+    --inventory inventory.csv --inbound inbound.csv
+# customers: 5 (new 5, updated 0)
+# products: 20 (new 20, updated 0)
+# inventory: 14 (new 14, updated 0)
+# inbound: 5 (new 5, updated 0)
 ```
 
 - 取引先の CSV: 見出し `code,name[,fax,email]`。品番の CSV: 見出し `code,name,unit,unit_price,kind[,lead_time_days]`
   （`kind` は `stock` か `make_to_order`。`unit_price`・`lead_time_days` は空でもよい）。列の順は問わない。
 - 文字コードは UTF-8（BOM 付きも可）か Shift_JIS（Excel の既定）。
-- (会社, `code`) で上書きし、CSV に無い行は残す（消さない）。片方の CSV だけでもよい。
+- (会社, `code`) で上書きし、CSV に無い行は残す（消さない）。どの CSV だけでもよい。
 - すべての行を先に確かめ、誤りがあれば `products 4行目: kind は stock か make_to_order にしてください（parts）`
   のように行番号付きでまとめて出し、**何も書かずに**終わる（終了コード 1）。
-- 見本: `data/samples/customers.csv`・`data/samples/products.csv`（架空の会社と品目）。
+- 在庫の CSV（`--inventory`）: 見出し `code,on_hand,as_of`。品番は `code` で引く（その会社のマスタにあるもの。
+  同じ呼び出しの `--products` に入れたものも可）。`on_hand` は 0 以上の整数、`as_of` は日付か日時
+  （日付だけなら日本時間の0時）。(会社, 品番) で上書きし、CSV に無い品番の在庫は残す。
+- 入荷予定の CSV（`--inbound`）: 見出し `code,date,quantity`。`date` は `YYYY-MM-DD`、`quantity` は 1 以上。
+  **その会社の入荷予定を、この CSV の内容に入れ直す**（CSV に無い行は消える）。同じ (`code`, `date`) が
+  重なったときは後の行の数量。
+- 4つのうちどれか1つ以上を渡す。在庫・入荷予定も、誤りがあれば行番号付き（`inventory 3行目: 品番 P-404 は
+  マスタにありません`）で出して何も書かない。
+- 見本: `data/samples/` の `customers.csv`・`products.csv`・`inventory.csv`・`inbound.csv`（架空の会社と品目）。
 - 手元（`scripts/dev.py` の DB）では、`OPERATOR_DATABASE_URL=... uv run python -m juhacchu.tenants.cli load-masters ...`
   を `services/backend` で実行する。
 
@@ -208,7 +219,7 @@ OK awaiting_approval in 6s (order 4d4c8e11-816d-4ebf-8b9d-c30f99932f7b)
 - `check_models.py`（既定の値のまま）: `global` で `gemini-3.1-flash-lite`・`gemini-3.5-flash` とも答えた。
 - `deploy.sh`（すべて）: マイグレーションは `0004 (head)`。worker 2Gi・同時2、api 512Mi・同時5。
   画面は本物版を Hosting に。
-- `load_masters.sh` で、smoke 用の admin の会社（`3471a488-…`）に見本の取引先3社・品番5件を入れた。
+- `load_masters.sh` で、smoke 用の admin の会社（`3471a488-…`）に見本の取引先3社・品番5件を入れた（段3で5社・20件・在庫14・入荷予定5に広げた。入れ直すときは4つの CSV を渡す）。
 
 `smoke.sh`（Hosting の `/api` 経由・本物の Gemini）:
 

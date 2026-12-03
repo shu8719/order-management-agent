@@ -7,11 +7,13 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from pgvector.sqlalchemy import Vector  # type: ignore[import-untyped]
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 _NOW = text("now()")
+_Date = date  # クラス内の列名 date が型 date を隠すので別名
 
 
 class Base(DeclarativeBase):
@@ -141,6 +143,8 @@ class Product(Base):
     unit_price: Mapped[int | None]
     kind: Mapped[str]  # 'stock' | 'make_to_order'（DB の CHECK）
     lead_time_days: Mapped[int | None]
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(768))
+    embedded_text: Mapped[str | None]  # 埋め込みを作った元の文。変わったら作り直す印
 
 
 class OrderLine(Base):
@@ -161,6 +165,7 @@ class OrderLine(Base):
     match_candidates: Mapped[list[dict[str, Any]]] = mapped_column(
         server_default=text("'[]'::jsonb")
     )
+    product_locked: Mapped[bool] = mapped_column(server_default=text("false"))  # 人が品番を決めた
 
 
 class Review(Base):
@@ -199,3 +204,35 @@ class Export(Base):
     reflected_in_import_id: Mapped[UUID | None]
     # 出力した時点の CSV の行（14列すべての値。行の順）。マスタを後で直しても内容が変わらない
     rows: Mapped[list[dict[str, Any]]] = mapped_column(server_default=text("'[]'::jsonb"))
+
+
+class Inventory(Base):
+    __tablename__ = "inventory"
+
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    on_hand: Mapped[int]
+    as_of: Mapped[datetime]
+
+
+class Allocation(Base):
+    __tablename__ = "allocations"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"))
+    order_line_id: Mapped[UUID] = mapped_column(ForeignKey("order_lines.id"))
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"))
+    quantity: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(server_default=_NOW)
+    cleared_at: Mapped[datetime | None]  # 仮引当を戻した時刻（DELETE はしない）
+
+
+class InboundSchedule(Base):
+    __tablename__ = "inbound_schedules"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"))
+    date: Mapped[_Date]
+    quantity: Mapped[int]

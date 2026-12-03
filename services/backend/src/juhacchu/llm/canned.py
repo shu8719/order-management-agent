@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from juhacchu.llm.port import LlmResult
 from juhacchu.pipeline.extraction import ExtractedLine, ExtractionOutput, ReadValue
 from juhacchu.pipeline.intake import IntakeOutput
-from juhacchu.tenants.dev_seed import CUSTOMERS
+from juhacchu.tenants.dev_seed import FIRST_CUSTOMER_CODE
 
 
 def _v[T](value: T) -> ReadValue[T]:
@@ -19,7 +19,7 @@ def _v[T](value: T) -> ReadValue[T]:
 
 _RESPONSES: dict[type[BaseModel], BaseModel] = {
     IntakeOutput: IntakeOutput(
-        doc_type="order", customer_code=CUSTOMERS[0][0], multiple_orders=False
+        doc_type="order", customer_code=FIRST_CUSTOMER_CODE, multiple_orders=False
     ),
     ExtractionOutput: ExtractionOutput(
         order_number=_v("PO-0001"),

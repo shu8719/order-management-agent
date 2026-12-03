@@ -10,7 +10,7 @@ from juhacchu.llm.canned import CannedLlm
 from juhacchu.llm.port import LlmOutputError
 from juhacchu.llm.vertex import VertexLlm, parse_response
 from juhacchu.pipeline.intake import IntakeOutput
-from juhacchu.tenants.dev_seed import CUSTOMERS
+from juhacchu.tenants.dev_seed import FIRST_CUSTOMER_CODE
 
 GOOD = '{"doc_type": "order", "customer_code": "C001", "multiple_orders": false}'
 
@@ -133,6 +133,6 @@ def test_canned_llm_answers_intake_with_first_seed_customer() -> None:
         model="gemini-3.1-flash-lite", prompt="", images=[b""], schema=IntakeOutput
     )
     assert result.value == IntakeOutput(
-        doc_type="order", customer_code=CUSTOMERS[0][0], multiple_orders=False
+        doc_type="order", customer_code=FIRST_CUSTOMER_CODE, multiple_orders=False
     )
     assert result.model == "canned"

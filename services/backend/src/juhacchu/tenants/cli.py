@@ -4,7 +4,8 @@ RLS を迂回できる唯一の場所。
     OPERATOR_DATABASE_URL=... uv run python -m juhacchu.tenants.cli create \
         --name <会社名> --admin-email <email>
     OPERATOR_DATABASE_URL=... uv run python -m juhacchu.tenants.cli load-masters \
-        --tenant-id <会社ID> [--customers customers.csv] [--products products.csv]
+        --tenant-id <会社ID> [--customers customers.csv] [--products products.csv] \
+        [--inventory inventory.csv] [--inbound inbound.csv]
 """
 
 import argparse
@@ -74,6 +75,8 @@ def _load_masters(engine: Engine, args: argparse.Namespace) -> int:
             args.tenant_id,
             customers_csv=_read(args.customers),
             products_csv=_read(args.products),
+            inventory_csv=_read(args.inventory),
+            inbound_csv=_read(args.inbound),
         )
     except MasterCsvError as e:
         for line in e.errors:
@@ -83,7 +86,15 @@ def _load_masters(engine: Engine, args: argparse.Namespace) -> int:
     except UnknownTenant:
         print(f"tenant {args.tenant_id} not found; nothing was written", file=sys.stderr)
         return 1
-    for label, counts in (("customers", result.customers), ("products", result.products)):
+    loaded = (
+        ("customers", args.customers, result.customers),
+        ("products", args.products, result.products),
+        ("inventory", args.inventory, result.inventory),
+        ("inbound", args.inbound, result.inbound),
+    )
+    for label, path, counts in loaded:
+        if path is None:
+            continue
         total = counts.inserted + counts.updated
         print(f"{label}: {total} (new {counts.inserted}, updated {counts.updated})")
     return 0
@@ -102,9 +113,13 @@ def main(argv: list[str] | None = None) -> int:
     masters.add_argument(
         "--products", help="code,name,unit,unit_price,kind[,lead_time_days] の CSV"
     )
+    masters.add_argument("--inventory", help="code,on_hand,as_of の CSV（品番ごとに上書き）")
+    masters.add_argument("--inbound", help="code,date,quantity の CSV（その会社の分を入れ直す）")
     args = parser.parse_args(argv)
-    if args.command == "load-masters" and args.customers is None and args.products is None:
-        masters.error("--customers か --products のどちらかが要ります")
+    if args.command == "load-masters" and not any(
+        (args.customers, args.products, args.inventory, args.inbound)
+    ):
+        masters.error("--customers・--products・--inventory・--inbound のどれかが要ります")
 
     url = os.environ.get("OPERATOR_DATABASE_URL")
     if not url:
