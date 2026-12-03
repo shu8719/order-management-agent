@@ -21,12 +21,25 @@
 - CSV 出力: 段2 Task 9
 - 本番へのデプロイ（Vertex AI、GCS 署名付き URL のための IAM signBlob、Hosting の rewrite）: 段2 Task 11
 - 削除した利用者の Firestore リスナーが本当に止まるか、本物の Firestore で確かめる: 段2 Task 11
-- 画面側の文言・設計書の細かい直し（ui-spec / prd のマイナー指摘）: 段2 Task 10（画面の手順ごと）
+- 画面側の文言・設計書の細かい直し（ui-spec / prd のマイナー指摘: ルール7/8の文言、stats/today・activity・members の形、品番マスタ・在庫/設定/回答の下書きの受け入れ条件、viewer の CSV 出力履歴、features.md の残り、再実行の位置、確認画面行の文言、待ち時間の基準）: 段2 Task 10
+- フロント計画のマイナー: 机クリックの優先順位（複数の注文が待つとき）、一覧ダイアログ項目の遷移先、e2e が step-6 の完了条件にしかない、a11y のルート走査が step 2-5 に広がっていない、step-5 の招待で役割を選ぶ、step-4 の viewer にボタンが出ないテスト、step-1 と生成型の順序依存、step-6 の再実行後リダイレクトのテスト: 段2 Task 10
+- `exports.reflected_in_import_id` に複合外部キーを足す（inventory_imports テーブルができたとき）: 段5
 - ユーザーのメールは会社ごとに一意（UNIQUE(tenant_id, email)）: 段2 Task 1（済）
 - outbox の未送信行の部分索引: 段2 Task 1（済）
 
 ## 段3以降
 
+- fakes の細部: 重複時に fail_next が消費される、`ReviewCriteria` の default と default_factory: 段3以降
+- d.ts のフィールド順がアルファベット順: 段3以降
+- テストの整理: 型エイリアスの重複、名前が実際より大きく言っているテスト: 段3以降
+- テスト不足の補充: disable_and_revoke の失敗後の再試行、招待の副作用のロールバック、cli.main の終了コード2: 段3以降
+- 不要コードの掃除: `_ = Role`、未使用の filename 引数、未使用の run_all fixture / ctx 引数: 段3以降
+- Firebase のエラー本文を捨てている、既定の httpx.Client を閉じていない: 段3以降
+- outbox の検証が set で順序を見ない、stale_writes_first のハンドラ内ポーリング assert が失敗時に分かりにくい: 段3以降
+- pdfium のドキュメントを閉じていない、exif_transpose のコピーでメモリを使う、壊れたフレームのテストが2つのコードを許す: 段3以降
+- 上限超過が handler のエラー文を上書きする、`claim(...) is not None` だけの空のassert、共有テストDBで見回りの検証が緩い、`_load` に行ごとの保護がない: 段3以降
+- api-keys update が stderr を隠す、stale-queued の見回りでテストの結合が増える: 段3以降
+- 見回りが sent_at に見回り開始時刻を入れる（実害はほぼない）: 段3以降
 - 送れない task 行が古いまま残ると注文が queued のままになる。古い未送信行を知らせる警報: 段3以降
 - outbox の肥大化の後始末、同じ種類の先頭詰まり（100件）、行ごとの送信済み記録: 段3以降
 - 作れない summary 行が同じ注文の後続を止める（上限と警報）: 段3以降

@@ -100,7 +100,7 @@ CREATE TABLE order_lines (
     reply_date       date,
     confidence       jsonb NOT NULL DEFAULT '{}'::jsonb,
     match_candidates jsonb NOT NULL DEFAULT '[]'::jsonb,
-    UNIQUE (order_id, line_no),
+    UNIQUE (tenant_id, order_id, line_no),
     FOREIGN KEY (tenant_id, order_id) REFERENCES orders (tenant_id, id),
     FOREIGN KEY (tenant_id, product_id) REFERENCES products (tenant_id, id)
 );
@@ -121,9 +121,10 @@ CREATE TABLE reviews (
 CREATE TABLE reply_drafts (
     id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id  uuid NOT NULL REFERENCES tenants (id),
-    order_id   uuid NOT NULL UNIQUE,
+    order_id   uuid NOT NULL,
     body       text NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, order_id),
     FOREIGN KEY (tenant_id, order_id) REFERENCES orders (tenant_id, id)
 );
 
