@@ -15,6 +15,9 @@
    番号を進めると、障害が続くだけで注文が上限に達して `failed` になってしまう。
    登録し直したら `updated_at` を今にする（版は進めない。表示は変わらない）。番号が上限に
    達した注文は `failed` にする。
+
+上限は、`claim` と同じく、人が再開・再実行して数え直した番号（`attempt_floors`）からの回数で
+数える（`runner.over_cap`）。
 4. 最後に本日の数字（stats/today）を数え直して書く。失敗しても、ほかの見回りは続ける。
 
 期限切れの登録し直しの試行番号は `runner.next_attempt` で決める。見回りが同じ注文を何度
@@ -35,11 +38,11 @@ from juhacchu.db.engine import list_tenant_ids, tenant_session
 from juhacchu.db.models import Order, Outbox
 from juhacchu.pipeline.outbox import add_outbox, dispatch_outbox
 from juhacchu.pipeline.runner import (
-    MAX_STAGE_ATTEMPTS,
     fail_over_cap,
     max_attempt,
     max_task_attempt,
     next_attempt,
+    over_cap,
 )
 from juhacchu.pipeline.stages import Stage
 from juhacchu.summaries.stats import build_stats, today_in_jst
@@ -88,7 +91,7 @@ def _requeue_expired(engine: Engine, tenant_id: UUID, now: datetime) -> tuple[in
         for order in orders:
             stage = Stage(order.stage)
             latest = max_attempt(session, order.id, stage)
-            if latest >= MAX_STAGE_ATTEMPTS:
+            if over_cap(order, stage, latest + 1):
                 fail_over_cap(session, order, now)
                 failed += 1
                 continue
@@ -122,7 +125,7 @@ def _requeue_expired(engine: Engine, tenant_id: UUID, now: datetime) -> tuple[in
                 max_attempt(session, order.id, stage), max_task_attempt(session, order.id, stage)
             )
             attempt = used + 1
-            if attempt > MAX_STAGE_ATTEMPTS:
+            if over_cap(order, stage, attempt):
                 fail_over_cap(session, order, now, attempt=used)
                 failed += 1
                 continue

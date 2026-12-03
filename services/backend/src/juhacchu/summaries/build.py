@@ -101,3 +101,20 @@ def build_activity(order: Order, stage: Stage, event: ActivityEvent, now: dateti
         case "failed":
             message = f"{no} の{work}に失敗しました"
     return ActivityDoc(at=now, agentId=str(stage), orderId=str(order.id), message=message)
+
+
+HumanAction = Literal["approve", "reject", "retry"]
+_HUMAN_VERBS: dict[HumanAction, str] = {
+    "approve": "承認しました",
+    "reject": "差し戻しました",
+    "retry": "再実行しました",
+}
+# 人の操作（承認・差し戻し・再実行）は、AIオフィスの課長の机に出す
+MANAGER_AGENT_ID = "manager"
+
+
+def build_human_activity(
+    order: Order, actor_name: str, action: HumanAction, now: datetime
+) -> ActivityDoc:
+    message = f"#{order.receipt_no} を{actor_name}さんが{_HUMAN_VERBS[action]}"
+    return ActivityDoc(at=now, agentId=MANAGER_AGENT_ID, orderId=str(order.id), message=message)

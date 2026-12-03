@@ -113,6 +113,16 @@ def next_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
     )
 
 
+def attempt_floor(order: Order, stage: Stage) -> int:
+    """その段階の試行を数え直した起点（人が再開・やり直し・再実行した時点の最新の試行番号）。"""
+    return int(order.attempt_floors.get(str(stage), 0))
+
+
+def over_cap(order: Order, stage: Stage, attempt: int) -> bool:
+    """試行番号 `attempt` が上限を超えるか。上限は、最後に数え直してからの回数で数える。"""
+    return attempt - attempt_floor(order, stage) > MAX_STAGE_ATTEMPTS
+
+
 def _add_transition(
     session: Session, order: Order, stage: Stage, event: Event, now: datetime, attempt: int
 ) -> None:
@@ -192,7 +202,8 @@ def claim(
 
     期限内の `processing` は `Busy`。注文が見えなければ `NotFound`。それ以外（段階が違う・
     `needs_review`・`failed` 等）はこのタスクでやることがないので `AlreadyDone`。
-    その段階の試行がすでに `MAX_STAGE_ATTEMPTS` 回あれば、受け取らずに `failed` にする。
+    その段階の試行が（最後に数え直してから）すでに `MAX_STAGE_ATTEMPTS` 回あれば、受け取らずに
+    `failed` にする。
     引き継ぐときは、前の試行のうち結果が決まっていないものを discarded にする。
     """
     with tenant_session(engine, tenant_id) as session:
@@ -210,7 +221,7 @@ def claim(
         # 見回りが進めたタスク名の番号を試行番号にも使う（後の登録し直しが使い済みの名前と
         # 重ならないように）
         attempt = next_attempt(session, order_id, stage)
-        if attempt > MAX_STAGE_ATTEMPTS:
+        if over_cap(order, stage, attempt):
             fail_over_cap(session, order, now, attempt=attempt - 1)
             return AttemptCapExceeded()
         if order.status == "queued":

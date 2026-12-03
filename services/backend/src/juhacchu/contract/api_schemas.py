@@ -140,14 +140,19 @@ class OrderDetail(BaseModel):
 
 
 class LineEdit(BaseModel):
+    """明細の修正。null（省略）の項目は直さない（今の値のまま）。"""
+
     line_no: int
     product_id: UUID | None = None
     quantity: int | None = None
     unit: str | None = None
     raw_name: str | None = None
+    reply_date: date | None = None
 
 
 class HeaderEdit(BaseModel):
+    """注文の修正。null（省略）の項目は直さない（今の値のまま）。"""
+
     customer_id: UUID | None = None
     requested_date: date | None = None
     order_number: str | None = None

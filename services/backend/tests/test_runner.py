@@ -35,6 +35,7 @@ from juhacchu.pipeline.runner import (
     run_stage,
 )
 from juhacchu.pipeline.stages import LEASE_SECONDS, NEXT_STAGE, Stage
+from juhacchu.pipeline.sweeper import STALE_QUEUED_SECONDS, sweep
 from juhacchu.settings import Settings
 from juhacchu.testing.fakes import (
     FakeTokenVerifier,
@@ -762,3 +763,70 @@ def test_run_stage_reports_failed_at_attempt_cap(
     assert run(deps, uploaded_order, Stage.intake) == "failed"
     assert db.order(uploaded_order).status == "failed"
     assert len(db.runs(uploaded_order, "intake")) == MAX_STAGE_ATTEMPTS
+
+
+def _crash_to_cap(deps: WorkerDeps, o: Ord, clock: FixedClock) -> None:
+    for _ in range(MAX_STAGE_ATTEMPTS):
+        with pytest.raises(SimulatedCrash):
+            run(deps, o, Stage.intake, crash=crash_at("after_claim"))
+        clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+
+
+def _set_floor(engine: Engine, o: Ord, floor: int, *, status: str | None = None) -> None:
+    """人が再開・再実行したときの数え直し（`attempt_floors`）を直接書く。"""
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE orders SET attempt_floors = jsonb_build_object('intake', :n),"
+                " status = COALESCE(CAST(:s AS text), status) WHERE id = :o"
+            ),
+            {"n": floor, "s": status, "o": o.order_id},
+        )
+
+
+def test_claim_cap_counts_from_attempt_floor(
+    deps: WorkerDeps, uploaded_order: Ord, clock: FixedClock, operator_engine: Engine
+) -> None:
+    """上限は「試行番号 − attempt_floors[段階]」で数える（人が再開した後は数え直す）。"""
+    _crash_to_cap(deps, uploaded_order, clock)
+    _set_floor(operator_engine, uploaded_order, MAX_STAGE_ATTEMPTS)
+    e = deps.engine
+    assert e is not None
+    t, oid = uploaded_order.tenant_id, uploaded_order.order_id
+    assert claim(e, t, oid, Stage.intake, clock.now()) == Claimed(MAX_STAGE_ATTEMPTS + 1)
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    for n in range(MAX_STAGE_ATTEMPTS + 2, 2 * MAX_STAGE_ATTEMPTS + 1):
+        assert claim(e, t, oid, Stage.intake, clock.now()) == Claimed(n)
+        clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    # 数え直してからも、上限の回数で止める
+    assert claim(e, t, oid, Stage.intake, clock.now()) == AttemptCapExceeded()
+
+
+def test_sweeper_requeues_expired_processing_above_floor(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock, operator_engine: Engine
+) -> None:
+    _crash_to_cap(deps, uploaded_order, clock)
+    _set_floor(operator_engine, uploaded_order, MAX_STAGE_ATTEMPTS)
+    with pytest.raises(SimulatedCrash):
+        run(deps, uploaded_order, Stage.intake, crash=crash_at("after_claim"))
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+
+    sweep(deps, clock.now())
+
+    assert db.order(uploaded_order).status == "processing"
+    last = db.outbox(uploaded_order, "task")[-1]
+    assert (last.stage, last.attempt) == ("intake", MAX_STAGE_ATTEMPTS + 2)
+
+
+def test_sweeper_requeues_stale_queued_above_floor(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock, operator_engine: Engine
+) -> None:
+    _crash_to_cap(deps, uploaded_order, clock)
+    _set_floor(operator_engine, uploaded_order, MAX_STAGE_ATTEMPTS, status="queued")
+    clock.advance(STALE_QUEUED_SECONDS + 1)
+
+    sweep(deps, clock.now())
+
+    assert db.order(uploaded_order).status == "queued"
+    last = db.outbox(uploaded_order, "task")[-1]
+    assert (last.stage, last.attempt) == ("intake", MAX_STAGE_ATTEMPTS + 1)

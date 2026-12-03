@@ -192,6 +192,36 @@
         "title": "Body_upload_document_documents_post",
         "type": "object"
       },
+      "ConflictResponse": {
+        "properties": {
+          "code": {
+            "enum": [
+              "version_conflict",
+              "invalid_state",
+              "nothing_to_export"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "current_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Version"
+          }
+        },
+        "required": [
+          "code",
+          "current_version"
+        ],
+        "title": "ConflictResponse",
+        "type": "object"
+      },
       "CustomerOut": {
         "properties": {
           "code": {
@@ -368,6 +398,7 @@
         "type": "object"
       },
       "HeaderEdit": {
+        "description": "注文の修正。null（省略）の項目は直さない（今の値のまま）。",
         "properties": {
           "customer_id": {
             "anyOf": [
@@ -566,6 +597,7 @@
         "type": "object"
       },
       "LineEdit": {
+        "description": "明細の修正。null（省略）の項目は直さない（今の値のまま）。",
         "properties": {
           "line_no": {
             "title": "Line No",
@@ -604,6 +636,18 @@
               }
             ],
             "title": "Raw Name"
+          },
+          "reply_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Date"
           },
           "unit": {
             "anyOf": [
@@ -2220,6 +2264,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2275,6 +2329,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2319,6 +2383,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {

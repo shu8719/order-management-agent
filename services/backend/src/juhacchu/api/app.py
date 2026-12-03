@@ -17,6 +17,7 @@ from juhacchu.contract.api_schemas import (
     ApproveResponse,
     BatchApproveRequest,
     BatchApproveResponse,
+    ConflictResponse,
     CustomerOut,
     DocumentUploadResponse,
     ErrorOut,
@@ -37,7 +38,9 @@ from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Customer, Product, User
 from juhacchu.documents.ingest import ingest_document
 from juhacchu.documents.validate import UploadRejected
+from juhacchu.orders import actions as order_actions
 from juhacchu.orders import query as orders_query
+from juhacchu.orders.edits import InvalidEdit
 from juhacchu.orders.query import UnknownStatus, parse_statuses
 from juhacchu.pipeline.outbox import dispatch_outbox
 from juhacchu.ports import BlobStore, Clock, IdentityAdmin, SummaryStore, TaskQueue
@@ -86,8 +89,17 @@ def _conflict_or_upstream(e: Exception) -> JSONResponse:
     )
 
 
-def _dispatch_new_order(deps: ApiDeps, tenant_id: UUID, order_id: UUID) -> None:
-    """取り込んだ注文の最初のタスクと表示をすぐ送る。失敗しても見回りが送り直す。"""
+def _conflict(e: order_actions.Conflict) -> JSONResponse:
+    body = ConflictResponse(code=e.code, current_version=e.current_version)
+    return JSONResponse(status_code=409, content=body.model_dump())
+
+
+# 承認・差し戻し・再実行の 409 は、`ConflictResponse` を本文にして返す
+_CONFLICT: dict[int | str, dict[str, object]] = {409: {"model": ConflictResponse}}
+
+
+def _dispatch_order(deps: ApiDeps, tenant_id: UUID, order_id: UUID) -> None:
+    """注文の outbox（タスク・要約・活動）をすぐ送る。失敗しても見回りが送り直す。"""
     assert deps.engine is not None
     try:
         dispatch_outbox(
@@ -151,7 +163,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
         if result.duplicate:
             response.status_code = 200
         else:
-            _dispatch_new_order(deps, principal.tenant_id, result.order_id)
+            _dispatch_order(deps, principal.tenant_id, result.order_id)
         return result
 
     @app.get("/orders", response_model=OrderListResponse)
@@ -184,35 +196,75 @@ def create_api(deps: ApiDeps) -> FastAPI:
             counts=result.counts,
         )
 
-    # 固定パスは `{order_id}` より先に登録する
-    @app.post("/orders/approve-batch", response_model=BatchApproveResponse)
-    def approve_batch(principal: Approver, body: BatchApproveRequest) -> BatchApproveResponse:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
-
-    @app.get("/orders/{order_id}", response_model=OrderDetail)
-    def get_order(principal: Viewer, order_id: UUID) -> OrderDetail:  # pyright: ignore[reportUnusedFunction]
-        with tenant_session(_engine(), principal.tenant_id) as session:
+    def _order_detail(tenant_id: UUID, order_id: UUID) -> OrderDetail:
+        """注文の詳細。DB を読むトランザクションを閉じてから、ページ画像の URL を署名する。"""
+        with tenant_session(_engine(), tenant_id) as session:
             data = orders_query.get_order_detail(session, order_id)
         if data is None:
             raise HTTPException(status_code=404, detail="not found")
-        # 署名は DB のトランザクションを閉じてから
         pages = [
             PageImage(page_no=n, url=deps.blobs.signed_url(path, ttl_seconds=900))
             for n, path in enumerate(data.page_paths, start=1)
         ]
         return data.detail.model_copy(update={"pages": pages})
 
-    @app.post("/orders/{order_id}/approve", response_model=ApproveResponse)
-    def approve_order(principal: Approver, order_id: UUID, body: ApproveRequest) -> ApproveResponse:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    # 固定パスは `{order_id}` より先に登録する
+    @app.post("/orders/approve-batch", response_model=BatchApproveResponse)
+    def approve_batch(principal: Approver, body: BatchApproveRequest) -> BatchApproveResponse:  # pyright: ignore[reportUnusedFunction]
+        result = order_actions.approve_batch(_engine(), principal, body, deps.clock.now())
+        for order_id in result.confirmed:
+            _dispatch_order(deps, principal.tenant_id, order_id)
+        return result
 
-    @app.post("/orders/{order_id}/reject", response_model=OrderDetail)
-    def reject_order(principal: Approver, order_id: UUID, body: RejectRequest) -> OrderDetail:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.get("/orders/{order_id}", response_model=OrderDetail)
+    def get_order(principal: Viewer, order_id: UUID) -> OrderDetail:  # pyright: ignore[reportUnusedFunction]
+        return _order_detail(principal.tenant_id, order_id)
 
-    @app.post("/orders/{order_id}/retry", response_model=OrderDetail)
-    def retry_order(principal: Approver, order_id: UUID) -> OrderDetail:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.post("/orders/{order_id}/approve", response_model=ApproveResponse, responses=_CONFLICT)
+    def approve_order(  # pyright: ignore[reportUnusedFunction]
+        principal: Approver, order_id: UUID, body: ApproveRequest
+    ) -> ApproveResponse | JSONResponse:
+        try:
+            with tenant_session(_engine(), principal.tenant_id) as session:
+                outcome = order_actions.approve(
+                    session, principal, order_id, body, deps.clock.now()
+                )
+        except order_actions.OrderNotFound:
+            raise HTTPException(status_code=404, detail="not found") from None
+        except order_actions.Conflict as e:
+            return _conflict(e)
+        except InvalidEdit as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+        _dispatch_order(deps, principal.tenant_id, order_id)
+        return ApproveResponse(outcome=outcome, order=_order_detail(principal.tenant_id, order_id))
+
+    @app.post("/orders/{order_id}/reject", response_model=OrderDetail, responses=_CONFLICT)
+    def reject_order(  # pyright: ignore[reportUnusedFunction]
+        principal: Approver, order_id: UUID, body: RejectRequest
+    ) -> OrderDetail | JSONResponse:
+        try:
+            with tenant_session(_engine(), principal.tenant_id) as session:
+                order_actions.reject(session, principal, order_id, body, deps.clock.now())
+        except order_actions.EmptyReason:
+            raise HTTPException(status_code=422, detail="reason is empty") from None
+        except order_actions.OrderNotFound:
+            raise HTTPException(status_code=404, detail="not found") from None
+        except order_actions.Conflict as e:
+            return _conflict(e)
+        _dispatch_order(deps, principal.tenant_id, order_id)
+        return _order_detail(principal.tenant_id, order_id)
+
+    @app.post("/orders/{order_id}/retry", response_model=OrderDetail, responses=_CONFLICT)
+    def retry_order(principal: Approver, order_id: UUID) -> OrderDetail | JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        try:
+            with tenant_session(_engine(), principal.tenant_id) as session:
+                order_actions.retry(session, principal, order_id, deps.clock.now())
+        except order_actions.OrderNotFound:
+            raise HTTPException(status_code=404, detail="not found") from None
+        except order_actions.Conflict as e:
+            return _conflict(e)
+        _dispatch_order(deps, principal.tenant_id, order_id)
+        return _order_detail(principal.tenant_id, order_id)
 
     @app.post("/exports", response_model=ExportOut)
     def create_export(principal: Approver) -> ExportOut:  # pyright: ignore[reportUnusedFunction]

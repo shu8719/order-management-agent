@@ -262,12 +262,14 @@ class World:
         api: TestClient,
         headers: dict[str, str],
         tenant_id: UUID,
+        uid: str,
         deps: WorkerDeps,
         operator_engine: Engine,
     ) -> None:
         self._api = api
         self._headers = headers
         self.tenant_id = tenant_id
+        self.uid = uid  # api を呼ぶ approver（表示名も uid）
         self.deps = deps
         self._operator = operator_engine
         self.queue = cast("RecordingTaskQueue", deps.tasks)
@@ -291,6 +293,10 @@ class World:
         assert r.status_code == 201, r.text
         self._order_id = UUID(r.json()["order_id"])
         return self._order_id
+
+    def post(self, path: str, json: object = None):  # TestClient の Response（httpx2）
+        """approver として api を呼ぶ。"""
+        return self._api.post(path, json=json, headers=self._headers)
 
     def _take_next(self) -> tuple[RecordedTask, int] | None:
         while self._cursor < len(self.queue.tasks):
@@ -375,7 +381,8 @@ def world(
 ) -> Iterator[World]:
     tenant = make_tenant("world")
     role: Role = "approver"
-    headers = bearer(verifier.issue(make_user(tenant, role), tenant, role))
+    uid = make_user(tenant, role)
+    headers = bearer(verifier.issue(uid, tenant, role))
     queue, summaries, clock = RecordingTaskQueue(), RecordingSummaryStore(), FixedClock()
     blobs = InMemoryBlobStore()
     api_deps = ApiDeps(
@@ -401,6 +408,7 @@ def world(
             api=api,
             headers=headers,
             tenant_id=tenant,
+            uid=uid,
             deps=worker_deps,
             operator_engine=operator_engine,
         )

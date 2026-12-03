@@ -424,6 +424,16 @@ export interface components {
             /** File */
             file: string;
         };
+        /** ConflictResponse */
+        ConflictResponse: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "version_conflict" | "invalid_state" | "nothing_to_export";
+            /** Current Version */
+            current_version: number | null;
+        };
         /** CustomerOut */
         CustomerOut: {
             /** Code */
@@ -501,7 +511,10 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** HeaderEdit */
+        /**
+         * HeaderEdit
+         * @description 注文の修正。null（省略）の項目は直さない（今の値のまま）。
+         */
         HeaderEdit: {
             /** Customer Id */
             customer_id?: string | null;
@@ -569,7 +582,10 @@ export interface components {
              */
             role: "admin" | "approver" | "viewer";
         };
-        /** LineEdit */
+        /**
+         * LineEdit
+         * @description 明細の修正。null（省略）の項目は直さない（今の値のまま）。
+         */
         LineEdit: {
             /** Line No */
             line_no: number;
@@ -579,6 +595,8 @@ export interface components {
             quantity?: number | null;
             /** Raw Name */
             raw_name?: string | null;
+            /** Reply Date */
+            reply_date?: string | null;
             /** Unit */
             unit?: string | null;
         };
@@ -1393,6 +1411,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApproveResponse"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1428,6 +1455,15 @@ export interface operations {
                     "application/json": components["schemas"]["OrderDetail"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1457,6 +1493,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
                 };
             };
             /** @description Validation Error */
