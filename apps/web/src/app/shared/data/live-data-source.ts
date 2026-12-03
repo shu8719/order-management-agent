@@ -1,22 +1,31 @@
 import type { components } from '../contract/api';
-import { orderPageSize, orderTabs, statusesOf, type OrderTab } from '../domain/order-tabs';
+import { statusesOf } from '../domain/order-tabs';
 import type { UploadRejectCode } from '../domain/upload';
-import { ApiError, detailOf, unwrap, type ApiClient, type FetchResult } from '../live/api-client';
+import { ApiError, unwrap, type ApiClient, type FetchResult } from '../live/api-client';
 import type { FirestoreReader } from '../live/firestore-reader';
 import { subscribeActivity, subscribeStats, subscribeSummaries } from '../live/live-subscriptions';
 import type { Session } from '../live/session';
 import {
+  InvalidEditError,
+  InviteError,
   LastAdminError,
+  NothingToExportError,
+  OrderStateError,
+  UnavailableFeatureError,
   UploadRejectedError,
   VersionConflictError,
   type DataSource,
+  type HeaderField,
   type InventoryRow,
+  type OrderDetail,
   type OrderListQuery,
+  type OrderReview,
   type OrderSummary,
 } from './data-source';
 
 // 本物版の入口。API は openapi-fetch (contract の生成型)、表示用の写しは Firestore の購読で読む。
-// contract にまだ無い値 (候補の在庫数・入荷予定・利用者の一覧など) は空で返す。
+// contract にまだ無い値 (候補の在庫数と推奨・入荷予定・仮引当) は空で返す。
+// 役割が足りず断られた (403) ときは、authorized-fetch が ForbiddenError を投げる。
 
 interface LiveOptions {
   readonly session: Session;
@@ -27,7 +36,7 @@ interface LiveOptions {
 
 type ApiSummary = components['schemas']['OrderSummaryOut'];
 
-function summaryFromApi(item: ApiSummary, version: number): OrderSummary {
+function summaryFromApi(item: ApiSummary): OrderSummary {
   return {
     id: item.id,
     receiptNo: item.receipt_no,
@@ -42,7 +51,7 @@ function summaryFromApi(item: ApiSummary, version: number): OrderSummary {
     reviewReason: item.review_reason,
     updatedAt: item.updated_at,
     batchApprovable: item.batch_approvable,
-    version,
+    version: item.version,
   };
 }
 
@@ -55,24 +64,89 @@ function textFilters(query: OrderListQuery) {
   };
 }
 
-// 注文一覧の問い合わせ。status は、タブに入る status をカンマでつなぐ
-function orderQuery(query: OrderListQuery, tab: OrderTab) {
-  const statuses = statusesOf(tab);
+// 注文一覧の問い合わせ。status は、タブに入る status をカンマでつなぐ (「すべて」は送らない)
+function orderQuery(query: OrderListQuery) {
+  const statuses = statusesOf(query.tab);
   return {
     ...(statuses && { status: statuses.join(',') }),
     ...textFilters(query),
-    page: tab === query.tab ? query.page : 1,
+    page: query.page,
   };
 }
 
-/** 版番号を付けた操作。版番号が今の値と違えば (409) VersionConflictError にする */
-async function versioned<T>(request: Promise<FetchResult<T>>): Promise<T> {
+/** 断られた応答の code (ConflictResponse・ErrorOut) */
+function errorCodeOf(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || !('code' in body)) return null;
+  return typeof body.code === 'string' ? body.code : null;
+}
+
+/** 断られた応答を、画面が扱う失敗に置き換える (置き換えないなら ApiError のまま) */
+type ErrorMapping = (error: ApiError) => Error;
+
+/** API を呼び、断られたら mapping で画面が扱う失敗にする */
+async function call<T>(request: Promise<FetchResult<T>>, mapping: ErrorMapping): Promise<T> {
   try {
     return unwrap(await request);
   } catch (error) {
-    if (error instanceof ApiError && error.status === 409) throw new VersionConflictError();
-    throw error;
+    throw error instanceof ApiError ? mapping(error) : error;
   }
+}
+
+/**
+ * 注文の操作 (承認・差し戻し・再実行) の 409。ConflictResponse.code が version_conflict のときだけ
+ * VersionConflictError、invalid_state は OrderStateError
+ */
+function orderActionError(error: ApiError): Error {
+  const code = error.status === 409 ? errorCodeOf(error.body) : null;
+  if (code === 'version_conflict') return new VersionConflictError();
+  if (code === 'invalid_state') return new OrderStateError();
+  return error;
+}
+
+/** 承認。修正を受け付けない (422) ときは InvalidEditError (修正を送るのは承認だけ) */
+function approveError(error: ApiError): Error {
+  return error.status === 422 ? new InvalidEditError() : orderActionError(error);
+}
+
+function exportError(error: ApiError): Error {
+  const nothing = error.status === 409 && errorCodeOf(error.body) === 'nothing_to_export';
+  return nothing ? new NothingToExportError() : error;
+}
+
+/** サーバーにまだ無い機能 (501) は UnavailableFeatureError */
+function unavailableError(error: ApiError): Error {
+  return error.status === 501 ? new UnavailableFeatureError() : error;
+}
+
+function inviteError(error: ApiError): Error {
+  const code = errorCodeOf(error.body);
+  return code === 'conflict' || code === 'upstream_failure' ? new InviteError(code) : error;
+}
+
+// API の確信度の名前 (読取係が付ける注文番号と希望納期) を、確認画面の項目の名前にする
+const headerConfidenceFields: Readonly<Record<string, HeaderField>> = {
+  order_number: 'orderNumber',
+  requested_date: 'requestedDate',
+};
+
+function headerConfidenceOf(detail: OrderDetail): OrderReview['headerConfidence'] {
+  return Object.fromEntries(
+    Object.entries(detail.header_confidence).flatMap(([name, value]) => {
+      const field = headerConfidenceFields[name];
+      return field ? [[field, value]] : [];
+    }),
+  );
+}
+
+function reviewOf(detail: OrderDetail): OrderReview {
+  return {
+    detail,
+    receivedAt: detail.received_at,
+    headerConfidence: headerConfidenceOf(detail),
+    candidateExtras: {},
+    incoming: {},
+    failureReason: detail.failure_reason,
+  };
 }
 
 function stockOf(item: components['schemas']['InventoryItemOut'] | undefined) {
@@ -115,26 +189,15 @@ export function createLiveDataSource({
   firestore,
   now = () => Temporal.Now.instant(),
 }: LiveOptions): DataSource {
-  // 購読中の注文の要約 (確認画面の受信日時と、一覧の版番号に使う)
-  let latest = new Map<string, OrderSummary>();
-
+  // 一覧は 1 回の問い合わせで、タブごとの件数 (counts)・1 ページの件数・版番号も応答から読む
   async function listOrders(query: OrderListQuery) {
-    // 一覧の応答にはタブごとの件数が無いので、タブごとに 1 ページ目を問い合わせて total を数える
-    const pages = await Promise.all(
-      orderTabs.map(async (tab) =>
-        unwrap(await api.GET('/orders', { params: { query: orderQuery(query, tab) } })),
-      ),
-    );
-    const current = pages[orderTabs.indexOf(query.tab)]!;
+    const page = unwrap(await api.GET('/orders', { params: { query: orderQuery(query) } }));
     return {
-      items: current.items.map((item) => summaryFromApi(item, latest.get(item.id)?.version ?? 0)),
-      total: current.total,
-      page: current.page,
-      pageSize: orderPageSize,
-      counts: Object.fromEntries(orderTabs.map((tab, i) => [tab, pages[i]!.total])) as Record<
-        OrderTab,
-        number
-      >,
+      items: page.items.map(summaryFromApi),
+      total: page.total,
+      page: page.page,
+      pageSize: page.page_size,
+      counts: page.counts,
     };
   }
 
@@ -153,14 +216,14 @@ export function createLiveDataSource({
   async function listInventory(q: string) {
     const [products, inventory] = await Promise.all([
       api.GET('/products').then(unwrap),
-      api.GET('/inventory').then(unwrap),
+      call(api.GET('/inventory'), unavailableError),
     ]);
     return inventoryRows(products, inventory, q);
   }
 
   async function deactivateUser(uid: string) {
     const result = await api.POST('/users/{uid}/deactivate', { params: { path: { uid } } });
-    if (result.response.status === 409 && detailOf(result.error) === 'last_admin') {
+    if (result.response.status === 409 && errorCodeOf(result.error) === 'last_admin') {
       throw new LastAdminError();
     }
     return unwrap(result);
@@ -169,10 +232,7 @@ export function createLiveDataSource({
   return {
     getCurrentUser: () => session,
     subscribeOrderSummaries: (listener) =>
-      subscribeSummaries(firestore, session.tenantId, now, (summaries) => {
-        latest = new Map(summaries.map((s) => [s.id, s]));
-        listener(summaries);
-      }),
+      subscribeSummaries(firestore, session.tenantId, now, listener),
     subscribeStats: (listener) => subscribeStats(firestore, session.tenantId, now, listener),
     subscribeActivity: (listener) => subscribeActivity(firestore, session.tenantId, listener),
     uploadDocument,
@@ -184,8 +244,11 @@ export function createLiveDataSource({
           body: { items: items.map((i) => ({ order_id: i.orderId, version: i.version })) },
         }),
       ),
-    getExportStatus: async () => ({ pending: null, exports: unwrap(await api.GET('/exports')) }),
-    createExport: async () => unwrap(await api.POST('/exports')),
+    getExportStatus: async () => {
+      const status = unwrap(await api.GET('/exports'));
+      return { pending: status.pending_count, exports: status.items };
+    },
+    createExport: () => call(api.POST('/exports'), exportError),
     downloadExport: async (id) =>
       unwrap(
         await api.GET('/exports/{export_id}.csv', {
@@ -193,17 +256,9 @@ export function createLiveDataSource({
           parseAs: 'blob',
         }),
       ),
-    getOrderReview: async (id) => ({
-      detail: await getOrder(id),
-      receivedAt: latest.get(id)?.receivedAt ?? null,
-      headerConfidence: {},
-      candidateExtras: {},
-      incoming: {},
-      failureReason: null,
-    }),
-    // 回答納期 (replyDates) は contract の LineEdit にまだ無いので送らない
+    getOrderReview: async (id) => reviewOf(await getOrder(id)),
     approveOrder: (id, input) =>
-      versioned(
+      call(
         api.POST('/orders/{order_id}/approve', {
           params: { path: { order_id: id } },
           body: {
@@ -212,36 +267,42 @@ export function createLiveDataSource({
             ...(input.headerEdit && { header_edit: input.headerEdit }),
           },
         }),
+        approveError,
       ),
     rejectOrder: (id, input) =>
-      versioned(
+      call(
         api.POST('/orders/{order_id}/reject', {
           params: { path: { order_id: id } },
           body: { reason: input.reason, version: input.version },
         }),
+        orderActionError,
       ),
-    retryOrder: async (id) =>
-      unwrap(await api.POST('/orders/{order_id}/retry', { params: { path: { order_id: id } } })),
+    retryOrder: (id) =>
+      call(
+        api.POST('/orders/{order_id}/retry', { params: { path: { order_id: id } } }),
+        orderActionError,
+      ),
     listCustomers: async () => unwrap(await api.GET('/customers')),
-    putCustomers: async (customers) =>
-      unwrap(await api.PUT('/customers', { body: [...customers] })),
+    putCustomers: (customers) =>
+      call(api.PUT('/customers', { body: [...customers] }), unavailableError),
     listProducts: async () => unwrap(await api.GET('/products')),
-    putProducts: async (products) => unwrap(await api.PUT('/products', { body: [...products] })),
+    putProducts: (products) =>
+      call(api.PUT('/products', { body: [...products] }), unavailableError),
     listInventory,
-    createInventoryImport: async (file) =>
-      unwrap(await api.POST('/inventory/imports', fileBody(file))),
-    applyInventoryImport: async (id, request) =>
-      unwrap(
-        await api.POST('/inventory/imports/{import_id}/apply', {
+    createInventoryImport: (file) =>
+      call(api.POST('/inventory/imports', fileBody(file)), unavailableError),
+    applyInventoryImport: (id, request) =>
+      call(
+        api.POST('/inventory/imports/{import_id}/apply', {
           params: { path: { import_id: id } },
           body: request,
         }),
+        unavailableError,
       ),
     getSettings: async () => unwrap(await api.GET('/settings')),
     putSettings: async (settings) => unwrap(await api.PUT('/settings', { body: settings })),
-    // 利用者の一覧の API (GET /users) は contract にまだ無い
-    listUsers: async () => [],
-    inviteUser: async (input) => unwrap(await api.POST('/users/invite', { body: input })),
+    listUsers: async () => unwrap(await api.GET('/users')),
+    inviteUser: (input) => call(api.POST('/users/invite', { body: input }), inviteError),
     deactivateUser,
   };
 }

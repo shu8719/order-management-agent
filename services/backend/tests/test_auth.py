@@ -39,8 +39,9 @@ REQUIRED_ROLE: dict[tuple[str, str], Role] = {
     ("POST", "/inventory/imports"): "admin",
     ("GET", "/inventory/imports/{import_id}"): "admin",
     ("POST", "/inventory/imports/{import_id}/apply"): "admin",
-    ("GET", "/settings"): "admin",
+    ("GET", "/settings"): "viewer",
     ("PUT", "/settings"): "admin",
+    ("GET", "/users"): "viewer",
     ("POST", "/users/invite"): "admin",
     ("POST", "/users/{uid}/deactivate"): "admin",
 }
@@ -84,10 +85,10 @@ def test_valid_user_reaches_handler(
 ) -> None:
     t = make_tenant("A")
     uid = make_user(t, "viewer")
-    assert _get_orders(api_client, verifier.issue(uid, t, "viewer")) == 501
+    assert _get_orders(api_client, verifier.issue(uid, t, "viewer")) == 200
 
 
-def test_claims_without_tenant_is_403(
+def test_claims_without_tenant_is_401(
     api_client: httpx.Client,
     verifier: FakeTokenVerifier,
     make_tenant: MakeTenant,
@@ -95,10 +96,10 @@ def test_claims_without_tenant_is_403(
 ) -> None:
     t = make_tenant("A")
     uid = make_user(t, "approver")
-    assert _get_orders(api_client, verifier.issue(uid, None, "approver")) == 403
+    assert _get_orders(api_client, verifier.issue(uid, None, "approver")) == 401
 
 
-def test_claims_without_role_is_403(
+def test_claims_without_role_is_401(
     api_client: httpx.Client,
     verifier: FakeTokenVerifier,
     make_tenant: MakeTenant,
@@ -106,11 +107,11 @@ def test_claims_without_role_is_403(
 ) -> None:
     t = make_tenant("A")
     uid = make_user(t, "approver")
-    assert _get_orders(api_client, verifier.issue(uid, t, None)) == 403
+    assert _get_orders(api_client, verifier.issue(uid, t, None)) == 401
 
 
 @pytest.mark.parametrize(("tenant", "role"), [("not-a-uuid", "approver"), (None, "owner")])
-def test_malformed_claims_are_403(
+def test_malformed_claims_are_401(
     api_client: httpx.Client,
     verifier: FakeTokenVerifier,
     make_tenant: MakeTenant,
@@ -123,18 +124,20 @@ def test_malformed_claims_are_403(
     token = verifier.issue(uid, t, role)
     if tenant is not None:
         verifier.tokens[token]["tenantId"] = tenant
-    assert _get_orders(api_client, token) == 403
+    assert _get_orders(api_client, token) == 401
 
 
-def test_claims_without_user_row_is_forbidden(
+def test_claims_without_user_row_is_unauthorized(
     api_client: httpx.Client, verifier: FakeTokenVerifier, make_tenant: MakeTenant
 ) -> None:  # Review Focus 3
     t = make_tenant("A")
     token = verifier.issue("u-ghost", t, "approver")
-    assert api_client.get("/orders", headers=_bearer(token)).status_code == 403
+    r = api_client.get("/orders", headers=_bearer(token))
+    assert r.status_code == 401
+    assert r.headers["www-authenticate"] == "Bearer"
 
 
-def test_inactive_user_is_403(
+def test_inactive_user_is_401(
     api_client: httpx.Client,
     verifier: FakeTokenVerifier,
     make_tenant: MakeTenant,
@@ -142,10 +145,10 @@ def test_inactive_user_is_403(
 ) -> None:
     t = make_tenant("A")
     uid = make_user(t, "approver", active=False)
-    assert _get_orders(api_client, verifier.issue(uid, t, "approver")) == 403
+    assert _get_orders(api_client, verifier.issue(uid, t, "approver")) == 401
 
 
-def test_claim_tenant_mismatch_with_user_row_is_403(
+def test_claim_tenant_mismatch_with_user_row_is_401(
     api_client: httpx.Client,
     verifier: FakeTokenVerifier,
     make_tenant: MakeTenant,
@@ -153,10 +156,10 @@ def test_claim_tenant_mismatch_with_user_row_is_403(
 ) -> None:
     a, b = make_tenant("A"), make_tenant("B")
     uid = make_user(a, "approver")
-    assert _get_orders(api_client, verifier.issue(uid, b, "approver")) == 403
+    assert _get_orders(api_client, verifier.issue(uid, b, "approver")) == 401
 
 
-def test_claim_role_mismatch_with_user_row_is_403(
+def test_claim_role_mismatch_with_user_row_is_401(
     api_client: httpx.Client,
     verifier: FakeTokenVerifier,
     make_tenant: MakeTenant,
@@ -165,7 +168,7 @@ def test_claim_role_mismatch_with_user_row_is_403(
     # クレームが admin でも、users の行が viewer なら通さない（行を正とする）
     t = make_tenant("A")
     uid = make_user(t, "viewer")
-    assert _get_orders(api_client, verifier.issue(uid, t, "admin")) == 403
+    assert _get_orders(api_client, verifier.issue(uid, t, "admin")) == 401
 
 
 def test_viewer_cannot_call_approver_endpoint(
@@ -183,7 +186,7 @@ def test_admin_can_call_approver_endpoint(
     auth_headers: AuthHeaders, api_client: httpx.Client
 ) -> None:
     r = api_client.post("/exports", headers=auth_headers("admin"))
-    assert r.status_code == 501
+    assert r.status_code == 409  # 権限は通った（出力する注文が無い）
 
 
 def test_permission_table_covers_every_route(api_app: FastAPI) -> None:

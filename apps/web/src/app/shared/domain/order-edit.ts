@@ -109,10 +109,9 @@ type HeaderEdit = components['schemas']['HeaderEdit'];
 export interface Edits {
   readonly lineEdits: readonly LineEdit[];
   readonly headerEdit: HeaderEdit | null;
-  /** 回答納期 (contract の LineEdit にまだ無いので、別に持つ) */
-  readonly replyDates: readonly { readonly lineNo: number; readonly replyDate: string | null }[];
 }
 
+// 直した項目と API の名前。回答納期は null (消す) も送れるが、ほかの項目は null を送れない (422)
 const lineEditFields = [
   ['productId', 'product_id'],
   ['quantity', 'quantity'],
@@ -126,19 +125,30 @@ const headerEditFields = [
   ['requestedDate', 'requested_date'],
 ] as const;
 
-// 直した項目だけを、API の名前にして取り出す
+// 空にした (null か空文字) か
+function isBlank(value: unknown): boolean {
+  return value === null || value === '';
+}
+
+// 直した項目だけを、API の名前にして取り出す。空にした項目は送らない (承認は blankFieldsMessage で止める)
 function changedFields<T, K extends keyof T>(
   before: T,
   after: T,
   fields: readonly (readonly [K, string])[],
 ): Record<string, T[K]> {
   return Object.fromEntries(
-    fields.filter(([key]) => before[key] !== after[key]).map(([key, name]) => [name, after[key]]),
+    fields
+      .filter(([key]) => before[key] !== after[key] && !isBlank(after[key]))
+      .map(([key, name]) => [name, after[key]]),
   );
 }
 
 function lineEditOf(before: LineDraft, line: LineDraft): LineEdit | null {
-  const changed = changedFields(before, line, lineEditFields);
+  const changed = {
+    ...changedFields(before, line, lineEditFields),
+    // 回答納期だけは、消した (null) ことも送る
+    ...(before.replyDate !== line.replyDate && { reply_date: line.replyDate }),
+  };
   return Object.keys(changed).length > 0 ? { line_no: line.lineNo, ...changed } : null;
 }
 
@@ -147,19 +157,61 @@ function headerEditOf(before: HeaderDraft, header: HeaderDraft): HeaderEdit | nu
   return Object.keys(changed).length > 0 ? changed : null;
 }
 
-/** 承認のリクエストに付ける修正。直した行と項目だけを送る。 */
-export function editsOf(original: OrderDraft, draft: OrderDraft): Edits {
-  const pairs = draft.lines.map((line) => ({
+function linePairs(original: OrderDraft, draft: OrderDraft) {
+  return draft.lines.map((line) => ({
     line,
     before: original.lines.find((l) => l.lineNo === line.lineNo) ?? line,
   }));
+}
+
+/**
+ * 承認のリクエストに付ける修正。直した行と項目だけを送る。
+ * null を送るのは回答納期を消したときだけで、ほかの項目を空にしても送らない。
+ */
+export function editsOf(original: OrderDraft, draft: OrderDraft): Edits {
   return {
-    lineEdits: pairs.flatMap(({ line, before }) => lineEditOf(before, line) ?? []),
+    lineEdits: linePairs(original, draft).flatMap(
+      ({ line, before }) => lineEditOf(before, line) ?? [],
+    ),
     headerEdit: headerEditOf(original.header, draft.header),
-    replyDates: pairs
-      .filter(({ line, before }) => before.replyDate !== line.replyDate)
-      .map(({ line }) => ({ lineNo: line.lineNo, replyDate: line.replyDate })),
   };
+}
+
+const headerLabels: Readonly<Record<keyof HeaderDraft, string>> = {
+  customerId: '取引先',
+  orderNumber: '注文番号',
+  requestedDate: '希望納期',
+};
+
+const lineLabels = {
+  productId: '品番',
+  quantity: '数量',
+  unit: '単位',
+  rawName: '品名',
+} as const satisfies Partial<Record<keyof LineDraft, string>>;
+
+// 元は値があったのに、空にした項目の名前
+function blankedKeys<T, K extends keyof T>(before: T, after: T, keys: readonly K[]): K[] {
+  return keys.filter((key) => !isBlank(before[key]) && isBlank(after[key]));
+}
+
+/**
+ * 元は値があった項目 (回答納期のほか) を空にしていたら、承認を止めて入力を求める文
+ * (例: 「注文番号、2行目の数量を入力してください」)。空にしていなければ null。
+ */
+export function blankFieldsMessage(original: OrderDraft, draft: OrderDraft): string | null {
+  const header = blankedKeys(
+    original.header,
+    draft.header,
+    Object.keys(headerLabels) as (keyof HeaderDraft)[],
+  ).map((key) => headerLabels[key]);
+  const lines = linePairs(original, draft).flatMap(({ line, before }) =>
+    blankedKeys(before, line, Object.keys(lineLabels) as (keyof typeof lineLabels)[]).map(
+      (key) => `${line.lineNo}行目の${lineLabels[key]}`,
+    ),
+  );
+  const labels = [...header, ...lines];
+  return labels.length === 0 ? null : `${labels.join('、')}を入力してください`;
 }
 
 /** 差し戻しの理由の検証。空なら、入力を求める文を返す。 */

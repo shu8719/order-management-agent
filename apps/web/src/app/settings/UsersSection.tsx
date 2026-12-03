@@ -1,6 +1,7 @@
 import { useId, useState, type SubmitEvent } from 'react';
 import { useDataSource } from '../shared/data/data-source-context';
-import { LastAdminError, type Role, type User } from '../shared/data/data-source';
+import { InviteError, LastAdminError, type Role, type User } from '../shared/data/data-source';
+import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
 import { roleLabels } from '../shared/ui/role-labels';
 import { SaveActions, SettingsSection } from './SettingsSection';
 import { useSaving } from './use-saving';
@@ -76,6 +77,17 @@ function UserTable({
   );
 }
 
+const inviteErrorMessages: Record<InviteError['code'], string> = {
+  conflict: 'このメールアドレスはすでに登録されています',
+  upstream_failure: '招待を送れませんでした。しばらくしてからもう一度お試しください',
+};
+
+// 招待を断られたときの文。ほかの失敗は、役割が足りないとき (403) の文か、投げ直す
+function inviteErrorMessage(error: unknown): string {
+  if (error instanceof InviteError) return inviteErrorMessages[error.code];
+  return forbiddenMessageOf(error);
+}
+
 function InviteForm({ onInvited }: { onInvited: (user: User) => void }) {
   const dataSource = useDataSource();
   const titleId = useId();
@@ -83,7 +95,7 @@ function InviteForm({ onInvited }: { onInvited: (user: User) => void }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('viewer');
-  const { saving, saved, save, edited } = useSaving();
+  const { saving, saved, error, save, edited } = useSaving(inviteErrorMessage);
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -147,7 +159,13 @@ function InviteForm({ onInvited }: { onInvited: (user: User) => void }) {
           </select>
         </div>
       </div>
-      <SaveActions saved={saved} disabled={saving} label="招待する" message="招待しました" />
+      <SaveActions
+        saved={saved}
+        error={error}
+        disabled={saving}
+        label="招待する"
+        message="招待しました"
+      />
     </form>
   );
 }
@@ -170,8 +188,11 @@ export function UsersSection({
       const stopped = await dataSource.deactivateUser(user.uid);
       setUsers((current) => current.map((u) => (u.uid === stopped.uid ? stopped : u)));
     } catch (caught) {
-      if (!(caught instanceof LastAdminError)) throw caught;
-      setError('最後の管理者は停止できません');
+      setError(
+        caught instanceof LastAdminError
+          ? '最後の管理者は停止できません'
+          : forbiddenMessageOf(caught),
+      );
     }
   }
 

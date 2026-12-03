@@ -126,7 +126,10 @@ def test_reinvite_of_deactivated_user_is_rejected(
 ) -> None:
     uid = _invite(api_client, admin[1]).json()["uid"]
     api_client.post(f"/users/{uid}/deactivate", headers=admin[1])
-    assert _invite(api_client, admin[1]).status_code == 409
+    r = _invite(api_client, admin[1])
+    assert r.status_code == 409
+    assert r.json()["code"] == "conflict"
+    assert r.json()["message"]
     assert _rows(operator_engine, tenant_a, "k@example.com") == [(uid, "approver", False)]
 
 
@@ -188,11 +191,11 @@ def test_deactivate_blocks_api_immediately(
 ) -> None:
     victim = make_user(tenant_a, "viewer")
     old_token = {"Authorization": f"Bearer {verifier.issue(victim, tenant_a, 'viewer')}"}
-    assert api_client.get("/products", headers=old_token).status_code != 403
+    assert api_client.get("/products", headers=old_token).status_code == 200
     r = api_client.post(f"/users/{victim}/deactivate", headers=admin[1])
     assert r.status_code == 200
     assert r.json()["active"] is False
-    assert api_client.get("/products", headers=old_token).status_code == 403
+    assert api_client.get("/products", headers=old_token).status_code == 401
     assert victim in ctx.identity.disabled
     assert ctx.summaries.members[(tenant_a, victim)].active is False
 
@@ -211,11 +214,13 @@ def test_deactivate_order_db_then_member_then_identity(
     ctx.summaries.fail = True
     r = api_client.post(f"/users/{victim}/deactivate", headers=admin[1])
     assert r.status_code == 502
+    assert r.json()["code"] == "upstream_failure"
+    assert r.json()["message"]
     with operator_engine.connect() as c:
         assert not c.execute(
             text("SELECT active FROM users WHERE id = :i"), {"i": victim}
         ).scalar_one()
-    assert api_client.get("/products", headers=token).status_code == 403
+    assert api_client.get("/products", headers=token).status_code == 401
     assert victim not in ctx.identity.disabled
 
     ctx.summaries.fail = False
@@ -285,7 +290,8 @@ def test_cannot_deactivate_last_active_admin(
     uid, headers = admin
     r = api_client.post(f"/users/{uid}/deactivate", headers=headers)
     assert r.status_code == 409
-    assert r.json()["detail"] == "last_admin"
+    assert r.json()["code"] == "last_admin"
+    assert r.json()["message"]
     assert uid not in ctx.identity.disabled
     with operator_engine.connect() as c:
         assert c.execute(text("SELECT active FROM users WHERE id = :i"), {"i": uid}).scalar_one()
@@ -304,7 +310,8 @@ def test_sole_admin_cannot_demote_self_via_invite(
         c.execute(text("UPDATE users SET email = :e WHERE id = :i"), {"e": email, "i": uid})
     r = _invite(api_client, headers, email=email, role="viewer")
     assert r.status_code == 409
-    assert r.json()["detail"] == "last_admin"
+    assert r.json()["code"] == "last_admin"
+    assert r.json()["message"]
     with operator_engine.connect() as c:
         assert (
             c.execute(text("SELECT role FROM users WHERE id = :i"), {"i": uid}).scalar_one()

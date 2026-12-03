@@ -298,6 +298,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Users */
+        get: operations["list_users_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/invite": {
         parameters: {
             query?: never;
@@ -394,8 +411,11 @@ export interface components {
              * Format: uuid
              */
             order_id: string;
-            /** Reason */
-            reason: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "not_found" | "version_conflict" | "not_batch_approvable" | "error";
         };
         /** Body_create_inventory_import_inventory_imports_post */
         Body_create_inventory_import_inventory_imports_post: {
@@ -407,8 +427,20 @@ export interface components {
             /** File */
             file: string;
         };
+        /** ConflictResponse */
+        ConflictResponse: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "version_conflict" | "invalid_state" | "nothing_to_export";
+            /** Current Version */
+            current_version: number | null;
+        };
         /** CustomerOut */
         CustomerOut: {
+            /** Code */
+            code: string;
             /** Email */
             email: string | null;
             /** Fax */
@@ -448,6 +480,13 @@ export interface components {
             /** Receipt No */
             receipt_no: number;
         };
+        /** ErrorOut */
+        ErrorOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
         /** ExportOut */
         ExportOut: {
             /**
@@ -470,18 +509,37 @@ export interface components {
             /** Reflected In Import Id */
             reflected_in_import_id: string | null;
         };
+        /** ExportStatusOut */
+        ExportStatusOut: {
+            /** Items */
+            items: components["schemas"]["ExportOut"][];
+            /** Pending Count */
+            pending_count: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** HeaderEdit */
+        /**
+         * HeaderEdit
+         * @description 注文の修正。
+         */
         HeaderEdit: {
-            /** Customer Id */
+            /**
+             * Customer Id
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             customer_id?: string | null;
-            /** Order Number */
+            /**
+             * Order Number
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             order_number?: string | null;
-            /** Requested Date */
+            /**
+             * Requested Date
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             requested_date?: string | null;
         };
         /** InventoryDiffRow */
@@ -543,17 +601,37 @@ export interface components {
              */
             role: "admin" | "approver" | "viewer";
         };
-        /** LineEdit */
+        /**
+         * LineEdit
+         * @description 明細の修正。
+         */
         LineEdit: {
             /** Line No */
             line_no: number;
-            /** Product Id */
+            /**
+             * Product Id
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             product_id?: string | null;
-            /** Quantity */
+            /**
+             * Quantity
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             quantity?: number | null;
-            /** Raw Name */
+            /**
+             * Raw Name
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             raw_name?: string | null;
-            /** Unit */
+            /**
+             * Reply Date
+             * @description 省略すると直さない。null を送ると回答納期を消す。
+             */
+            reply_date?: string | null;
+            /**
+             * Unit
+             * @description 省略すると直さない。null は送れない（422）。
+             */
             unit?: string | null;
         };
         /** MatchCandidate */
@@ -570,9 +648,33 @@ export interface components {
             /** Score */
             score: number;
         };
+        /**
+         * OrderCounts
+         * @description タブごとの件数（期間・検索語は当て、status の絞り込みは当てない）。
+         */
+        OrderCounts: {
+            /** All */
+            all: number;
+            /** Confirmed */
+            confirmed: number;
+            /** Failed */
+            failed: number;
+            /** Processing */
+            processing: number;
+            /** Rejected */
+            rejected: number;
+            /** Review */
+            review: number;
+        };
         /** OrderDetail */
         OrderDetail: {
             customer: components["schemas"]["CustomerRef"] | null;
+            /** Failure Reason */
+            failure_reason: string | null;
+            /** Header Confidence */
+            header_confidence: {
+                [key: string]: number;
+            };
             /**
              * Id
              * Format: uuid
@@ -586,12 +688,22 @@ export interface components {
             pages: components["schemas"]["PageImage"][];
             /** Receipt No */
             receipt_no: number;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
             /** Reply Draft */
             reply_draft: string | null;
             /** Requested Date */
             requested_date: string | null;
             /** Review Reasons */
             review_reasons: string[];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "upload" | "email";
             /**
              * Stage
              * @enum {string}
@@ -638,10 +750,13 @@ export interface components {
         };
         /** OrderListResponse */
         OrderListResponse: {
+            counts: components["schemas"]["OrderCounts"];
             /** Items */
             items: components["schemas"]["OrderSummaryOut"][];
             /** Page */
             page: number;
+            /** Page Size */
+            page_size: number;
             /** Total */
             total: number;
         };
@@ -694,6 +809,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Version */
+            version: number;
         };
         /** PageImage */
         PageImage: {
@@ -975,7 +1092,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExportOut"][];
+                    "application/json": components["schemas"]["ExportStatusOut"];
                 };
             };
         };
@@ -998,6 +1115,15 @@ export interface operations {
                     "application/json": components["schemas"]["ExportOut"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
         };
     };
     download_export_exports__export_id__csv_get: {
@@ -1017,7 +1143,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": string;
+                    "text/csv": string;
                 };
             };
             /** @description Validation Error */
@@ -1328,6 +1454,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApproveResponse"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1363,6 +1498,15 @@ export interface operations {
                     "application/json": components["schemas"]["OrderDetail"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1392,6 +1536,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
                 };
             };
             /** @description Validation Error */
@@ -1511,6 +1664,26 @@ export interface operations {
             };
         };
     };
+    list_users_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"][];
+                };
+            };
+        };
+    };
     invite_user_users_invite_post: {
         parameters: {
             query?: never;
@@ -1533,6 +1706,15 @@ export interface operations {
                     "application/json": components["schemas"]["UserOut"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1540,6 +1722,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1564,6 +1755,15 @@ export interface operations {
                     "application/json": components["schemas"]["UserOut"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1571,6 +1771,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

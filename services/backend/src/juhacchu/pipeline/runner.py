@@ -21,7 +21,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from juhacchu.db.engine import tenant_session
-from juhacchu.db.models import Document, Order, Outbox, StageRun
+from juhacchu.db.models import Order, Outbox, StageRun
 from juhacchu.pipeline.handlers import StageContext, StageResult
 from juhacchu.pipeline.outbox import add_outbox, dispatch_outbox
 from juhacchu.pipeline.stages import LEASE_SECONDS, NEXT_STAGE, Stage
@@ -103,7 +103,7 @@ def max_task_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
 def next_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
     """次に使う試行番号。試行（stage_runs）とタスク名のどちらとも重ならない番号にする。
 
-    受け取り（`claim`）・次の段階のタスク・期限切れの登録し直しがこの番号を使う。まだ受け取られて
+    受け取り（`claim`）と期限切れの登録し直しがこの番号を使う。まだ受け取られて
     いないタスク（番号 = 最新の試行 + 1 以上）があれば、その番号をもう一度返す（同じタスク名に
     なり、Cloud Tasks 側で1つにまとまる）。受け取りもこの番号を試行番号にするので、見回りが
     古い `queued` のために進めた番号（`sweeper`）より後の登録し直しが、使い済みの名前と重ならない。
@@ -113,6 +113,30 @@ def next_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
     )
 
 
+def restart_attempt(session: Session, order_id: UUID, stage: Stage) -> int:
+    """人が段階を動かし直す（再開・やり直し・再実行）ときの試行番号。使い済みのどの番号とも違う。
+
+    `next_attempt` は、まだ受け取られていない task の番号を返すことがある（同じ名前で登録し直して
+    1つにまとめるため）。しかしその task は、Cloud Tasks が受け取られないまま捨てた後かもしれず、
+    捨てられた名前はしばらく登録できない（AlreadyExists で何も起きない）。人の操作はすぐ動いて
+    ほしいので、試行・タスク名のどちらとも重ならない新しい番号にする。数え直しの起点
+    （`attempt_floors`）は、この番号 − 1 にする（受け取りの `next_attempt` もこの番号になる）。
+    """
+    return (
+        max(max_attempt(session, order_id, stage), max_task_attempt(session, order_id, stage)) + 1
+    )
+
+
+def attempt_floor(order: Order, stage: Stage) -> int:
+    """その段階の試行を数え直した起点（人が再開・やり直し・再実行した時点の最新の試行番号）。"""
+    return int(order.attempt_floors.get(str(stage), 0))
+
+
+def over_cap(order: Order, stage: Stage, attempt: int) -> bool:
+    """試行番号 `attempt` が上限を超えるか。上限は、最後に数え直してからの回数で数える。"""
+    return attempt - attempt_floor(order, stage) > MAX_STAGE_ATTEMPTS
+
+
 def _add_transition(
     session: Session, order: Order, stage: Stage, event: Event, now: datetime, attempt: int
 ) -> None:
@@ -120,11 +144,8 @@ def _add_transition(
 
     文書はここで作って payload に入れる。送るのが遅れても、この時点の内容が送られる。
     """
-    document = session.get(Document, order.document_id)
-    if document is None:
-        raise LookupError(f"document {order.document_id} of order {order.id} not found")
     rows: list[tuple[Literal["summary", "activity"], dict[str, object]]] = [
-        ("summary", build_order_summary(order, document, now).model_dump(mode="json")),
+        ("summary", build_order_summary(session, order, now).model_dump(mode="json")),
         ("activity", build_activity(order, stage, event, now).model_dump(mode="json")),
     ]
     for kind, payload in rows:
@@ -195,7 +216,8 @@ def claim(
 
     期限内の `processing` は `Busy`。注文が見えなければ `NotFound`。それ以外（段階が違う・
     `needs_review`・`failed` 等）はこのタスクでやることがないので `AlreadyDone`。
-    その段階の試行がすでに `MAX_STAGE_ATTEMPTS` 回あれば、受け取らずに `failed` にする。
+    その段階の試行が（最後に数え直してから）すでに `MAX_STAGE_ATTEMPTS` 回あれば、受け取らずに
+    `failed` にする。
     引き継ぐときは、前の試行のうち結果が決まっていないものを discarded にする。
     """
     with tenant_session(engine, tenant_id) as session:
@@ -213,7 +235,7 @@ def claim(
         # 見回りが進めたタスク名の番号を試行番号にも使う（後の登録し直しが使い済みの名前と
         # 重ならないように）
         attempt = next_attempt(session, order_id, stage)
-        if attempt > MAX_STAGE_ATTEMPTS:
+        if over_cap(order, stage, attempt):
             fail_over_cap(session, order, now, attempt=attempt - 1)
             return AttemptCapExceeded()
         if order.status == "queued":
@@ -266,17 +288,35 @@ def _discard(run: StageRun | None, now: datetime, error: str | None = None) -> N
         run.error = error
 
 
+def _duration_ms(run: StageRun, now: datetime) -> int:
+    """受け取り（`started_at`）からの経過。どちらの時刻も `Clock` から取ったもの。"""
+    return int((now - run.started_at) / timedelta(milliseconds=1))
+
+
 def commit_result(
     engine: Engine, ctx: StageContext, result: StageResult, now: datetime
 ) -> Literal["committed", "discarded"]:
-    """書き込み。この試行がまだ持ち主のときだけ結果を保存し、次の段階を outbox に書く。"""
+    """書き込み。この試行がまだ持ち主のときだけ結果を保存し、次の段階を outbox に書く。
+
+    持ち主でなければ `persist` を呼ばず、何も書かない（試行の行を discarded にするだけ）。
+    持ち主なら、注文の状態を変える前に `persist` で段階の結果を業務テーブルに反映し、
+    stage_runs に入力・出力・使ったモデル・トークン数・所要時間を残す。
+    """
     with tenant_session(engine, ctx.tenant_id) as session:
         order, run = _owned(session, ctx)
         if order is None or run is None:
             _discard(run, now)
             return "discarded"
+        if result.persist is not None:
+            result.persist(session, order)
         run.outcome = "committed"
         run.output = dict(result.output)
+        run.input = dict(result.input) if result.input is not None else None
+        if result.usage is not None:
+            run.model = result.usage.model
+            run.input_tokens = result.usage.input_tokens
+            run.output_tokens = result.usage.output_tokens
+        run.duration_ms = _duration_ms(run, now)
         run.finished_at = now
         order.version += 1
         order.lease_until = None
@@ -293,14 +333,18 @@ def commit_result(
             order.status = "awaiting_approval"
         else:
             order.status = "queued"
-            # 初回は 1。同じ段階をやり直すとき（後の区切り）も過去のタスク名と重ならないようにする
+            # 初回は 1。やり直しで同じ段階にまた来たときは、使い済みのどのタスク名とも違う番号に
+            # する。期限切れの登録し直しが残した、受け取られなかった task（AlreadyDone で終わった）
+            # の名前を使い直すと、Cloud Tasks がその登録を黙って捨てるため。人が動かし直すとき
+            # （`orders.actions._queue`）はこの段階の起点を同じ番号 − 1 に置くので、受け取り
+            # （`next_attempt`）もこの番号になり、起点からの1回目と数えられる。
             add_outbox(
                 session,
                 tenant_id=ctx.tenant_id,
                 kind="task",
                 order_id=ctx.order_id,
                 stage=next_stage,
-                attempt=next_attempt(session, ctx.order_id, next_stage),
+                attempt=restart_attempt(session, ctx.order_id, next_stage),
                 payload={},
             )
         _add_transition(session, order, ctx.stage, "completed", now, ctx.attempt)
@@ -321,6 +365,7 @@ def _record_failure(
             return "discarded"
         run.error = error
         run.finished_at = now
+        run.duration_ms = _duration_ms(run, now)
         order.updated_at = now
         if not final:
             order.lease_until = now
@@ -383,16 +428,29 @@ def run_stage(
     _dispatch(deps, engine, tenant_id, order_id)
 
     ctx = StageContext(tenant_id, order_id, stage, claimed.attempt)
+    final = retry_count + 1 >= max_attempts
+
+    def fail(e: Exception, where: str) -> RunOutcome:
+        logger.exception(
+            "stage %s failed in %s (order %s, attempt %s)", stage, where, order_id, ctx.attempt
+        )
+        return _record_failure(
+            engine, ctx, f"{type(e).__name__}: {e}", deps.clock.now(), final=final
+        )
+
     try:
         result = deps.handlers[stage](ctx)  # トランザクションの外
     except Exception as e:
-        logger.exception("stage %s failed (order %s, attempt %s)", stage, order_id, ctx.attempt)
-        final = retry_count + 1 >= max_attempts
-        outcome = _record_failure(
-            engine, ctx, f"{type(e).__name__}: {e}", deps.clock.now(), final=final
-        )
+        outcome = fail(e, "handler")
     else:
-        outcome = commit_result(engine, ctx, result, deps.clock.now())
-        crash("after_commit")  # 書き込みの確定の直後、outbox を送る前
+        try:
+            outcome = commit_result(engine, ctx, result, deps.clock.now())
+        except Exception as e:
+            # persist の例外や、persist が書いた値の制約違反。書き込みは巻き戻っているので、
+            # handler の失敗と同じく再試行・最後は failed にする（_record_failure が持ち主かを
+            # 確かめ直すので、実は確定していた書き込みなら discarded になるだけ）
+            outcome = fail(e, "commit")
+        else:
+            crash("after_commit")  # 書き込みの確定の直後、outbox を送る前
     _dispatch(deps, engine, tenant_id, order_id)
     return outcome

@@ -9,8 +9,9 @@ import { AuthenticatedApp } from './AuthenticatedApp';
 
 /**
  * 本物版 (VITE_DATA_SOURCE=live)。Firebase Auth でログインし、API (openapi-fetch) と
- * Firestore の購読でデータを読む。API に断られたら (401・403)、トークンを取り直して一度だけ
- * 再試行し、それでも断られたらログアウトしてログイン画面へ戻す。
+ * Firestore の購読でデータを読む。API が 401 を返したら、トークンを取り直して一度だけ再試行し、
+ * それでも断られたらログアウトしてログイン画面へ戻す。403 (役割が足りない) はログアウトせず、
+ * 画面が「この操作の権限がありません」と出す。
  */
 export function LiveApp({ config }: { config: LiveConfig }) {
   const [services] = useState(() => createFirebaseServices(config));

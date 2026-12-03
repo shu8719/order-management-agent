@@ -2,7 +2,14 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { orderSummary } from '../../test/order-summary';
 import { renderApp } from '../../test/render-app';
-import type { OrderSummary, Role } from '../shared/data/data-source';
+import {
+  ForbiddenError,
+  InvalidEditError,
+  OrderStateError,
+  type DataSource,
+  type OrderSummary,
+  type Role,
+} from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 const stopped = orderSummary({
@@ -244,6 +251,72 @@ describe('注文の確認: 版番号の衝突', () => {
   });
 });
 
+describe('注文の確認: 空にした項目', () => {
+  it('値のあった数量を空にすると、承認を止めて「2行目の数量を入力してください」と出す', async () => {
+    const user = userEvent.setup();
+    renderReview('o1039');
+    const quantity = (await lines()).getByRole('spinbutton', { name: '2行目の数量' });
+    await user.clear(quantity);
+    const button = (await actions()).getByRole('button', { name: '修正して再計算' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription('2行目の数量を入力してください');
+    // ボタンが押せなくなった理由を、読み上げで知らせる
+    expect((await actions()).getByRole('status')).toHaveTextContent(
+      '2行目の数量を入力してください',
+    );
+    await user.type(quantity, '50');
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAccessibleDescription();
+  });
+
+  it('注文番号を空にしても承認を止める', async () => {
+    const user = userEvent.setup();
+    renderReview('o1039');
+    await user.clear(await screen.findByRole('textbox', { name: '注文番号' }));
+    const button = (await actions()).getByRole('button', { name: '修正して承認' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription('注文番号を入力してください');
+  });
+});
+
+describe('注文の確認: 断られたとき', () => {
+  function renderFailing(id: string, patch: Partial<DataSource>) {
+    const fixture = createFixtureDataSource({ orderSummaries: [stopped, awaiting, failed] });
+    renderApp({ path: `/orders/${id}/review`, dataSource: { ...fixture, ...patch } });
+  }
+
+  it('役割が足りない (403) と「この操作の権限がありません」と出す', async () => {
+    const user = userEvent.setup();
+    renderFailing('o1039', {
+      approveOrder: () => Promise.reject(new ForbiddenError()),
+    });
+    await user.click(await (await actions()).findByRole('button', { name: '承認' }));
+    expect(await screen.findByText('この操作の権限がありません')).toBeInTheDocument();
+  });
+
+  it('直した内容をサーバーが受け付けない (422) と、入力を確かめるよう知らせる', async () => {
+    const user = userEvent.setup();
+    renderFailing('o1039', {
+      approveOrder: () => Promise.reject(new InvalidEditError()),
+    });
+    await user.click(await (await actions()).findByRole('button', { name: '承認' }));
+    expect(
+      await screen.findByText(
+        '直した内容を受け付けられませんでした。空の欄がないか確かめてください',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('注文がもう操作できない状態 (409 invalid_state) なら、そう知らせて最新の内容を読み直す', async () => {
+    const user = userEvent.setup();
+    renderFailing('o1029', {
+      retryOrder: () => Promise.reject(new OrderStateError()),
+    });
+    await user.click(await (await actions()).findByRole('button', { name: '再実行' }));
+    expect(await screen.findByText('この注文は今の状態では操作できません')).toBeInTheDocument();
+  });
+});
+
 describe('注文の確認: 差し戻し', () => {
   it('理由がなければ「差し戻す」を押せず、理由の欄を離れると aria-invalid で知らせる', async () => {
     const user = userEvent.setup();
@@ -290,6 +363,20 @@ describe('注文の確認: 失敗した注文と役割', () => {
       expect(dataSource.getOrderSummaries()[3]?.status).toBe('processing');
     },
   );
+
+  it('失敗した注文は、再実行のほかに差し戻せる (理由を入れて「差し戻す」)', async () => {
+    const user = userEvent.setup();
+    const { dataSource } = renderReview('o1029');
+    const panel = await actions();
+    expect(panel.getByRole('button', { name: '再実行' })).toBeInTheDocument();
+    await user.type(
+      panel.getByRole('textbox', { name: '差し戻す理由' }),
+      '取引先に送り直してもらいます',
+    );
+    await user.click(panel.getByRole('button', { name: '差し戻す' }));
+    expect(await screen.findByText('差し戻しました')).toBeInTheDocument();
+    expect(dataSource.getOrderSummaries()[3]?.status).toBe('rejected');
+  });
 
   it('viewer には「再実行」を出さない', async () => {
     renderReview('o1029', 'viewer');

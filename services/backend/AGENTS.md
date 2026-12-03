@@ -14,7 +14,7 @@
 4. テストが通る状態を保ったまま、リファクタリングする。
 5. テストリストが尽きるまで 2 から 4 を繰り返す。途中で気づいたケースは、テストリストに足す。
 
-テストでは本物の Gemini・Firebase・GCP を呼ばない。外部は `juhacchu.testing.fakes`（`InMemoryBlobStore`、`RecordingTaskQueue`、`RecordingSummaryStore`、`FakeIdentityAdmin`、`FixedClock`、`FakeTokenVerifier`）に差し替える。AIを呼ぶ部分は、記録した応答を返す差し替えでテストする。DB は本物の PostgreSQL（testcontainers の `pgvector/pgvector:pg17`）で試す。
+テストでは本物の Gemini・Firebase・GCP を呼ばない。外部は `juhacchu.testing.fakes`（`InMemoryBlobStore`、`RecordingTaskQueue`、`RecordingSummaryStore`、`FakeIdentityAdmin`、`FixedClock`、`FakeTokenVerifier`）に差し替える。AIを呼ぶ部分は `juhacchu.llm.port.Llm` の裏に置き、記録した応答を返す差し替え（`ScriptedLlm`、応答は `tests/llm_responses/`）でテストする。DB は本物の PostgreSQL（testcontainers の `pgvector/pgvector:pg17`）で試す。
 
 ## 守る約束
 
@@ -30,11 +30,28 @@
 - `contract/openapi.json` と `contract/firestore.schema.json` は `make contract` で出力する。Firestore の文書は camelCase、API は snake_case。
 - 時刻は UTC・tz 付きで扱い、`Clock` ポート経由で取る。
 
+## 手元での動かし方
+
+api は `/api` の下に置かれる（worker は根のまま）。`contract/openapi.json` は接頭辞なしのパスのまま。
+
+```
+docker compose up -d postgres                                   # リポジトリの根で
+./infra/firestore/node_modules/.bin/firebase emulators:start \
+    --project demo-juhacchu --only auth,firestore               # 別の端末で
+uv run python scripts/dev.py setup    # 初回: DB ユーザー3つ・拡張・マイグレーション（juhacchu_migrator で実行）
+uv run python scripts/dev.py seed     # 初回: 会社「大阪精機（開発用）」・取引先3社・品番5件・利用者3人（password123）
+uv run python scripts/dev.py          # api :8000 / worker :8001 / 1分ごとの見回りを起動
+```
+
+`environment == "local"`（`JUHACCHU_ENVIRONMENT=local`。既定の値は無く、指定しないと起動しない。`scripts/dev.py` は `local` を設定する）のとき、GCS の代わりに `.local/blobs/`（`LocalBlobStore`）、Cloud Tasks の代わりに worker への HTTP（`HttpTaskQueue`）を使い、Firestore・Firebase Auth はエミュレータにつなぐ。足りないもの（DB・エミュレータ）は、起動前に名前を挙げて知らせて止まる。AI は既定で決まった応答（`JUHACCHU_LLM=canned`、手元だけで使える）。本物の Gemini を手元で使うときは `JUHACCHU_LLM=vertex` と `JUHACCHU_LLM_PROJECT`（Vertex AI を使える project）を設定する。確かめ方: Auth エミュレータの `signInWithPassword` で `sato@example.com` の ID トークンを取り、`POST http://127.0.0.1:8000/api/documents` に `tests/fixtures/order.pdf` を送る。
+
 ## 検査
 
 `make check`（`lint` → `type` → `test`）を通す。lint は ruff、型は pyright（strict）、テストは pytest。
 
 ## 区切りの終わり
+
+段2以降の計画は `docs/superpowers/plans/` に置き、`docs/backend/step-N/plan.md` は作らない（判断）。
 
 1. `make check` を通す。
 2. `contract/` を変えたら、`make contract` を実行し、`cd ../../apps/web && pnpm contract:gen && pnpm check` まで通す。

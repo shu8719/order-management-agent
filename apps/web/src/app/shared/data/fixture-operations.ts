@@ -31,8 +31,12 @@ function activityOf(
   };
 }
 
-function skipReason(summary: OrderSummary | undefined, item: BatchApproveItem): string | null {
-  if (!summary || summary.status !== 'awaiting_approval') return 'not_awaiting_approval';
+type SkipReason = BatchApproveResult['skipped'][number]['reason'];
+
+// API と同じ理由 (最終承認待ちでない注文も not_batch_approvable)
+function skipReason(summary: OrderSummary | undefined, item: BatchApproveItem): SkipReason | null {
+  if (!summary) return 'not_found';
+  if (summary.status !== 'awaiting_approval') return 'not_batch_approvable';
   if (!summary.batchApprovable) return 'not_batch_approvable';
   return summary.version === item.version ? null : 'version_conflict';
 }

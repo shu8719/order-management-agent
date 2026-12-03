@@ -6,19 +6,22 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, Row, text
+from sqlalchemy.orm import Session
 
 from juhacchu.auth.principal import Role
+from juhacchu.db.models import Order
 from juhacchu.pipeline.handlers import (
     PASSTHROUGH_HANDLERS,
     StageContext,
     StageHandler,
     StageResult,
+    StageUsage,
 )
 from juhacchu.pipeline.runner import (
     MAX_STAGE_ATTEMPTS,
@@ -32,6 +35,7 @@ from juhacchu.pipeline.runner import (
     run_stage,
 )
 from juhacchu.pipeline.stages import LEASE_SECONDS, NEXT_STAGE, Stage
+from juhacchu.pipeline.sweeper import STALE_QUEUED_SECONDS, sweep
 from juhacchu.settings import Settings
 from juhacchu.testing.fakes import (
     FakeTokenVerifier,
@@ -297,6 +301,130 @@ def test_stale_attempt_result_is_discarded(
     assert len(db.outbox(uploaded_order, "task")) == 2
 
 
+def test_persist_runs_only_when_still_owner(
+    app_engine: Engine, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    """期限切れで別の試行が引き継いだ後の書き込みでは、`persist` は呼ばれず何も書かない。"""
+    t, oid = uploaded_order.tenant_id, uploaded_order.order_id
+    calls: list[tuple[int, str, str]] = []
+
+    def result(who: int) -> StageResult:
+        def persist(session: Session, order: Order) -> None:
+            assert order.id == oid
+            # 状態を変える前に呼ばれる
+            calls.append((who, order.stage, order.status))
+            order.order_number = f"by-{who}"
+
+        return StageResult(output={}, review_reasons=[], progress_text=None, persist=persist)
+
+    assert claim(app_engine, t, oid, Stage.intake, clock.now()) == Claimed(1)
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    assert claim(app_engine, t, oid, Stage.intake, clock.now()) == Claimed(2)
+    old = StageContext(t, oid, Stage.intake, 1)
+    new = StageContext(t, oid, Stage.intake, 2)
+
+    assert commit_result(app_engine, old, result(1), clock.now()) == "discarded"
+    assert calls == []
+    assert commit_result(app_engine, new, result(2), clock.now()) == "committed"
+    assert calls == [(2, "intake", "processing")]
+    # 段階が進んだ後の古い試行も persist を呼ばない
+    assert commit_result(app_engine, old, result(1), clock.now()) == "discarded"
+    assert calls == [(2, "intake", "processing")]
+    with db.engine.connect() as c:
+        number = c.execute(text("SELECT order_number FROM orders WHERE id = :i"), {"i": oid})
+        assert number.scalar_one() == "by-2"
+
+
+def _bad_persist(kind: str) -> StageResult:
+    def raises(session: Session, order: Order) -> None:
+        raise ValueError("persist broke")
+
+    def violates(session: Session, order: Order) -> None:
+        order.customer_id = uuid4()  # 無い取引先: 外部キー違反は書き込みの確定（flush）で起きる
+
+    persist = raises if kind == "raises" else violates
+    return StageResult(output={}, review_reasons=[], progress_text=None, persist=persist)
+
+
+@pytest.mark.parametrize(
+    ("kind", "error_prefix"),
+    [("raises", "ValueError: persist broke"), ("violates", "IntegrityError: ")],
+)
+def test_persist_error_is_a_stage_failure(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock, kind: str, error_prefix: str
+) -> None:
+    """書き込みの中の失敗（persist の例外・DB の制約違反）も、handler の失敗と同じく再試行し、
+    最後の配信で failed にする。500 にせず、試行の行に理由を残す。"""
+    d = with_handler(deps, Stage.intake, lambda ctx: _bad_persist(kind))
+    assert run(d, uploaded_order, Stage.intake, retry_count=0, max_attempts=2) == "retry"
+    o = db.order(uploaded_order)
+    assert (o.stage, o.status, o.lease_until) == ("intake", "processing", clock.now())
+    clock.advance(1)
+    assert run(d, uploaded_order, Stage.intake, retry_count=1, max_attempts=2) == "failed"
+
+    o = db.order(uploaded_order)
+    assert (o.stage, o.status, o.lease_until) == ("intake", "failed", None)
+    runs = db.runs(uploaded_order, "intake")
+    assert [(r.attempt, r.outcome) for r in runs] == [(1, "discarded"), (2, "failed")]
+    assert all(r.error.startswith(error_prefix) for r in runs)
+    assert all(r.output is None for r in runs)  # 書き込みは巻き戻っている
+    assert [r.stage for r in db.outbox(uploaded_order, "task")] == ["intake"]
+    with db.engine.connect() as c:
+        customer = c.execute(
+            text("SELECT customer_id FROM orders WHERE id = :i"), {"i": uploaded_order.order_id}
+        ).scalar_one()
+    assert customer is None
+
+
+def test_commit_records_input_usage_and_duration(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    def handler(ctx: StageContext) -> StageResult:
+        clock.advance(2.25)  # AI の呼び出しの間に時間が経つ
+        return StageResult(
+            output={"ok": True},
+            review_reasons=[],
+            progress_text=None,
+            input={"prompt_version": "v9"},
+            usage=StageUsage(model="m-1", input_tokens=900, output_tokens=30),
+        )
+
+    assert run(with_handler(deps, Stage.intake, handler), uploaded_order, Stage.intake) == (
+        "committed"
+    )
+    # usage の無い段階（素通り）は、所要時間だけを書く
+    clock.advance(1)
+    assert run(deps, uploaded_order, Stage.extraction) == "committed"
+    with db.engine.connect() as c:
+        rows = c.execute(
+            text(
+                "SELECT stage, input, model, input_tokens, output_tokens, duration_ms"
+                " FROM stage_runs WHERE order_id = :i ORDER BY started_at"
+            ),
+            {"i": uploaded_order.order_id},
+        ).all()
+    assert [tuple(r) for r in rows] == [
+        ("intake", {"prompt_version": "v9"}, "m-1", 900, 30, 2250),
+        ("extraction", None, None, None, None, 0),
+    ]
+
+
+def test_failure_records_duration(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock
+) -> None:
+    def boom(ctx: StageContext) -> StageResult:
+        clock.advance(0.5)
+        raise RuntimeError("boom")
+
+    assert run(with_handler(deps, Stage.intake, boom), uploaded_order, Stage.intake) == "retry"
+    with db.engine.connect() as c:
+        duration = c.execute(
+            text("SELECT duration_ms FROM stage_runs WHERE order_id = :i"),
+            {"i": uploaded_order.order_id},
+        ).scalar_one()
+    assert duration == 500
+
+
 @pytest.mark.parametrize("order", ["stale_writes_first", "simultaneous"])
 def test_concurrent_delivery_commits_once(
     deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock, order: str
@@ -502,7 +630,7 @@ def test_passthrough_handlers_cover_every_work_stage() -> None:
         assert h(ctx) == passthrough()
 
 
-def client_for(deps: WorkerDeps) -> httpx.Client:
+def client_for(deps: WorkerDeps) -> TestClient:
     return TestClient(create_worker(deps))
 
 
@@ -514,7 +642,7 @@ def test_worker_endpoint_maps_outcomes_to_http(
         "order_id": str(uploaded_order.order_id),
     }
 
-    def post(c: httpx.Client, stage: str, retry: int | None = None) -> httpx.Response:
+    def post(c: TestClient, stage: str, retry: int | None = None):
         headers = {} if retry is None else {"X-CloudTasks-TaskRetryCount": str(retry)}
         return c.post(f"/internal/tasks/{stage}", json={**body, "stage": stage}, headers=headers)
 
@@ -635,3 +763,70 @@ def test_run_stage_reports_failed_at_attempt_cap(
     assert run(deps, uploaded_order, Stage.intake) == "failed"
     assert db.order(uploaded_order).status == "failed"
     assert len(db.runs(uploaded_order, "intake")) == MAX_STAGE_ATTEMPTS
+
+
+def _crash_to_cap(deps: WorkerDeps, o: Ord, clock: FixedClock) -> None:
+    for _ in range(MAX_STAGE_ATTEMPTS):
+        with pytest.raises(SimulatedCrash):
+            run(deps, o, Stage.intake, crash=crash_at("after_claim"))
+        clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+
+
+def _set_floor(engine: Engine, o: Ord, floor: int, *, status: str | None = None) -> None:
+    """人が再開・再実行したときの数え直し（`attempt_floors`）を直接書く。"""
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE orders SET attempt_floors = jsonb_build_object('intake', :n),"
+                " status = COALESCE(CAST(:s AS text), status) WHERE id = :o"
+            ),
+            {"n": floor, "s": status, "o": o.order_id},
+        )
+
+
+def test_claim_cap_counts_from_attempt_floor(
+    deps: WorkerDeps, uploaded_order: Ord, clock: FixedClock, operator_engine: Engine
+) -> None:
+    """上限は「試行番号 − attempt_floors[段階]」で数える（人が再開した後は数え直す）。"""
+    _crash_to_cap(deps, uploaded_order, clock)
+    _set_floor(operator_engine, uploaded_order, MAX_STAGE_ATTEMPTS)
+    e = deps.engine
+    assert e is not None
+    t, oid = uploaded_order.tenant_id, uploaded_order.order_id
+    assert claim(e, t, oid, Stage.intake, clock.now()) == Claimed(MAX_STAGE_ATTEMPTS + 1)
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    for n in range(MAX_STAGE_ATTEMPTS + 2, 2 * MAX_STAGE_ATTEMPTS + 1):
+        assert claim(e, t, oid, Stage.intake, clock.now()) == Claimed(n)
+        clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+    # 数え直してからも、上限の回数で止める
+    assert claim(e, t, oid, Stage.intake, clock.now()) == AttemptCapExceeded()
+
+
+def test_sweeper_requeues_expired_processing_above_floor(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock, operator_engine: Engine
+) -> None:
+    _crash_to_cap(deps, uploaded_order, clock)
+    _set_floor(operator_engine, uploaded_order, MAX_STAGE_ATTEMPTS)
+    with pytest.raises(SimulatedCrash):
+        run(deps, uploaded_order, Stage.intake, crash=crash_at("after_claim"))
+    clock.advance(LEASE_SECONDS[Stage.intake] + 1)
+
+    sweep(deps, clock.now())
+
+    assert db.order(uploaded_order).status == "processing"
+    last = db.outbox(uploaded_order, "task")[-1]
+    assert (last.stage, last.attempt) == ("intake", MAX_STAGE_ATTEMPTS + 2)
+
+
+def test_sweeper_requeues_stale_queued_above_floor(
+    deps: WorkerDeps, uploaded_order: Ord, db: Db, clock: FixedClock, operator_engine: Engine
+) -> None:
+    _crash_to_cap(deps, uploaded_order, clock)
+    _set_floor(operator_engine, uploaded_order, MAX_STAGE_ATTEMPTS, status="queued")
+    clock.advance(STALE_QUEUED_SECONDS + 1)
+
+    sweep(deps, clock.now())
+
+    assert db.order(uploaded_order).status == "queued"
+    last = db.outbox(uploaded_order, "task")[-1]
+    assert (last.stage, last.attempt) == ("intake", MAX_STAGE_ATTEMPTS + 1)

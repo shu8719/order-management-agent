@@ -1,4 +1,4 @@
-import type { TenantSettings } from '../shared/data/data-source';
+import type { Customer, TenantSettings } from '../shared/data/data-source';
 
 type ReviewCriteria = TenantSettings['review_criteria'];
 
@@ -69,4 +69,39 @@ export function toggleColumn(
   if (checked) next.add(column);
   else next.delete(column);
   return csvColumnChoices.filter((choice) => next.has(choice));
+}
+
+/** 取引先を足すフォームの入力欄の値 */
+export interface CustomerFields {
+  readonly code: string;
+  readonly name: string;
+  readonly email: string;
+}
+
+/** コードと名前が、一覧の取引先と重なるか (前後の空白は除いて比べる) */
+export function customerDuplicatesOf(
+  customers: readonly Customer[],
+  fields: CustomerFields,
+): { readonly code: boolean; readonly name: boolean } {
+  return {
+    code: customers.some((customer) => customer.code === fields.code.trim()),
+    name: customers.some((customer) => customer.name === fields.name.trim()),
+  };
+}
+
+/**
+ * 足す取引先。コード (必須・一覧の中で重ならない) と名前 (必須・重ならない) が揃わなければ null。
+ * メールが空なら null にする
+ */
+export function newCustomerOf(
+  customers: readonly Customer[],
+  fields: CustomerFields,
+  id: string,
+): Customer | null {
+  const code = fields.code.trim();
+  const name = fields.name.trim();
+  const duplicates = customerDuplicatesOf(customers, fields);
+  const blocked = [code === '', name === '', duplicates.code, duplicates.name];
+  if (blocked.some(Boolean)) return null;
+  return { id, code, name, email: fields.email.trim() || null, fax: null };
 }

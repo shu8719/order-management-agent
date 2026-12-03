@@ -9,6 +9,7 @@ import type {
   Stats,
   Unsubscribe,
 } from './data-source';
+import { NothingToExportError } from './data-source';
 import {
   approveBatch,
   exportCsv,
@@ -202,6 +203,8 @@ function createExports() {
     }),
     create(summaries: readonly OrderSummary[], at: Temporal.Instant) {
       const orders = pendingOf(summaries);
+      // 本物版と同じく、出すものが無ければ断る (409 nothing_to_export)
+      if (orders.length === 0) throw new NothingToExportError();
       const record = newExport(orders.length, at, records.length + 1);
       orders.forEach((o) => exported.add(o.id));
       records = [record, ...records];

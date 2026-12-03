@@ -319,3 +319,18 @@ def test_exif_rotated_jpeg_page_is_upright(
     key = f"tenants/{tenant_a}/documents/{r.json()['document_id']}/pages/1.png"
     with Image.open(io.BytesIO(blobs.objects[key][0])) as page:
         assert page.size == (20, 40)
+
+
+def test_transparent_png_composited_on_white(
+    api_client: httpx.Client, ha: dict[str, str], tenant_a: UUID, blobs: InMemoryBlobStore
+) -> None:
+    im = Image.new("RGBA", (40, 20), (0, 0, 0, 0))  # 透明（RGB は黒）
+    im.putpixel((0, 0), (255, 0, 0, 255))  # 不透明の赤
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    r = post(api_client, ha, buf.getvalue(), "o.png", "image/png")
+    assert r.status_code == 201
+    key = f"tenants/{tenant_a}/documents/{r.json()['document_id']}/pages/1.png"
+    with Image.open(io.BytesIO(blobs.objects[key][0])) as page:
+        assert page.getpixel((10, 10)) == (255, 255, 255)
+        assert page.getpixel((0, 0)) == (255, 0, 0)

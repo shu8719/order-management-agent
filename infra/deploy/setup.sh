@@ -26,7 +26,8 @@ gcloud services enable \
   cloudscheduler.googleapis.com firestore.googleapis.com storage.googleapis.com \
   iam.googleapis.com iamcredentials.googleapis.com identitytoolkit.googleapis.com \
   apikeys.googleapis.com firebase.googleapis.com firebasehosting.googleapis.com \
-  firebaserules.googleapis.com cloudresourcemanager.googleapis.com serviceusage.googleapis.com
+  firebaserules.googleapis.com cloudresourcemanager.googleapis.com serviceusage.googleapis.com \
+  aiplatform.googleapis.com
 
 # ---- 秘密 -----------------------------------------------------------------
 secret_exists() { gcloud secrets describe "$1" >/dev/null 2>&1; }
@@ -76,6 +77,12 @@ for sa in "$API_SA" "$WORKER_SA"; do
 done
 # 利用者の作成・クレームの設定（招待）は api だけ
 project_role "serviceAccount:$API_SA" roles/firebaseauth.admin
+# 受付・読取（worker）は Vertex AI の Gemini を呼ぶ
+project_role "serviceAccount:$WORKER_SA" roles/aiplatform.user
+# api はページ画像の署名付き URL を IAM の signBlob で作る（Cloud Run の ADC は秘密鍵を持たない
+# ため）。自分自身への TokenCreator だけを付ける（プロジェクト全体には付けない）
+gcloud iam service-accounts add-iam-policy-binding "$API_SA" \
+  --member="serviceAccount:$API_SA" --role=roles/iam.serviceAccountTokenCreator >/dev/null
 # api・worker は、tasks-invoker-sa の OIDC トークンを付けたタスクを作れる（actAs）
 for sa in "$API_SA" "$WORKER_SA"; do
   gcloud iam service-accounts add-iam-policy-binding "$TASKS_INVOKER_SA" \
@@ -110,10 +117,10 @@ done
 
 # ---- Cloud Tasks -----------------------------------------------------------
 log "cloud tasks queue $QUEUE"
-# 同時配信は worker の受け口（max-instances 2 × concurrency 5 = 10）に合わせる。超えると 429 が
-# 失敗した試行に数えられ、受け取られないまま再試行を使い切りやすくなる。
+# 同時配信は worker の受け口（max-instances 2 × concurrency 2 = 4。deploy.sh）に合わせる。超えると
+# 429 が失敗した試行に数えられ、受け取られないまま再試行を使い切りやすくなる。
 QUEUE_FLAGS=(--location="$REGION" --max-attempts="$MAX_TASK_ATTEMPTS"
-  --min-backoff=10s --max-backoff=300s --max-doublings=4 --max-concurrent-dispatches=10)
+  --min-backoff=10s --max-backoff=300s --max-doublings=4 --max-concurrent-dispatches=4)
 if gcloud tasks queues describe "$QUEUE" --location="$REGION" >/dev/null 2>&1; then
   gcloud tasks queues update "$QUEUE" "${QUEUE_FLAGS[@]}" >/dev/null
   skip "queue $QUEUE exists (retry settings re-applied)"

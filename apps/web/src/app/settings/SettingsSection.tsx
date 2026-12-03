@@ -39,20 +39,26 @@ export function ValueList({ items }: { items: readonly (readonly [string, string
   );
 }
 
-/** 保存のボタンと、保存が済んだ知らせ */
+/** 保存のボタンと、保存が済んだ知らせ・断られた知らせ */
 export function SaveActions({
   saved,
   disabled,
+  error = '',
   label = '保存',
   message = '保存しました',
 }: {
   saved: boolean;
   disabled: boolean;
+  /** 断られたときの文 (役割が足りないなど) */
+  error?: string;
   label?: string;
   message?: string;
 }) {
   return (
     <div className="settings-actions">
+      <p className="settings-error" role="alert">
+        {error}
+      </p>
       <p className="settings-saved" role="status">
         {saved ? message : ''}
       </p>

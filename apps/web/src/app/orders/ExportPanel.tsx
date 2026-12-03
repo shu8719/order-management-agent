@@ -5,8 +5,10 @@ import './ExportPanel.css';
 interface ExportPanelProps {
   status: ExportStatus | null;
   exporting: boolean;
+  /** 出力を断られたときの文 (役割が足りないなど) */
+  error: string;
   onExport: () => void;
-  onDownload: (id: string) => void;
+  onDownload: (record: ExportRecord) => void;
 }
 
 function ExportHistory({
@@ -14,7 +16,7 @@ function ExportHistory({
   onDownload,
 }: {
   exports: readonly ExportRecord[];
-  onDownload: (id: string) => void;
+  onDownload: (record: ExportRecord) => void;
 }) {
   if (exports.length === 0) return <p className="export-panel-empty">まだ出力していません</p>;
   return (
@@ -29,7 +31,7 @@ function ExportHistory({
             <button
               type="button"
               className="button button-secondary"
-              onClick={() => onDownload(record.id)}
+              onClick={() => onDownload(record)}
             >
               ダウンロード<span className="visually-hidden">（{at}）</span>
             </button>
@@ -41,7 +43,7 @@ function ExportHistory({
 }
 
 /** 確定した注文の CSV 出力と、過去の出力 (何度でもダウンロードし直せる)。approver・admin だけに出す。 */
-export function ExportPanel({ status, exporting, onExport, onDownload }: ExportPanelProps) {
+export function ExportPanel({ status, exporting, error, onExport, onDownload }: ExportPanelProps) {
   const { pending, exports } = status ?? { pending: 0, exports: [] };
   return (
     <section className="export-panel" aria-labelledby="export-history-title">
@@ -51,9 +53,13 @@ export function ExportPanel({ status, exporting, onExport, onDownload }: ExportP
         disabled={pending === 0 || exporting}
         onClick={onExport}
       >
-        {/* 本物版は、まだ出していない件数を API から読めない (null) ので、件数を付けない */}
-        {pending === null ? 'CSVを出力' : `CSVを出力（確定 ${pending}件）`}
+        {`CSVを出力（確定 ${pending}件）`}
       </button>
+      {error && (
+        <p className="export-panel-error" role="alert">
+          {error}
+        </p>
+      )}
       <h2 id="export-history-title" className="export-panel-title">
         過去の出力
       </h2>

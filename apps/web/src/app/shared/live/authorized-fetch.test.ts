@@ -1,3 +1,4 @@
+import { ForbiddenError } from '../data/data-source';
 import { createAuthorizedFetch } from './authorized-fetch';
 
 // ログイン画面へ戻すときは、リクエストを終わらせない
@@ -42,34 +43,38 @@ describe('API のリクエストにトークンを付ける fetch', () => {
     expect(getIdToken).toHaveBeenCalledWith(false);
   });
 
-  it.each([401, 403])(
-    '%i なら getIdToken(true) でトークンを取り直し、同じ本文で一度だけ再試行する',
-    async (status) => {
-      const { authorizedFetch, seen, getIdToken, onUnauthorized } = setup([status, 200]);
-      const response = await authorizedFetch(post());
-      expect(response.status).toBe(200);
-      expect(getIdToken).toHaveBeenLastCalledWith(true);
-      expect(seen).toEqual([
-        { auth: 'Bearer token-0', body: '{"version":3}' },
-        { auth: 'Bearer token-1', body: '{"version":3}' },
-      ]);
-      expect(onUnauthorized).not.toHaveBeenCalled();
-    },
-  );
+  it('401 なら getIdToken(true) でトークンを取り直し、同じ本文で 1 回だけ再試行する', async () => {
+    const { authorizedFetch, seen, getIdToken, onUnauthorized } = setup([401, 200]);
+    const response = await authorizedFetch(post());
+    expect(response.status).toBe(200);
+    expect(getIdToken).toHaveBeenLastCalledWith(true);
+    expect(seen).toEqual([
+      { auth: 'Bearer token-0', body: '{"version":3}' },
+      { auth: 'Bearer token-1', body: '{"version":3}' },
+    ]);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
 
-  it.each([
-    [401, 401],
-    [403, 403],
-    [401, 403],
-  ])(
-    '再試行も %i → %i で断られたら、ログイン画面へ戻す合図を出し、リクエストは終わらせない',
-    async (first, second) => {
-      const { authorizedFetch, fetch, onUnauthorized } = setup([first, second, 200]);
-      expect(await stateOf(authorizedFetch(post()))).toBe('pending');
-      expect(fetch).toHaveBeenCalledTimes(2);
-      expect(onUnauthorized).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('再試行も 401 で断られたら、ログイン画面へ戻す合図を出し、リクエストは終わらせない', async () => {
+    const { authorizedFetch, fetch, onUnauthorized } = setup([401, 401, 200]);
+    expect(await stateOf(authorizedFetch(post()))).toBe('pending');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('403 はログアウトせず ForbiddenError (役割が足りない。再試行もしない)', async () => {
+    const { authorizedFetch, fetch, onUnauthorized } = setup([403, 200]);
+    await expect(authorizedFetch(post())).rejects.toBeInstanceOf(ForbiddenError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('401 で取り直したあとに 403 なら、ログアウトせず ForbiddenError', async () => {
+    const { authorizedFetch, fetch, onUnauthorized } = setup([401, 403]);
+    await expect(authorizedFetch(post())).rejects.toBeInstanceOf(ForbiddenError);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
 
   it('トークンを取れない (ログインしていない) なら、送らずにログイン画面へ戻す', async () => {
     const fetch = vi.fn();

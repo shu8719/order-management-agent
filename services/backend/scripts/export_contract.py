@@ -33,7 +33,7 @@ def build_openapi() -> dict[str, object]:
         identity=FakeIdentityAdmin(),
         clock=FixedClock(),
         verifier=FakeTokenVerifier(),
-        settings=Settings(),
+        settings=Settings(environment="prod"),
     )
     return create_api(deps).openapi()
 

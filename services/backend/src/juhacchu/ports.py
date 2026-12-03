@@ -9,6 +9,10 @@ from juhacchu.contract.firestore_docs import ActivityDoc, MemberDoc, OrderSummar
 class BlobStore(Protocol):
     def put(self, path: str, data: bytes, content_type: str) -> None: ...
 
+    def get(self, path: str) -> bytes:
+        """中身を返す。無ければ例外（段階の失敗になる）。"""
+        ...
+
     def signed_url(self, path: str, ttl_seconds: int) -> str: ...
 
 

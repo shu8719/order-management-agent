@@ -153,6 +153,12 @@
             "type": "string"
           },
           "reason": {
+            "enum": [
+              "not_found",
+              "version_conflict",
+              "not_batch_approvable",
+              "error"
+            ],
             "title": "Reason",
             "type": "string"
           }
@@ -192,8 +198,42 @@
         "title": "Body_upload_document_documents_post",
         "type": "object"
       },
+      "ConflictResponse": {
+        "properties": {
+          "code": {
+            "enum": [
+              "version_conflict",
+              "invalid_state",
+              "nothing_to_export"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "current_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Version"
+          }
+        },
+        "required": [
+          "code",
+          "current_version"
+        ],
+        "title": "ConflictResponse",
+        "type": "object"
+      },
       "CustomerOut": {
         "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
           "email": {
             "anyOf": [
               {
@@ -228,6 +268,7 @@
         },
         "required": [
           "id",
+          "code",
           "name",
           "fax",
           "email"
@@ -284,6 +325,24 @@
         "title": "DocumentUploadResponse",
         "type": "object"
       },
+      "ErrorOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorOut",
+        "type": "object"
+      },
       "ExportOut": {
         "properties": {
           "created_at": {
@@ -331,6 +390,27 @@
         "title": "ExportOut",
         "type": "object"
       },
+      "ExportStatusOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExportOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending_count",
+          "items"
+        ],
+        "title": "ExportStatusOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -345,6 +425,7 @@
         "type": "object"
       },
       "HeaderEdit": {
+        "description": "注文の修正。",
         "properties": {
           "customer_id": {
             "anyOf": [
@@ -356,6 +437,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Customer Id"
           },
           "order_number": {
@@ -367,6 +449,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Order Number"
           },
           "requested_date": {
@@ -379,6 +462,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Requested Date"
           }
         },
@@ -543,6 +627,7 @@
         "type": "object"
       },
       "LineEdit": {
+        "description": "明細の修正。",
         "properties": {
           "line_no": {
             "title": "Line No",
@@ -558,6 +643,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Product Id"
           },
           "quantity": {
@@ -569,6 +655,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Quantity"
           },
           "raw_name": {
@@ -580,7 +667,21 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Raw Name"
+          },
+          "reply_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "省略すると直さない。null を送ると回答納期を消す。",
+            "title": "Reply Date"
           },
           "unit": {
             "anyOf": [
@@ -591,6 +692,7 @@
                 "type": "null"
               }
             ],
+            "description": "省略すると直さない。null は送れない（422）。",
             "title": "Unit"
           }
         },
@@ -629,6 +731,45 @@
         "title": "MatchCandidate",
         "type": "object"
       },
+      "OrderCounts": {
+        "description": "タブごとの件数（期間・検索語は当て、status の絞り込みは当てない）。",
+        "properties": {
+          "all": {
+            "title": "All",
+            "type": "integer"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "processing": {
+            "title": "Processing",
+            "type": "integer"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "review": {
+            "title": "Review",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all",
+          "processing",
+          "review",
+          "confirmed",
+          "rejected",
+          "failed"
+        ],
+        "title": "OrderCounts",
+        "type": "object"
+      },
       "OrderDetail": {
         "properties": {
           "customer": {
@@ -640,6 +781,24 @@
                 "type": "null"
               }
             ]
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
+          "header_confidence": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Header Confidence",
+            "type": "object"
           },
           "id": {
             "format": "uuid",
@@ -675,6 +834,11 @@
             "title": "Receipt No",
             "type": "integer"
           },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
           "reply_draft": {
             "anyOf": [
               {
@@ -704,6 +868,14 @@
             },
             "title": "Review Reasons",
             "type": "array"
+          },
+          "source": {
+            "enum": [
+              "upload",
+              "email"
+            ],
+            "title": "Source",
+            "type": "string"
           },
           "stage": {
             "enum": [
@@ -746,6 +918,8 @@
           "id",
           "receipt_no",
           "version",
+          "received_at",
+          "source",
           "stage",
           "status",
           "customer",
@@ -754,7 +928,9 @@
           "review_reasons",
           "lines",
           "pages",
+          "header_confidence",
           "reply_draft",
+          "failure_reason",
           "stage_history"
         ],
         "title": "OrderDetail",
@@ -894,6 +1070,9 @@
       },
       "OrderListResponse": {
         "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/OrderCounts"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/OrderSummaryOut"
@@ -905,6 +1084,10 @@
             "title": "Page",
             "type": "integer"
           },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -913,7 +1096,9 @@
         "required": [
           "items",
           "total",
-          "page"
+          "page",
+          "page_size",
+          "counts"
         ],
         "title": "OrderListResponse",
         "type": "object"
@@ -1024,6 +1209,10 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -1039,7 +1228,8 @@
           "progress_text",
           "review_reason",
           "updated_at",
-          "batch_approvable"
+          "batch_approvable",
+          "version"
         ],
         "title": "OrderSummaryOut",
         "type": "object"
@@ -1146,16 +1336,21 @@
         "properties": {
           "extraction_confidence_min": {
             "default": 0.85,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Extraction Confidence Min",
             "type": "number"
           },
           "match_similarity_min": {
             "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Match Similarity Min",
             "type": "number"
           },
           "quantity_ratio_max": {
             "default": 5.0,
+            "minimum": 1.0,
             "title": "Quantity Ratio Max",
             "type": "number"
           }
@@ -1542,11 +1737,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ExportOut"
-                  },
-                  "title": "Response List Exports Exports Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ExportStatusOut"
                 }
               }
             },
@@ -1572,6 +1763,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -1600,8 +1801,9 @@
         "responses": {
           "200": {
             "content": {
-              "text/plain": {
+              "text/csv": {
                 "schema": {
+                  "format": "binary",
                   "type": "string"
                 }
               }
@@ -1895,6 +2097,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "format": "date",
                   "type": "string"
                 },
                 {
@@ -1911,6 +2114,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "format": "date",
                   "type": "string"
                 },
                 {
@@ -2102,6 +2306,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2157,6 +2371,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2201,6 +2425,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -2361,6 +2595,33 @@
         "summary": "Put Settings"
       }
     },
+    "/users": {
+      "get": {
+        "operationId": "list_users_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserOut"
+                  },
+                  "title": "Response List Users Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Users"
+      }
+    },
     "/users/invite": {
       "post": {
         "operationId": "invite_user_users_invite_post",
@@ -2385,6 +2646,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2394,6 +2665,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           }
         },
         "security": [
@@ -2429,6 +2710,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2438,6 +2729,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           }
         },
         "security": [

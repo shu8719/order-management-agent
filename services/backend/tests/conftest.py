@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import cast
 from uuid import UUID, uuid4
 
-import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -203,7 +202,7 @@ def auth_headers_approver(auth_headers: AuthHeaders) -> dict[str, str]:
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings()
+    return Settings(environment="prod")
 
 
 @pytest.fixture
@@ -222,13 +221,13 @@ def api_app(settings: Settings, app_engine: Engine, verifier: FakeTokenVerifier)
 
 
 @pytest.fixture
-def api_client(api_app: FastAPI) -> Iterator[httpx.Client]:
+def api_client(api_app: FastAPI) -> Iterator[TestClient]:
     with TestClient(api_app) as client:
         yield client
 
 
 @pytest.fixture
-def worker_client(settings: Settings) -> Iterator[httpx.Client]:
+def worker_client(settings: Settings) -> Iterator[TestClient]:
     deps = WorkerDeps(
         engine=None,
         blobs=InMemoryBlobStore(),
@@ -260,15 +259,17 @@ class World:
     def __init__(
         self,
         *,
-        api: httpx.Client,
+        api: TestClient,
         headers: dict[str, str],
         tenant_id: UUID,
+        uid: str,
         deps: WorkerDeps,
         operator_engine: Engine,
     ) -> None:
         self._api = api
         self._headers = headers
         self.tenant_id = tenant_id
+        self.uid = uid  # api を呼ぶ approver（表示名も uid）
         self.deps = deps
         self._operator = operator_engine
         self.queue = cast("RecordingTaskQueue", deps.tasks)
@@ -293,6 +294,14 @@ class World:
         self._order_id = UUID(r.json()["order_id"])
         return self._order_id
 
+    def post(self, path: str, json: object = None):  # TestClient の Response（httpx2）
+        """approver として api を呼ぶ。"""
+        return self._api.post(path, json=json, headers=self._headers)
+
+    def get(self, path: str):  # TestClient の Response（httpx2）
+        """approver として api を読む。"""
+        return self._api.get(path, headers=self._headers)
+
     def _take_next(self) -> tuple[RecordedTask, int] | None:
         while self._cursor < len(self.queue.tasks):
             task = self.queue.tasks[self._cursor]
@@ -300,6 +309,14 @@ class World:
             if task.payload.get("tenant_id") == str(self.tenant_id):
                 return task, 0
         return self._retries.popleft() if self._retries else None
+
+    def drop_pending(self) -> None:
+        """届いていない task を配らずに捨てる。
+
+        受け取られないまま Cloud Tasks が再試行を使い切った状態（worker の障害など）。
+        """
+        self._cursor = len(self.queue.tasks)
+        self._retries.clear()
 
     def has_pending(self) -> bool:
         own = str(self.tenant_id)
@@ -376,7 +393,8 @@ def world(
 ) -> Iterator[World]:
     tenant = make_tenant("world")
     role: Role = "approver"
-    headers = bearer(verifier.issue(make_user(tenant, role), tenant, role))
+    uid = make_user(tenant, role)
+    headers = bearer(verifier.issue(uid, tenant, role))
     queue, summaries, clock = RecordingTaskQueue(), RecordingSummaryStore(), FixedClock()
     blobs = InMemoryBlobStore()
     api_deps = ApiDeps(
@@ -402,6 +420,7 @@ def world(
             api=api,
             headers=headers,
             tenant_id=tenant,
+            uid=uid,
             deps=worker_deps,
             operator_engine=operator_engine,
         )

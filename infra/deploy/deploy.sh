@@ -43,15 +43,18 @@ fi
 COMMON_ENV="JUHACCHU_ENVIRONMENT=prod,GOOGLE_CLOUD_PROJECT=${PROJECT_ID},JUHACCHU_PROJECT_ID=${PROJECT_ID}"
 COMMON_ENV+=",JUHACCHU_REGION=${REGION},JUHACCHU_BUCKET=${BUCKET},JUHACCHU_TASK_QUEUE=${QUEUE}"
 COMMON_ENV+=",JUHACCHU_WORKER_URL=${WORKER_URL},JUHACCHU_TASKS_INVOKER_EMAIL=${TASKS_INVOKER_SA}"
+# AI は Vertex AI の Gemini（モデル・場所は Settings の既定。global）。canned は手元だけ
+COMMON_ENV+=",JUHACCHU_LLM=vertex"
 # db-f1-micro の接続数（約25）を超えないよう、インスタンス数 × 同時リクエスト数を小さく保つ
 COMMON_FLAGS=(--image="$IMAGE" --region="$REGION" --add-cloudsql-instances="$INSTANCE_CONNECTION_NAME"
-  --set-env-vars="$COMMON_ENV" --cpu=1 --memory=512Mi --min-instances=0 --max-instances=2
-  --concurrency=5 --quiet)
+  --set-env-vars="$COMMON_ENV" --cpu=1 --min-instances=0 --max-instances=2 --quiet)
 
 # ---- worker（OIDC のみ。tasks-invoker-sa と scheduler-sa だけが呼べる） --------------
+# 読取は 30 ページまでの画像を前処理して持つので、メモリを多めにし、同時に受けるのは2つまでにする
+# （キュー pipeline の同時配信 4 = 2台 × 2。setup.sh）
 if want worker; then
   log "deploy worker"
-  gcloud run deploy worker "${COMMON_FLAGS[@]}" \
+  gcloud run deploy worker "${COMMON_FLAGS[@]}" --memory=2Gi --concurrency=2 \
     --service-account="$WORKER_SA" --no-allow-unauthenticated --timeout=600 \
     --set-secrets="JUHACCHU_DATABASE_URL=${SECRET_APP_DB_URL}:latest" \
     --command=uvicorn --args=--factory,juhacchu.main:worker_app,--host,0.0.0.0,--port,8080
@@ -65,7 +68,7 @@ fi
 #      アップロードは通る） ------------------------------------------------------
 if want api; then
   log "deploy api"
-  gcloud run deploy api "${COMMON_FLAGS[@]}" \
+  gcloud run deploy api "${COMMON_FLAGS[@]}" --memory=512Mi --concurrency=5 \
     --service-account="$API_SA" --allow-unauthenticated --timeout=120 \
     --set-secrets="JUHACCHU_DATABASE_URL=${SECRET_APP_DB_URL}:latest,FIREBASE_WEB_API_KEY=${SECRET_WEB_API_KEY}:latest"
 fi
@@ -84,10 +87,15 @@ if want scheduler; then
   fi
 fi
 
-# ---- Firebase（Firestore のルールと、apps/web の fixture 版） ----------------------
+# ---- Firebase（Firestore のルールと、apps/web の本物版） ----------------------------
+# 画面は API を同じ場所の /api で呼ぶ（firebase.json の rewrites で Cloud Run の api へ中継）。
+# Web の API キーは公開前提のキー（Browser key）だが、画面やログには出さない（環境変数で渡す）。
 if want web; then
-  log "build apps/web and deploy firestore rules + hosting"
-  pnpm --dir "${REPO_ROOT}/apps/web" build
+  log "build apps/web (live) and deploy firestore rules + hosting"
+  VITE_DATA_SOURCE=live VITE_API_BASE_URL=/api \
+    VITE_FIREBASE_API_KEY="$(secret_value "$SECRET_WEB_API_KEY")" \
+    VITE_FIREBASE_PROJECT_ID="$PROJECT_ID" VITE_FIREBASE_AUTH_DOMAIN="${PROJECT_ID}.firebaseapp.com" \
+    pnpm --dir "${REPO_ROOT}/apps/web" build
   (cd "$REPO_ROOT" && firebase deploy --only firestore:rules,hosting --project "$PROJECT_ID" --non-interactive)
 fi
 

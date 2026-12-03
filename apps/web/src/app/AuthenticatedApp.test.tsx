@@ -147,31 +147,54 @@ describe('本物版: API に断られたとき', () => {
     watchDoc: () => noop,
   };
 
-  it.each([401, 403])(
-    'API が %i を返し、トークンを取り直しても断られたら、ログイン画面へ戻す',
-    async (status) => {
-      const auth = fakeAuth({ status: 'signedIn', session: sato });
-      const fetch = vi.fn(async () => new Response('{"detail":"x"}', { status }));
-      const createDataSource = (session: Session) =>
-        createLiveDataSource({
-          session,
-          firestore: noFirestore,
-          api: createApiClient({
-            baseUrl: 'https://api.example.com',
-            fetch: createAuthorizedFetch({
-              getIdToken: auth.getIdToken,
-              onUnauthorized: () => void auth.signOut(),
-              fetch,
-            }),
+  function liveDataSource(
+    auth: ReturnType<typeof fakeAuth>,
+    fetch: (r: Request) => Promise<Response>,
+  ) {
+    return (session: Session) =>
+      createLiveDataSource({
+        session,
+        firestore: noFirestore,
+        api: createApiClient({
+          baseUrl: 'https://api.example.com',
+          fetch: createAuthorizedFetch({
+            getIdToken: auth.getIdToken,
+            onUnauthorized: () => void auth.signOut(),
+            fetch,
           }),
-        });
-      const { location } = renderAuthenticated(auth, '/orders', createDataSource);
-      expect(await screen.findByRole('button', { name: 'ログイン' })).toBeInTheDocument();
-      expect(auth.getIdToken).toHaveBeenCalledWith(true);
-      expect(auth.signOut).toHaveBeenCalledTimes(1);
-      expect(location.path).toBe('/login?next=%2Forders');
-    },
-  );
+        }),
+      });
+  }
+
+  it('API が 401 を返し、トークンを取り直しても断られたら、ログイン画面へ戻す', async () => {
+    const auth = fakeAuth({ status: 'signedIn', session: sato });
+    const fetch = vi.fn(async () => new Response('{"detail":"x"}', { status: 401 }));
+    const { location } = renderAuthenticated(auth, '/orders', liveDataSource(auth, fetch));
+    expect(await screen.findByRole('button', { name: 'ログイン' })).toBeInTheDocument();
+    expect(auth.getIdToken).toHaveBeenCalledWith(true);
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(location.path).toBe('/login?next=%2Forders');
+  });
+
+  it('API が 403 を返したら、ログアウトせず「この操作の権限がありません」と出す', async () => {
+    const user = userEvent.setup();
+    const auth = fakeAuth({ status: 'signedIn', session: sato });
+    const counts = { all: 0, processing: 0, review: 0, confirmed: 0, rejected: 0, failed: 0 };
+    const fetch = vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'POST') return new Response('{"detail":"forbidden"}', { status: 403 });
+      const body =
+        path === '/exports'
+          ? { pending_count: 1, items: [] }
+          : { items: [], total: 0, page: 1, page_size: 20, counts };
+      return Response.json(body);
+    });
+    const { location } = renderAuthenticated(auth, '/orders', liveDataSource(auth, fetch));
+    await user.click(await screen.findByRole('button', { name: 'CSVを出力（確定 1件）' }));
+    expect(await screen.findByText('この操作の権限がありません')).toBeInTheDocument();
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(location.path).toBe('/orders');
+  });
 
   it('ログアウトしたあとにログインし直すと、新しい利用者で入口を作り直す', async () => {
     const createDataSource = vi.fn((session: Session) =>

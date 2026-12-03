@@ -56,11 +56,8 @@ export type OrderDetail = components['schemas']['OrderDetail'];
 export type ExportRecord = components['schemas']['ExportOut'];
 
 export interface ExportStatus {
-  /**
-   * まだ出力していない確定の注文の件数 (CSVを出力（確定 {N}件）の N)。
-   * 本物版は API (GET /exports) から読めないので null
-   */
-  readonly pending: number | null;
+  /** まだ出力していない確定の注文の件数 (CSVを出力（確定 {N}件）の N) */
+  readonly pending: number;
   /** 過去の出力。新しい順 */
   readonly exports: readonly ExportRecord[];
 }
@@ -132,7 +129,7 @@ export type HeaderField = 'customer' | 'orderNumber' | 'requestedDate' | 'receiv
  */
 export interface OrderReview {
   readonly detail: OrderDetail;
-  /** 受信日時。contract の OrderDetail に無いので、本物版は購読中の要約から引く (無ければ null) */
+  /** 受信日時 (OrderDetail.received_at)。分からなければ null */
   readonly receivedAt: string | null;
   /** 取引先・注文番号・希望納期・受信日時の確信度 (0〜1) */
   readonly headerConfidence: Readonly<Partial<Record<HeaderField, number>>>;
@@ -147,10 +144,12 @@ export interface OrderReview {
 export interface ApproveInput {
   /** 画面に表示していた版番号 */
   readonly version: number;
+  /**
+   * 直した明細。送らない項目は「直さない」。null を送れるのは reply_date (回答納期を消す) だけで、
+   * ほかの項目の null はサーバーが断る (422)
+   */
   readonly lineEdits: readonly components['schemas']['LineEdit'][];
   readonly headerEdit: components['schemas']['HeaderEdit'] | null;
-  /** 回答納期 (contract の LineEdit にまだ無い) */
-  readonly replyDates: readonly { readonly lineNo: number; readonly replyDate: string | null }[];
 }
 
 export type ApproveResult = components['schemas']['ApproveResponse'];
@@ -160,6 +159,63 @@ export class VersionConflictError extends Error {
   constructor() {
     super('version conflict');
     this.name = 'VersionConflictError';
+  }
+}
+
+/** まだ出力していない確定の注文が無く、CSV を出力できなかったとき (409 nothing_to_export) に投げる。 */
+export class NothingToExportError extends Error {
+  constructor() {
+    super('nothing to export');
+    this.name = 'NothingToExportError';
+  }
+}
+
+/** 招待を断られたとき。conflict は登録済みのメールアドレス、upstream_failure は招待のメールを送れなかった */
+export class InviteError extends Error {
+  readonly code: 'conflict' | 'upstream_failure';
+
+  constructor(code: 'conflict' | 'upstream_failure') {
+    super(`invite failed: ${code}`);
+    this.name = 'InviteError';
+    this.code = code;
+  }
+}
+
+/** 注文がもうその操作をできる状態にないとき (409 invalid_state。例: ほかの担当者が先に再実行した) に投げる。 */
+export class OrderStateError extends Error {
+  constructor() {
+    super('invalid state');
+    this.name = 'OrderStateError';
+  }
+}
+
+/** 承認に付けた修正をサーバーが受け付けなかったとき (422) に投げる。 */
+export class InvalidEditError extends Error {
+  constructor() {
+    super('invalid edit');
+    this.name = 'InvalidEditError';
+  }
+}
+
+/**
+ * 役割が足りず、操作を断られたとき (403) に投げる。ログアウトはしない。
+ * 画面は「この操作の権限がありません」と出す。
+ */
+export class ForbiddenError extends Error {
+  constructor() {
+    super('forbidden');
+    this.name = 'ForbiddenError';
+  }
+}
+
+/**
+ * サーバーにまだ無い機能 (501。取引先・品番の登録、在庫、在庫の取り込みは段 3 で入る) を使おうとしたときに投げる。
+ * 画面は「この機能はまだ使えません」と出す。
+ */
+export class UnavailableFeatureError extends Error {
+  constructor() {
+    super('not implemented');
+    this.name = 'UnavailableFeatureError';
   }
 }
 
@@ -195,20 +251,23 @@ export interface DataSource {
   /** 問題なしの最終承認待ちをまとめて承認する。版番号が違うものなどは skipped に入る */
   approveBatch(items: readonly BatchApproveItem[]): Promise<BatchApproveResult>;
   getExportStatus(): Promise<ExportStatus>;
-  /** まだ出力していない確定の注文を CSV に出力する */
+  /** まだ出力していない確定の注文を CSV に出力する。無ければ NothingToExportError */
   createExport(): Promise<ExportRecord>;
   /** 過去の出力の CSV を取り直す (何度でも同じ内容) */
   downloadExport(id: string): Promise<Blob>;
   /** 注文の確認画面の内容 */
   getOrderReview(id: string): Promise<OrderReview>;
-  /** 承認する (承認して再開・承認・修正して承認・修正して再計算)。版番号が違えば VersionConflictError */
+  /**
+   * 承認する (承認して再開・承認・修正して承認・修正して再計算)。版番号が違えば VersionConflictError、
+   * 状態が変わっていれば OrderStateError、修正を受け付けなければ InvalidEditError
+   */
   approveOrder(id: string, input: ApproveInput): Promise<ApproveResult>;
   /** 差し戻す。版番号が違えば VersionConflictError */
   rejectOrder(
     id: string,
     input: { readonly reason: string; readonly version: number },
   ): Promise<OrderDetail>;
-  /** 失敗した段階を再実行する */
+  /** 失敗した段階を再実行する。もう failed でなければ OrderStateError */
   retryOrder(id: string): Promise<OrderDetail>;
   listCustomers(): Promise<readonly Customer[]>;
   /** 取引先を登録し直す (一覧ごと置き換える) */
@@ -224,8 +283,9 @@ export interface DataSource {
   applyInventoryImport(id: string, request: ApplyImportRequest): Promise<InventoryImportDraft>;
   getSettings(): Promise<TenantSettings>;
   putSettings(settings: TenantSettings): Promise<TenantSettings>;
-  /** 利用者の一覧 (contract にまだ無い) */
+  /** 利用者の一覧 */
   listUsers(): Promise<readonly User[]>;
+  /** 招待する。登録済みのメールアドレスか、招待のメールを送れなければ InviteError */
   inviteUser(input: InviteInput): Promise<User>;
   /** 利用者を停止する。最後の有効な管理者なら LastAdminError */
   deactivateUser(uid: string): Promise<User>;

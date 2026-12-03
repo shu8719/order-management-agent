@@ -1,7 +1,12 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderApp } from '../../test/render-app';
-import type { Role } from '../shared/data/data-source';
+import {
+  ForbiddenError,
+  InviteError,
+  UnavailableFeatureError,
+  type Role,
+} from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 function renderSettings(role: Role = 'admin') {
@@ -36,6 +41,20 @@ describe('設定: 確認の基準', () => {
     expect((await dataSource.getSettings()).review_criteria.extraction_confidence_min).toBe(0.9);
   });
 
+  it('役割が足りず断られたら (403)、「この操作の権限がありません」と出す', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin' });
+    const dataSource = {
+      ...fixture,
+      putSettings: () => Promise.reject(new ForbiddenError()),
+    };
+    renderApp({ path: '/settings', dataSource });
+    const user = userEvent.setup();
+    const criteria = await section('確認の基準');
+    await user.click(await criteria.findByRole('button', { name: '保存' }));
+    expect(await criteria.findByText('この操作の権限がありません')).toBeInTheDocument();
+    expect(criteria.queryByText('保存しました')).not.toBeInTheDocument();
+  });
+
   it('範囲の外の値では保存できない', async () => {
     const { user } = renderSettings();
     const criteria = await section('確認の基準');
@@ -65,17 +84,62 @@ describe('設定: CSV の出力', () => {
 });
 
 describe('設定: 取引先', () => {
-  it('取引先を足せる', async () => {
+  it('一覧に取引先コードを出す', async () => {
+    renderSettings();
+    const customers = await section('取引先');
+    const row = within((await customers.findByRole('cell', { name: '東山製作所' })).closest('tr')!);
+    expect(row.getByRole('cell', { name: 'C001' })).toBeInTheDocument();
+  });
+
+  it('コードと名前を入れて取引先を足せる', async () => {
     const { user, dataSource } = renderSettings();
     const customers = await section('取引先');
-    await user.type(await customers.findByRole('textbox', { name: '取引先の名前' }), '新町商事');
+    await user.type(await customers.findByRole('textbox', { name: '取引先コード' }), 'K-100');
+    await user.type(customers.getByRole('textbox', { name: '取引先の名前' }), '新町商事');
     await user.type(
       customers.getByRole('textbox', { name: '注文を受けるメールアドレス' }),
       'order@shinmachi.example.com',
     );
     await user.click(customers.getByRole('button', { name: '取引先を追加' }));
     expect(await customers.findByRole('cell', { name: '新町商事' })).toBeInTheDocument();
-    expect((await dataSource.listCustomers()).map((c) => c.name)).toContain('新町商事');
+    const added = (await dataSource.listCustomers()).find((c) => c.name === '新町商事');
+    expect(added).toMatchObject({ code: 'K-100', email: 'order@shinmachi.example.com' });
+  });
+
+  it('取引先の登録がまだ使えなければ (501)、「この機能はまだ使えません」と出す', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin' });
+    const dataSource = {
+      ...fixture,
+      putCustomers: () => Promise.reject(new UnavailableFeatureError()),
+    };
+    renderApp({ path: '/settings', dataSource });
+    const user = userEvent.setup();
+    const customers = await section('取引先');
+    await user.type(await customers.findByRole('textbox', { name: '取引先コード' }), 'K-100');
+    await user.type(customers.getByRole('textbox', { name: '取引先の名前' }), '新町商事');
+    await user.click(customers.getByRole('button', { name: '取引先を追加' }));
+    expect(await customers.findByText('この機能はまだ使えません')).toBeInTheDocument();
+    expect(customers.queryByText('追加しました')).not.toBeInTheDocument();
+  });
+
+  it('取引先コードは必須で、空のままでは足せない', async () => {
+    const { user, dataSource } = renderSettings();
+    const customers = await section('取引先');
+    const code = await customers.findByRole('textbox', { name: '取引先コード' });
+    expect(code).toBeRequired();
+    await user.type(customers.getByRole('textbox', { name: '取引先の名前' }), '新町商事');
+    await user.click(customers.getByRole('button', { name: '取引先を追加' }));
+    expect((await dataSource.listCustomers()).map((c) => c.name)).not.toContain('新町商事');
+  });
+
+  it('一覧にあるコードは使えず、「同じコードの取引先があります」と出す', async () => {
+    const { user } = renderSettings();
+    const customers = await section('取引先');
+    const code = await customers.findByRole('textbox', { name: '取引先コード' });
+    await user.type(code, 'C001');
+    expect(code).toHaveAttribute('aria-invalid', 'true');
+    expect(code).toHaveAccessibleDescription('同じコードの取引先があります');
+    expect(customers.getByRole('button', { name: '取引先を追加' })).toBeDisabled();
   });
 });
 
@@ -90,6 +154,35 @@ describe('設定: 利用者', () => {
     const row = within((await users.findByRole('rowheader', { name: '加藤 一' })).closest('tr')!);
     expect(row.getByText('受注担当')).toBeInTheDocument();
     expect(row.getByText('有効')).toBeInTheDocument();
+  });
+
+  it('登録済みのメールアドレスを招待すると「このメールアドレスはすでに登録されています」と出す', async () => {
+    const { user } = renderSettings();
+    const users = await section('利用者');
+    await user.type(await users.findByRole('textbox', { name: '名前' }), '佐藤 花子');
+    await user.type(users.getByRole('textbox', { name: 'メールアドレス' }), 'sato@example.com');
+    await user.click(users.getByRole('button', { name: '招待する' }));
+    expect(
+      await users.findByText('このメールアドレスはすでに登録されています'),
+    ).toBeInTheDocument();
+    expect(users.queryByText('招待しました')).not.toBeInTheDocument();
+  });
+
+  it('招待のメールを送れなかったら (upstream_failure)、時間をおいて試すよう出す', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin' });
+    const dataSource = {
+      ...fixture,
+      inviteUser: () => Promise.reject(new InviteError('upstream_failure')),
+    };
+    renderApp({ path: '/settings', dataSource });
+    const user = userEvent.setup();
+    const users = await section('利用者');
+    await user.type(await users.findByRole('textbox', { name: '名前' }), '加藤 一');
+    await user.type(users.getByRole('textbox', { name: 'メールアドレス' }), 'kato@example.com');
+    await user.click(users.getByRole('button', { name: '招待する' }));
+    expect(
+      await users.findByText('招待を送れませんでした。しばらくしてからもう一度お試しください'),
+    ).toBeInTheDocument();
   });
 
   it('利用者を停止できる。最後の管理者は停止できないと出す', async () => {

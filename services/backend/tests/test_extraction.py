@@ -1,0 +1,312 @@
+"""読取係（extraction）: 注文番号・希望納期・明細を読み、基準に届かない項目で止める。"""
+
+import io
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import World
+from PIL import Image
+from sqlalchemy import Engine, Row, text
+
+from juhacchu.llm.port import LlmOutputError
+from juhacchu.pipeline.build import build_handlers
+from juhacchu.pipeline.extraction import PROMPT, PROMPT_VERSION, ExtractionOutput
+from juhacchu.pipeline.stages import Stage
+from juhacchu.testing.fakes import ScriptedLlm, SimulatedCrash
+
+RESPONSES = Path(__file__).parent / "llm_responses"
+
+
+def response(name: str) -> str:
+    return (RESPONSES / f"extraction_{name}.json").read_text()
+
+
+class Ex:
+    def __init__(self, world: World, llm: ScriptedLlm, db: Engine) -> None:
+        self.world, self.llm, self.db = world, llm, db
+
+    def script(self, *items: str | Exception) -> None:
+        self.llm.add(self.world.deps.settings.extraction_model, ExtractionOutput, *items)
+
+    def start(self) -> None:
+        """アップロードして受付（素通り）を済ませ、読取の task を待つ状態にする。"""
+        self.world.upload()
+        assert self.world.deliver_next() == "committed"
+
+    def lines(self) -> list[Row[Any]]:
+        with self.db.connect() as c:
+            return list(
+                c.execute(
+                    text("SELECT * FROM order_lines WHERE order_id = :o ORDER BY line_no"),
+                    {"o": self.world.order_id},
+                ).all()
+            )
+
+    def settings(self, minimum: float) -> None:
+        with self.db.begin() as c:
+            c.execute(
+                text(
+                    "UPDATE tenants SET settings = jsonb_build_object('review_criteria',"
+                    " jsonb_build_object('extraction_confidence_min', CAST(:m AS float)))"
+                    " WHERE id = :t"
+                ),
+                {"m": minimum, "t": self.world.tenant_id},
+            )
+
+
+@pytest.fixture
+def ex(world: World, operator_engine: Engine) -> Ex:
+    llm = ScriptedLlm()
+    world.deps.llm = llm
+    handlers = build_handlers(world.deps, llm)
+    from juhacchu.pipeline.handlers import PASSTHROUGH_HANDLERS
+
+    world.deps.handlers = {**PASSTHROUGH_HANDLERS, Stage.extraction: handlers[Stage.extraction]}
+    return Ex(world, llm, operator_engine)
+
+
+def test_clean_order_advances_to_matching(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("clean"))
+    ex.start()
+    assert w.deliver_next() == "committed"
+
+    order = w.order()
+    assert (order.stage, order.status) == ("matching", "queued")
+    assert order.review_reasons == []
+    assert order.order_number == "PO-1001"
+    assert str(order.requested_date) == "2026-12-20"
+    assert order.header_confidence == {"order_number": 0.97, "requested_date": 0.96}
+    lines = ex.lines()
+    assert [
+        (r.line_no, r.raw_name, r.raw_code, r.quantity, r.unit, r.unit_price) for r in lines
+    ] == [
+        (1, "六角ボルト M8x30", "BLT-M8-30", 100, "個", 25),
+        (2, "平ワッシャ M8", "WSH-M8", 200, "個", 8),
+    ]
+    assert lines[0].confidence == {
+        "raw_name": 0.95,
+        "raw_code": 0.95,
+        "quantity": 0.95,
+        "unit": 0.95,
+        "unit_price": 0.95,
+    }
+    [call] = ex.llm.calls
+    assert call.timeout_seconds == 570
+    assert Image.open(io.BytesIO(call.images[0])).format == "PNG"
+    assert "20" in call.prompt
+
+
+def test_prompt_received_date_is_japan_time(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("clean"))
+    ex.start()
+    with ex.db.begin() as c:
+        c.execute(
+            text(
+                "UPDATE documents SET received_at = :r"
+                " WHERE id = (SELECT document_id FROM orders WHERE id = :o)"
+            ),
+            {"r": datetime(2026, 12, 31, 20, 0, tzinfo=UTC), "o": w.order_id},
+        )
+    w.deliver_next()
+    assert "2027-01-01" in ex.llm.calls[0].prompt
+
+
+def test_prompt_year_rule_includes_the_received_day_itself() -> None:
+    """年の無い日付は「受け取った日以降」で補う（受け取った当日の納期もありうる）。"""
+    assert "受け取った日以降の、最も近い日" in PROMPT
+    assert "より後" not in PROMPT
+    assert PROMPT_VERSION != "extraction-2026-12-04"  # 文を変えたので版を上げる
+
+
+def test_low_confidence_needs_review(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("low_confidence"))
+    ex.start()
+    w.deliver_next()
+    order = w.order()
+    assert (order.stage, order.status) == ("extraction", "needs_review")
+    assert order.review_reasons == ["1行目の品名が読み取りにくいため、確かめてください。"]
+    assert len(ex.lines()) == 2  # 止まっても読めた分は残す
+
+
+def test_missing_quantity_needs_review(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("missing_quantity"))
+    ex.start()
+    w.deliver_next()
+    order = w.order()
+    assert order.status == "needs_review"
+    assert order.review_reasons == ["1行目の数量が読み取れませんでした。数量を入れてください。"]
+    assert ex.lines()[0].quantity is None
+
+
+def test_no_lines_needs_review(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("no_lines"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == ["明細を読み取れませんでした。原本を確かめてください。"]
+
+
+def test_null_name_is_stored_empty_and_flagged(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("clean").replace('"六角ボルト M8x30"', "null", 1))
+    ex.start()
+    assert w.deliver_next() == "committed"
+    assert ex.lines()[0].raw_name == ""
+    assert w.order().review_reasons == ["1行目の品名が読み取りにくいため、確かめてください。"]
+
+
+def test_header_low_confidence_reasons(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("clean").replace("0.97", "0.5").replace("0.96", "0.4"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == [
+        "注文番号が読み取りにくいため、確かめてください。",
+        "希望納期が読み取りにくいため、確かめてください。",
+    ]
+
+
+def test_threshold_comes_from_tenant_settings(ex: Ex) -> None:
+    w = ex.world
+    ex.settings(0.5)
+    ex.script(response("low_confidence"))  # 品名 0.6
+    ex.start()
+    w.deliver_next()
+    order = w.order()
+    assert (order.stage, order.status) == ("matching", "queued")
+    assert order.review_reasons == []
+
+
+def test_extraction_is_idempotent_replaces_lines(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("clean"), response("clean"))
+    ex.start()
+    task = w.queue.tasks_for_stage("extraction")[0]
+    with pytest.raises(SimulatedCrash):
+        w.deliver_next(crash_at="after_commit")
+    w.clock.advance(1)
+    w.queue.tasks.append(task)
+    assert w.deliver_next() == "already_done"
+    assert len(ex.lines()) == 2
+
+
+def test_rerun_replaces_existing_lines(ex: Ex) -> None:
+    """やり直し（再読取）では、古い明細を消して入れ直す。"""
+    w = ex.world
+    ex.script(response("clean"))
+    ex.start()
+    with ex.db.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name)"
+                " VALUES (:t, :o, 9, 'old')"
+            ),
+            {"t": w.tenant_id, "o": w.order_id},
+        )
+    w.deliver_next()
+    assert [r.line_no for r in ex.lines()] == [1, 2]
+
+
+def test_extraction_unparseable_response_is_a_stage_failure(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("unparseable"), LlmOutputError("blocked"), "")
+    ex.start()
+    outcomes: list[str] = []
+    for _ in range(3):
+        w.clock.advance(1)
+        outcomes.append(w.deliver_next())
+    assert outcomes == ["retry", "retry", "retry"]
+    assert ex.lines() == []
+    assert w.order().status != "needs_review"
+
+
+def test_prompt_version_recorded(ex: Ex) -> None:
+    ex.script(response("clean"))
+    ex.start()
+    ex.world.deliver_next()
+    with ex.db.connect() as c:
+        run = c.execute(
+            text("SELECT input FROM stage_runs WHERE order_id = :o AND stage = 'extraction'"),
+            {"o": ex.world.order_id},
+        ).one()
+    assert run.input["prompt_version"] == PROMPT_VERSION
+
+
+def _clean_json() -> dict[str, Any]:
+    return json.loads(response("clean"))
+
+
+def test_duplicate_line_numbers_are_renumbered(ex: Ex) -> None:
+    w = ex.world
+    data = _clean_json()
+    data["lines"][1]["line_no"] = 1
+    data["lines"][0]["quantity"]["value"] = None
+    ex.script(json.dumps(data))
+    ex.start()
+    assert w.deliver_next() == "committed"
+    assert [(r.line_no, r.raw_name) for r in ex.lines()] == [
+        (1, "六角ボルト M8x30"),
+        (2, "平ワッシャ M8"),
+    ]
+    assert w.order().review_reasons == ["1行目の数量が読み取れませんでした。数量を入れてください。"]
+
+
+def test_out_of_range_quantity_and_price_go_to_review(ex: Ex) -> None:
+    w = ex.world
+    data = _clean_json()
+    data["lines"][0]["quantity"]["value"] = 4_912_345_678_901
+    data["lines"][1]["unit_price"]["value"] = -8
+    ex.script(json.dumps(data))
+    ex.start()
+    assert w.deliver_next() == "committed"
+    lines = ex.lines()
+    assert (lines[0].quantity, lines[1].unit_price) == (None, None)
+    assert w.order().review_reasons == [
+        "1行目の数量が読み取れませんでした。数量を入れてください。",
+        "2行目の単価が読み取りにくいため、確かめてください。",
+    ]
+
+
+def test_invalid_requested_date_goes_to_review(ex: Ex) -> None:
+    w = ex.world
+    data = _clean_json()
+    data["requested_date"]["value"] = "2026-02-30"
+    ex.script(json.dumps(data))
+    ex.start()
+    assert w.deliver_next() == "committed"
+    order = w.order()
+    assert order.requested_date is None
+    assert order.review_reasons == ["希望納期が読み取りにくいため、確かめてください。"]
+
+
+def test_confidence_is_clamped(ex: Ex) -> None:
+    w = ex.world
+    data = _clean_json()
+    data["order_number"]["confidence"] = 1.7
+    data["lines"][0]["unit"]["confidence"] = -2
+    ex.script(json.dumps(data))
+    ex.start()
+    w.deliver_next()
+    assert w.order().header_confidence["order_number"] == 1.0
+    assert ex.lines()[0].confidence["unit"] == 0.0
+
+
+def test_every_page_is_sent_preprocessed(ex: Ex) -> None:
+    w = ex.world
+    ex.script(response("clean"))
+    buf = io.BytesIO()
+    frames = [Image.new("RGB", (300, 400), c) for c in ("white", "white", "white")]
+    frames[0].save(buf, format="TIFF", save_all=True, append_images=frames[1:])
+    w.upload(buf.getvalue())
+    assert w.deliver_next() == "committed"
+    w.deliver_next()
+    [call] = ex.llm.calls
+    assert len(call.images) == 3
+    assert all(Image.open(io.BytesIO(i)).mode == "L" for i in call.images)

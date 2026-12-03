@@ -1,17 +1,19 @@
 """表示用の文書（要約・活動）の作り方と、outbox を通した Firestore への書き込み（設計書8.2）。"""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from conftest import World
+from conftest import MakeTenant, World
 from sqlalchemy import Engine, text
 
 from juhacchu.adapters import build_summary_store
 from juhacchu.adapters.firestore import FirestoreSummaryStore
-from juhacchu.contract.firestore_docs import ActivityDoc, OrderSummaryDoc
-from juhacchu.db.models import Document, Order
+from juhacchu.contract.firestore_docs import ActivityDoc, OrderSummaryDoc, Status
+from juhacchu.db.engine import tenant_session
+from juhacchu.db.models import Customer, Document, Order, OrderLine
 from juhacchu.pipeline.handlers import PASSTHROUGH_HANDLERS, StageContext, StageResult
 from juhacchu.pipeline.stages import Stage
 from juhacchu.settings import Settings
@@ -23,42 +25,77 @@ RECEIVED = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
 
 def make_order(**overrides: Any) -> Order:
-    fields: dict[str, Any] = {
-        "id": uuid4(),
-        "tenant_id": uuid4(),
-        "receipt_no": 1042,
-        "document_id": uuid4(),
-        "stage": "intake",
-        "status": "queued",
-        "version": 3,
-        "review_reasons": [],
-        "ever_flagged": False,
-        "human_edited": False,
-    }
+    """DB に書かない注文（活動の文面だけを試す）。"""
+    fields: dict[str, Any] = {"id": uuid4(), "tenant_id": uuid4(), "receipt_no": 1042}
     fields.update(overrides)
     return Order(**fields)
 
 
-def make_document(page_count: int = 3, source: str = "upload") -> Document:
-    return Document(
-        id=uuid4(),
-        tenant_id=uuid4(),
-        source=source,
-        storage_path="x",
-        content_type="application/pdf",
-        page_count=page_count,
-        sha256="x",
-        received_at=RECEIVED,
-    )
+Build = Callable[..., OrderSummaryDoc]
 
 
-# ---- build_order_summary ----
+@pytest.fixture
+def build(app_engine: Engine, make_tenant: MakeTenant) -> Build:
+    """本物の DB に注文（と原本・取引先・明細）を書いて、要約を作る。"""
+
+    def run(
+        *,
+        source: str = "upload",
+        page_count: int = 3,
+        customer: str | None = None,
+        lines: list[tuple[int | None, int | None]] | None = None,
+        **order_fields: Any,
+    ) -> OrderSummaryDoc:
+        tenant_id = make_tenant("summary")
+        fields: dict[str, Any] = {
+            "receipt_no": 1042,
+            "stage": "intake",
+            "status": "queued",
+            "version": 3,
+            "review_reasons": [],
+            "ever_flagged": False,
+            "human_edited": False,
+        }
+        fields.update(order_fields)
+        with tenant_session(app_engine, tenant_id) as session:
+            document = Document(
+                tenant_id=tenant_id,
+                source=source,
+                storage_path="x",
+                content_type="application/pdf",
+                page_count=page_count,
+                sha256="x",
+                received_at=RECEIVED,
+            )
+            session.add(document)
+            session.flush()
+            if customer is not None:
+                found = Customer(tenant_id=tenant_id, code="C1", name=customer)
+                session.add(found)
+                session.flush()
+                fields["customer_id"] = found.id
+            order = Order(tenant_id=tenant_id, document_id=document.id, **fields)
+            session.add(order)
+            session.flush()
+            for no, (quantity, unit_price) in enumerate(lines or [], start=1):
+                session.add(
+                    OrderLine(
+                        tenant_id=tenant_id,
+                        order_id=order.id,
+                        line_no=no,
+                        raw_name=f"item{no}",
+                        quantity=quantity,
+                        unit_price=unit_price,
+                    )
+                )
+            # 行を flush していなくても、builder が autoflush で読めること
+            return build_order_summary(session, order, NOW)
+
+    return run
 
 
-def test_order_summary_fields_for_stage1() -> None:
-    order = make_order()
-    doc = build_order_summary(order, make_document(source="email"), NOW)
-    assert doc == OrderSummaryDoc(
+def test_order_summary_fields_for_stage1(build: Build) -> None:
+    assert build(source="email") == OrderSummaryDoc(
         receiptNo=1042,
         customerName=None,
         receivedAt=RECEIVED,
@@ -75,6 +112,24 @@ def test_order_summary_fields_for_stage1() -> None:
     )
 
 
+def test_summary_has_customer_lines_and_amount(build: Build) -> None:
+    doc = build(customer="大阪精機", lines=[(10, 150), (3, 2000), (None, 500), (5, None)])
+    assert doc.customerName == "大阪精機"
+    assert doc.lineCount == 4
+    assert doc.amount == 10 * 150 + 3 * 2000  # 数量と単価の両方がある明細だけ
+
+
+def test_summary_amount_null_without_prices(build: Build) -> None:
+    doc = build(lines=[(10, None), (None, 300)])
+    assert doc.lineCount == 2
+    assert doc.amount is None
+
+
+def test_summary_amount_does_not_overflow_int4(build: Build) -> None:
+    doc = build(lines=[(100_000, 30_000), (100_000, 30_000)])
+    assert doc.amount == 6_000_000_000
+
+
 @pytest.mark.parametrize(
     ("stage", "text"),
     [
@@ -85,27 +140,23 @@ def test_order_summary_fields_for_stage1() -> None:
         ("reply", "回答を作成中"),
     ],
 )
-def test_progress_text_while_processing(stage: str, text: str) -> None:
-    doc = build_order_summary(
-        make_order(stage=stage, status="processing"), make_document(page_count=3), NOW
-    )
-    assert doc.progressText == text
+def test_progress_text_while_processing(build: Build, stage: str, text: str) -> None:
+    assert build(stage=stage, status="processing", page_count=3).progressText == text
 
 
 @pytest.mark.parametrize("status", ["queued", "needs_review", "failed"])
-def test_no_progress_text_unless_processing(status: str) -> None:
-    doc = build_order_summary(make_order(stage="extraction", status=status), make_document(), NOW)
-    assert doc.progressText is None
+def test_no_progress_text_unless_processing(build: Build, status: str) -> None:
+    assert build(stage="extraction", status=status).progressText is None
 
 
-def test_review_reason_is_the_first_reason() -> None:
-    order = make_order(
+def test_review_reason_is_the_first_reason(build: Build) -> None:
+    doc = build(
         stage="matching",
         status="needs_review",
         review_reasons=["品番の候補が2件", "数量が読めない"],
         ever_flagged=True,
     )
-    assert build_order_summary(order, make_document(), NOW).reviewReason == "品番の候補が2件"
+    assert doc.reviewReason == "品番の候補が2件"
 
 
 @pytest.mark.parametrize(
@@ -119,12 +170,10 @@ def test_review_reason_is_the_first_reason() -> None:
     ],
 )
 def test_batch_approvable(
-    status: str, ever_flagged: bool, human_edited: bool, expected: bool
+    build: Build, status: str, ever_flagged: bool, human_edited: bool, expected: bool
 ) -> None:
-    order = make_order(
-        stage="done", status=status, ever_flagged=ever_flagged, human_edited=human_edited
-    )
-    assert build_order_summary(order, make_document(), NOW).batchApprovable is expected
+    doc = build(stage="done", status=status, ever_flagged=ever_flagged, human_edited=human_edited)
+    assert doc.batchApprovable is expected
 
 
 # ---- build_activity ----
@@ -285,8 +334,22 @@ def test_summary_redelivery_is_idempotent(world: World, operator_engine: Engine)
 # ---- 古い要約で新しい要約を上書きしない（版番号） ----
 
 
-def summary_doc(version: int, status: str = "processing") -> OrderSummaryDoc:
-    return build_order_summary(make_order(status=status, version=version), make_document(), NOW)
+def summary_doc(version: int, status: Status = "processing") -> OrderSummaryDoc:
+    return OrderSummaryDoc(
+        receiptNo=1042,
+        customerName=None,
+        receivedAt=RECEIVED,
+        source="upload",
+        lineCount=0,
+        amount=None,
+        stage="intake",
+        status=status,
+        progressText=None,
+        reviewReason=None,
+        updatedAt=NOW,
+        batchApprovable=False,
+        version=version,
+    )
 
 
 def test_recording_store_refuses_older_version() -> None:
@@ -307,6 +370,6 @@ def test_recording_store_refuses_older_version() -> None:
 def test_build_summary_store_returns_firestore_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     # エミュレータの宛先を設定すると、Client は認証情報もネットワークも使わずに作れる
     monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:1")
-    store = build_summary_store(Settings(project_id="demo-juhacchu"))
+    store = build_summary_store(Settings(environment="prod", project_id="demo-juhacchu"))
     assert isinstance(store, FirestoreSummaryStore)
     assert store.client.project == "demo-juhacchu"

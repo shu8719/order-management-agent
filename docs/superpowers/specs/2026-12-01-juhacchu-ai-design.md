@@ -338,7 +338,8 @@ Firestore のセキュリティルールは「ログイン情報の `tenantId` �
 | `GET /inventory/imports/{id}` | 差分の下書き（品目ごとの「今の数 → 新しい数」、読み取れなかった行、マスタにない品番）。 | admin |
 | `POST /inventory/imports/{id}/apply` | 人が確認・修正した差分と、「この在庫表に反映済みのCSV出力」の選択を受け取って在庫を反映し、選ばれた出力に含まれる注文の仮引当だけを片付ける（11.5）。 | admin |
 | `POST /users/{uid}/deactivate` | 利用者を停止する（`users` と `members` の `active` を false にし、Firebase Auth の利用者を無効にして、トークンを失効させる）。 | admin |
-| `GET/PUT /settings` | 確認の基準、CSVの列の並び、在庫を管理するか、在庫取り込みの列の対応。 | admin |
+| `GET/PUT /settings` | 確認の基準、CSVの列の並び、在庫を管理するか、在庫取り込みの列の対応。 | 閲覧は viewer、変更は admin |
+| `GET /users` | 同じ会社の利用者の一覧（役割は admin、approver、viewer の順。同じ役割の中はメールの順）。 | viewer |
 | `POST /users/invite` | 利用者の招待（同じ会社に限る）。 | admin |
 | `POST /internal/tasks/{stage}` | Cloud Tasks から呼ばれる各段階の実行。worker は認証なしの呼び出しを許可せず、Cloud Tasks に専用のサービスアカウントの OIDC トークンを付けさせ、そのアカウントにだけ呼び出し権限を与える。 | — |
 
@@ -415,6 +416,7 @@ CSVの列（初期値・判断）: 受注番号, 取引先コード, 取引先�
   - 会社を2つ作り、会社Bの利用者で会社Aの注文・明細・原本・Firestore の文書・CSV のどれにも触れないことを、APIとルールの両方で確かめる。
   - 自社の利用者を停止し、停止前に取ったトークンで、API も Firestore も（停止後に作られた新しい注文を含めて）読めないことを確かめる。すでに開いている Firestore の購読で新しい注文が届かないかも確かめる（購読中にルールがいつ評価し直されるかは、このテストで実際の挙動を確認し、届く場合は停止時に画面側の購読も切る仕組みを足す）。
 - 運営者（開発者）が会社を作る手順は、スクリプトで用意する（画面は作らない）。
+- 利用者として認められない（クレームの欠け・行なし・停止中・食い違い）は 401、役割が足りないときは 403 を返す。
 
 ### 11.5 在庫の扱い
 
@@ -547,5 +549,24 @@ CSVの列（初期値・判断）: 受注番号, 取引先コード, 取引先�
 - **11章に足したこと**: 最後の有効な管理者（`admin`）を無効にしたり、役割を下げたりする操作は、409 `last_admin` で断る。
 - **アップロード**: 1ページの画素数は25,000,000まで。PDF は描く倍率を縮めてこの中に収め、画像で上限を超えるものは 400 `image_too_large` で断る。画像は EXIF の向きを反映してから保存する。
 - **Firestore**: `orderSummaries` の文書に `version`（`orders.version`）と `batchApprovable` を持たせる。`tenants/{t}/stats/today` に `StatsDoc` を置く。書き込みは、保存済みの `version` より古い版では上書きしない（遅れて届いた古い要約が新しい要約を消さないため）。
-- **Cloud Tasks のキュー**: 再試行は最大5回（maxAttempts 5）、間隔は10秒から300秒（maxDoublings 4）、同時配信は最大10（maxConcurrentDispatches 10）。
+- **Cloud Tasks のキュー**: 再試行は最大5回（maxAttempts 5）、間隔は10秒から300秒（maxDoublings 4）、同時配信は最大10（maxConcurrentDispatches 10。段2で worker の受け入れ能力に合わせて 4 に変更）。
 - **パスワード設定のメール**: Firebase の Web アプリの API キー（Browser key）で送る。
+
+### 段2 の実装で決めたこと（追記）
+
+段2（縦の1本: 受付・読取を本物の Gemini で動かし、承認・CSV 出力まで）を作る中で決めたこと。上の章は書き換えない。
+
+- **api の置き場所**: api は `/api` の下に置く（worker は根のまま）。画面は API を同じ場所の `/api` で呼び、Firebase Hosting の rewrites（`/api/**` → Cloud Run の `api`、`asia-northeast1`）で中継する。CORS は使わない。19MB 前後の PDF を Hosting 経由で送り 201（約28秒）になることを確かめたので、Cloud Run を直接呼ぶ形（CORS と `JUHACCHU_ALLOWED_ORIGINS`）には切り替えていない。Hosting の中継には約60秒の時間の上限があるので、遅い回線で 20MB 近いファイルが断られる報告があれば切り替える。
+- **401 と 403**: 利用者として認められない（トークンなし・壊れたトークン・クレームの欠け・`users` の行なし・停止中・クレームと行の会社か役割の食い違い）は 401、役割が足りないときは 403。画面は 401 のときだけトークンを取り直して1回再試行し、だめならログイン画面へ戻す。403 ではログアウトせず「この操作の権限がありません」を出す。
+- **読むだけの API を viewer に開いた**: `GET /settings`・`GET /users`・`GET /customers`・`GET /products` は viewer から読める（変更は `PUT /settings` が admin、`PUT /customers`・`PUT /products` は段3まで 501）。
+- **取引先・品番マスタの入口**: 段3で画面からの登録が入るまで、運営者が CLI（`juhacchu.tenants.cli load-masters`、`infra/deploy/load_masters.sh`）で CSV から入れる。(会社, code) で上書きし、誤りが1行でもあれば何も書かない。
+- **やり直しの表（7.2 規則5）**: 承認のときの修正から、やり直す段階を決める。取引先を変えた → 照合から。数量・単位・希望納期を変えた、またはすでに決まっていた品番を別の品番に変えた → 在庫から。品番が決まっていなかった行で候補から品番を選んだ・品名・注文番号・回答納期だけを変えた → やり直さない（計算に関わらない）。複数に当たればいちばん前の段階。`needs_review` の承認は「止まった段階の次」とこの段階のうち前のほうから再開する。
+- **修正の null**: 修正の項目は省略すると直さない。明示の null は 422（「直さない」と「消す」のどちらにも読めるため）。null を送れるのは回答納期（消す）だけ。
+- **試行の数え直し（`attempt_floors`）**: 承認による再開・やり直し・再実行のとき、その段階から回答までの各段階について、その時点の試行番号を `orders.attempt_floors` に覚え、試行の上限（5回）はそこからの数で判定する。人が動かし直した段階が、前の失敗の分で上限に当たらないようにするため。タスク名は使い済みの試行番号と重ならない。
+- **CSV 出力**: `POST /exports` のときに、出力する行（14列すべて、そのときのマスタの値で解決したもの）・列の並び・文字コードを `exports` の行（`rows`・`columns`・`encoding`）に写す。CSV のファイルは保存せず、ダウンロードのたびにこの写しだけから作る（マスタや設定を後で変えても、同じ出力の再ダウンロードは同じバイト列になる。Cloud Storage への書き込みをトランザクションの中でしないため）。`exports` は8章の `storage_path` を持たない。
+- **文字コード**: 既定は Shift_JIS（cp932）。cp932 で表せない文字は1文字ずつ `〓`（げた）に置き換える。UTF-8（BOM 付き）も選べる。
+- **検索**: 一覧の検索語は、数字だけなら受注番号の一致、それ以外は注文番号・取引先名・品名（読み取った品名と、決まった品番の品名）の部分一致。
+- **ページ画像の署名付き URL**: Cloud Run の ADC は秘密鍵を持たないので、IAM の signBlob で署名する。`api-sa` には自分自身への `roles/iam.serviceAccountTokenCreator` だけを付ける（プロジェクト全体には付けない）。期限は15分。
+- **モデル ID と場所**: Vertex AI の `global` で、受付 `gemini-3.1-flash-lite`、読取 `gemini-3.5-flash`（`Settings` の既定。2026-12-03 に `infra/deploy/check_models.py` で両方が答えることを確かめた）。worker の `worker-sa` に `roles/aiplatform.user`。
+- **Google ADK はまだ使わない**: 段2の受付・読取は、画像とプロンプトを渡して構造化出力（JSON スキーマ）を1回もらうだけで足りるので、`google-genai` を直接使う（`juhacchu.llm.port.Llm` の裏の `VertexLlm`）。道具を使う照合が入る段3で見直す。
+- **worker の大きさ**: 読取は全ページ（30ページまで）の画像を前処理して持つので、worker は 2Gi・同時2・最大2台にした（api は 512Mi・同時5のまま）。Cloud Tasks のキューの同時配信は worker の受け口に合わせて 4（2台 × 2）にした。

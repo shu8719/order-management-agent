@@ -5,7 +5,7 @@ import { officeFixture } from './fixture-office';
 export interface DataSourceEnv {
   readonly VITE_DATA_SOURCE?: string;
   readonly VITE_FIXTURE_ROLE?: string;
-  /** 本物版の API (例: http://localhost:8000) */
+  /** 本物版の API。未指定なら同じ場所の /api (dev server は vite.config.ts で backend へ中継する) */
   readonly VITE_API_BASE_URL?: string;
   readonly VITE_FIREBASE_API_KEY?: string;
   readonly VITE_FIREBASE_PROJECT_ID?: string;
@@ -38,11 +38,10 @@ export type DataSourceChoice =
   | { readonly kind: 'fixture'; readonly dataSource: FixtureDataSource }
   | { readonly kind: 'live'; readonly config: LiveConfig };
 
-const requiredLiveEnv = [
-  'VITE_API_BASE_URL',
-  'VITE_FIREBASE_API_KEY',
-  'VITE_FIREBASE_PROJECT_ID',
-] as const;
+const requiredLiveEnv = ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_PROJECT_ID'] as const;
+
+/** 本物版の API の既定。backend の api は /api の下に置かれる */
+const defaultApiBaseUrl = '/api';
 
 function isRole(value: string | undefined): value is Role {
   return roles.some((role) => role === value);
@@ -58,7 +57,7 @@ function liveConfigOf(env: DataSourceEnv): LiveConfig {
     throw new Error(`本物版 (VITE_DATA_SOURCE=live) に要る設定がない: ${missing.join(', ')}`);
   }
   return {
-    apiBaseUrl: env.VITE_API_BASE_URL!,
+    apiBaseUrl: env.VITE_API_BASE_URL || defaultApiBaseUrl,
     firebase: {
       apiKey: env.VITE_FIREBASE_API_KEY!,
       projectId: env.VITE_FIREBASE_PROJECT_ID!,

@@ -1,8 +1,13 @@
 import { useId, useState, type Ref, type SubmitEvent } from 'react';
 import { Link } from 'react-router';
 import { useDataSource } from '../shared/data/data-source-context';
-import { UploadRejectedError, type DocumentUploadResponse } from '../shared/data/data-source';
+import {
+  ForbiddenError,
+  UploadRejectedError,
+  type DocumentUploadResponse,
+} from '../shared/data/data-source';
 import { checkUploadFile, uploadAccept, type UploadRejectCode } from '../shared/domain/upload';
+import { forbiddenMessage } from '../shared/ui/forbidden-message';
 import { uploadRejectMessages } from '../shared/ui/order-labels';
 import './UploadDialog.css';
 
@@ -15,13 +20,22 @@ interface UploadDialogProps {
 type Outcome =
   | { readonly kind: 'idle' }
   | { readonly kind: 'missing' }
+  | { readonly kind: 'forbidden' }
   | { readonly kind: 'rejected'; readonly code: UploadRejectCode }
   | { readonly kind: 'received'; readonly response: DocumentUploadResponse };
 
 const idle: Outcome = { kind: 'idle' };
 
+// 送って断られたときの結果。理由の分からない失敗は投げ直す
+function outcomeOfError(error: unknown): Outcome {
+  if (error instanceof ForbiddenError) return { kind: 'forbidden' };
+  if (error instanceof UploadRejectedError) return { kind: 'rejected', code: error.code };
+  throw error;
+}
+
 function errorMessage(outcome: Outcome): string | null {
   if (outcome.kind === 'missing') return 'ファイルを選んでください';
+  if (outcome.kind === 'forbidden') return forbiddenMessage;
   return outcome.kind === 'rejected' ? uploadRejectMessages[outcome.code] : null;
 }
 
@@ -69,8 +83,7 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
     try {
       setOutcome({ kind: 'received', response: await dataSource.uploadDocument(file) });
     } catch (error) {
-      if (!(error instanceof UploadRejectedError)) throw error;
-      setOutcome({ kind: 'rejected', code: error.code });
+      setOutcome(outcomeOfError(error));
     } finally {
       setSending(false);
     }

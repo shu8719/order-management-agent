@@ -16,6 +16,10 @@
    登録し直したら `updated_at` を今にする（版は進めない。表示は変わらない）。番号が上限に
    達した注文は `failed` にする。
 
+上限は、`claim` と同じく、人が再開・再実行して数え直した番号（`attempt_floors`）からの回数で
+数える（`runner.over_cap`）。
+4. 最後に本日の数字（stats/today）を数え直して書く。失敗しても、ほかの見回りは続ける。
+
 期限切れの登録し直しの試行番号は `runner.next_attempt` で決める。見回りが同じ注文を何度
 登録し直しても、受け取られない限りタスク名は同じなので、Cloud Tasks 側で1つにまとまる。
 古い `queued` の登録し直しだけは、最後のタスクが捨てられたとみなして必ず新しい番号にする。
@@ -34,13 +38,14 @@ from juhacchu.db.engine import list_tenant_ids, tenant_session
 from juhacchu.db.models import Order, Outbox
 from juhacchu.pipeline.outbox import add_outbox, dispatch_outbox
 from juhacchu.pipeline.runner import (
-    MAX_STAGE_ATTEMPTS,
     fail_over_cap,
     max_attempt,
     max_task_attempt,
     next_attempt,
+    over_cap,
 )
 from juhacchu.pipeline.stages import Stage
+from juhacchu.summaries.stats import build_stats, today_in_jst
 
 if TYPE_CHECKING:
     from juhacchu.worker.app import WorkerDeps
@@ -86,7 +91,7 @@ def _requeue_expired(engine: Engine, tenant_id: UUID, now: datetime) -> tuple[in
         for order in orders:
             stage = Stage(order.stage)
             latest = max_attempt(session, order.id, stage)
-            if latest >= MAX_STAGE_ATTEMPTS:
+            if over_cap(order, stage, latest + 1):
                 fail_over_cap(session, order, now)
                 failed += 1
                 continue
@@ -120,7 +125,7 @@ def _requeue_expired(engine: Engine, tenant_id: UUID, now: datetime) -> tuple[in
                 max_attempt(session, order.id, stage), max_task_attempt(session, order.id, stage)
             )
             attempt = used + 1
-            if attempt > MAX_STAGE_ATTEMPTS:
+            if over_cap(order, stage, attempt):
                 fail_over_cap(session, order, now, attempt=used)
                 failed += 1
                 continue
@@ -136,6 +141,16 @@ def _requeue_expired(engine: Engine, tenant_id: UUID, now: datetime) -> tuple[in
             order.updated_at = now
             requeued += 1
     return requeued, failed
+
+
+def _write_stats(deps: "WorkerDeps", engine: Engine, tenant_id: UUID, now: datetime) -> None:
+    """本日の数字を数え直して Firestore に書く（毎回全部数え直すので outbox は使わない）。
+
+    数えるのは短いトランザクションの中だけ。Firestore への書き込みはその外で行う。
+    """
+    with tenant_session(engine, tenant_id) as session:
+        doc = build_stats(session, today_in_jst(now))
+    deps.summaries.put_stats(tenant_id, doc)
 
 
 def sweep(deps: "WorkerDeps", now: datetime) -> SweepReport:
@@ -156,13 +171,18 @@ def sweep(deps: "WorkerDeps", now: datetime) -> SweepReport:
             added, failed = _requeue_expired(engine, tenant_id, now)
         except Exception:
             logger.exception("sweep: requeue failed for tenant %s", tenant_id)
-            continue
-        requeued += added
-        if added or failed:
-            try:
-                dispatched += dispatch_outbox(
-                    engine, deps.tasks, deps.summaries, tenant_id=tenant_id, now=now
-                )
-            except Exception:
-                logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)
+        else:
+            requeued += added
+            if added or failed:
+                try:
+                    dispatched += dispatch_outbox(
+                        engine, deps.tasks, deps.summaries, tenant_id=tenant_id, now=now
+                    )
+                except Exception:
+                    logger.exception("sweep: outbox dispatch failed for tenant %s", tenant_id)
+        # 本日の数字は最後に書く（Firestore が遅くても、登録し直しを遅らせない）
+        try:
+            _write_stats(deps, engine, tenant_id, now)
+        except Exception:
+            logger.exception("sweep: stats write failed for tenant %s", tenant_id)
     return SweepReport(dispatched=dispatched, requeued=requeued)

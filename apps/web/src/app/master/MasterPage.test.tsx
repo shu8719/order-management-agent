@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { orderSummary } from '../../test/order-summary';
 import { renderApp } from '../../test/render-app';
-import type { Role } from '../shared/data/data-source';
+import { UnavailableFeatureError, type Role } from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 const now = () => Temporal.Instant.from('2026-12-02T01:00:00Z');
@@ -206,5 +206,50 @@ describe('品番マスタ・在庫: 在庫の取り込み', () => {
     const { user } = renderMaster();
     const dialog = await openImport(user);
     expect(dialog.getByText('未反映のCSV出力はありません')).toBeInTheDocument();
+  });
+});
+
+describe('品番マスタ・在庫: まだ使えない機能 (501)', () => {
+  const unavailable = () => Promise.reject(new UnavailableFeatureError());
+
+  function renderWith(overrides: Record<string, unknown>) {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    renderApp({ path: '/master', dataSource: { ...fixture, ...overrides } });
+    return userEvent.setup();
+  }
+
+  it('在庫の一覧が使えなければ、「この機能はまだ使えません」と出す', async () => {
+    renderWith({ listInventory: unavailable });
+    expect(await screen.findByText('この機能はまだ使えません')).toBeInTheDocument();
+    expect(screen.queryByText('読み込んでいます')).not.toBeInTheDocument();
+  });
+
+  it('品番マスタの登録が使えなければ、ダイアログに「この機能はまだ使えません」と出す', async () => {
+    const user = renderWith({ putProducts: unavailable });
+    await masterTable();
+    await user.click(screen.getByRole('button', { name: '品番マスタをCSVで登録' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '品番マスタをCSVで登録' }));
+    const csv = [
+      '品番,品名,単位,単価,種類,製作日数',
+      'CB-100,特注ブラケット,個,2400,受注生産品,14',
+    ];
+    await user.upload(dialog.getByLabelText('品番マスタのCSV'), csvFile(csv.join('\n')));
+    await user.click(await dialog.findByRole('button', { name: '登録する' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('この機能はまだ使えません');
+    expect(dialog.getByRole('button', { name: '登録する' })).toBeEnabled();
+  });
+
+  it('在庫の取り込みが使えなければ、ダイアログに「この機能はまだ使えません」と出す', async () => {
+    const user = renderWith({ createInventoryImport: unavailable });
+    await masterTable();
+    await user.click(screen.getByRole('button', { name: '在庫を取り込む' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '在庫を取り込む' }));
+    await user.upload(
+      dialog.getByLabelText('在庫表のファイル（CSV・Excel）'),
+      csvFile('品番,在庫数\nHB-M8-30,1', 'stock.csv'),
+    );
+    await user.click(dialog.getByRole('button', { name: '差分を見る' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('この機能はまだ使えません');
+    expect(dialog.getByRole('button', { name: '差分を見る' })).toBeEnabled();
   });
 });

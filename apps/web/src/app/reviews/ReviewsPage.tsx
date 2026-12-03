@@ -5,6 +5,7 @@ import { useOrderSummaries } from '../shared/data/use-subscriptions';
 import { batchSelectable } from '../shared/domain/batch-approval';
 import { reviewQueue, waitSeconds } from '../shared/domain/review-queue';
 import { useNow } from '../shared/time/clock-context';
+import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
 import { formatWait } from '../shared/time/duration';
 import { BatchApproveDialog } from './BatchApproveDialog';
 import { ReviewList, type ReviewItem } from './ReviewList';
@@ -73,6 +74,9 @@ export function ReviewsPage() {
       );
       setMessage(resultMessage(result));
       setSelected(new Set());
+      dialogRef.current?.close();
+    } catch (error) {
+      setMessage(forbiddenMessageOf(error));
       dialogRef.current?.close();
     } finally {
       setApproving(false);

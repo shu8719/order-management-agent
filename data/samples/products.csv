@@ -1,0 +1,6 @@
+code,name,unit,unit_price,kind,lead_time_days
+P-1001,六角ボルト M8x30,本,12,stock,
+P-1002,ステンレスワッシャー M8,枚,5,stock,
+P-2001,ベアリング 6204ZZ,個,480,stock,
+P-3001,アルミ固定ブラケット A型,個,1250,make_to_order,7
+P-3002,特注シャフト φ20 L150,本,3800,make_to_order,14

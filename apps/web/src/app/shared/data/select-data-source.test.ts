@@ -45,9 +45,14 @@ describe('selectDataSource', () => {
     });
   });
 
+  it('VITE_API_BASE_URL が未指定なら、同じ場所の /api を使う (dev server が backend へ中継する)', () => {
+    const choice = selectDataSource({ ...liveEnv, VITE_API_BASE_URL: undefined });
+    expect(choice.kind === 'live' && choice.config.apiBaseUrl).toBe('/api');
+  });
+
   it('本物版に要る設定が足りなければ、足りない名前を挙げて throw する', () => {
     expect(() => selectDataSource({ VITE_DATA_SOURCE: 'live' })).toThrow(
-      'VITE_API_BASE_URL, VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID',
+      'VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID',
     );
   });
 

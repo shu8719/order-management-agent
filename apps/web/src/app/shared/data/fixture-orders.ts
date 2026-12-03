@@ -57,6 +57,7 @@ export const fixtureCustomers: readonly Customer[] = [
   '中央機工',
 ].map((name, index) => ({
   id: `customer-${name}`,
+  code: `C${String(index + 1).padStart(3, '0')}`,
   name,
   email: `order${index + 1}@example.com`,
   fax: null,
@@ -184,6 +185,10 @@ export function fixtureDetail(summary: OrderSummary): OrderDetail {
   return {
     id: summary.id,
     receipt_no: summary.receiptNo,
+    received_at: summary.receivedAt,
+    source: summary.source,
+    header_confidence: {},
+    failure_reason: null,
     order_number: `PO-${summary.receiptNo}`,
     customer,
     requested_date: tokyoDate(summary.receivedAt, 8),
