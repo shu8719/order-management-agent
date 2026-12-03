@@ -61,7 +61,7 @@ def main() -> int:
         out = invite_user(
             session,
             PasswordIdentity(password),
-            build_summary_store(Settings(project_id=project)),
+            build_summary_store(Settings(environment="prod", project_id=project)),
             tenant_id=tenant_id,
             email=email,
             role="admin",
