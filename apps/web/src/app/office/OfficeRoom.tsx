@@ -27,8 +27,12 @@ interface OfficeRoomProps {
   summaries: readonly OrderSummary[];
 }
 
-function artPosition(left: number, top: number): CSSProperties {
-  return { '--art-x': `${left}px`, '--art-y': `${top}px` } as CSSProperties;
+function artPosition(left: number, top: number, width?: number, height?: number): CSSProperties {
+  return {
+    '--art-x': `${left}px`,
+    '--art-y': `${top}px`,
+    ...(width === undefined ? {} : { '--art-w': `${width}px`, '--art-h': `${height}px` }),
+  } as CSSProperties;
 }
 
 /**
@@ -79,7 +83,12 @@ export function OfficeRoom({
               alt=""
               width={layout.seat.width}
               height={layout.seat.height}
-              style={artPosition(layout.seat.left, layout.seat.top)}
+              style={artPosition(
+                layout.seat.left,
+                layout.seat.top,
+                layout.seat.width,
+                layout.seat.height,
+              )}
               data-typing={
                 view.status === 'working' && layout.seat.frames > 1 && !paused ? '' : undefined
               }

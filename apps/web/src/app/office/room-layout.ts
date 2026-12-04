@@ -113,21 +113,27 @@ export const paperTag = { maxWidth: 60, height: 18, gap: 2 } as const;
 const below = paperArt.height + paperTag.gap;
 const above = -(paperTag.gap + paperTag.height);
 
-/**
- * 紙 (注文書) を机の上に置く基準の位置。layout.json の paper_spot (パソコンの横) を基にして、
- * 紙の山 (最大 3 枚) と、予算 60px いっぱいの札が、人・パソコン・隣の机の札に掛からないよう、数 px だけ動かした。
- * 札は紙の下 (below) に置く。照合係だけは、在庫係の札と同じ高さで 372〜432 が重なるので紙の上に置く。
- * 課長は机の奥行きが浅く、札を紙の下の PC の下端より下 (224 より下) に置く。
- * これを (座標の組が変わるたびに) room-layout.test.ts が確かめる
- */
-export const paperSpots: Readonly<Record<CrewId, PaperDesk>> = {
-  intake: { left: 336, top: 280, tag: { align: 'start', top: below } },
-  extraction: { left: 528, top: 280, tag: { align: 'start', top: below } },
-  matching: { left: 408, top: 368, tag: { align: 'end', top: above } },
-  allocation: { left: 336, top: 368, tag: { align: 'start', top: below } },
-  reply: { left: 196, top: 368, tag: { align: 'start', top: below } },
-  manager: { left: 416, top: 184, tag: { align: 'end', top: 42 } },
+// 札の置き場 (位置は layout.json の paper_spot が正本。ここは札をどちらへ伸ばすかだけ)。
+// 札は紙の下に置く。照合係だけは、在庫係の札と同じ高さで 372〜432 が重なるので紙の上に置く。
+// 課長は机の奥行きが浅く、札を紙の下の PC の下端より下 (224 より下) に置く。
+// 紙の山 (3 枚) と予算いっぱいの札が人・パソコン・吹き出し・隣の札に掛からないことは room-layout.test.ts が確かめる
+const tagPlacement: Readonly<Record<CrewId, PaperDesk['tag']>> = {
+  intake: { align: 'start', top: below },
+  extraction: { align: 'start', top: below },
+  matching: { align: 'end', top: above },
+  allocation: { align: 'start', top: below },
+  reply: { align: 'start', top: below },
+  manager: { align: 'end', top: 42 },
 };
+
+/** 紙 (注文書) を机の上に置く基準の位置。layout.json の paper_spot (パソコンの横) のとおり */
+export const paperSpots: Readonly<Record<CrewId, PaperDesk>> = Object.fromEntries(
+  layout.flow.map((flowId) => {
+    const id = flowId as CrewId;
+    const [left, top] = layout.people[id].paper_spot;
+    return [id, { left: left!, top: top!, tag: tagPlacement[id] }];
+  }),
+) as Record<CrewId, PaperDesk>;
 
 /** 同じ机に何枚もあるときは、1 枚ごとに右上へ少しずらして重ねる。数字の札は先頭 (いちばん手前) の紙だけ */
 export const paperStackOffset = { left: 4, top: -5 } as const;

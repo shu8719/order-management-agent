@@ -6,6 +6,7 @@
     inset-block-start: var(--bubble-y);
     inset-inline-start: var(--bubble-x);
     block-size: var(--bubble-height);
+    isolation: isolate;
     display: flex;
     gap: var(--s-space-layout-xs);
     align-items: flex-start;
@@ -45,9 +46,11 @@
     flex: none;
   }
 
+  /* 80px の枠からはみ出す分は切る (位置指定しないので、係名の当たり (::after) とは無関係。しっぽは兄弟なので切れない) */
   .crew-body {
     flex: 1 1 auto;
     min-inline-size: 0;
+    overflow: clip;
   }
 
   .crew-head {
@@ -133,7 +136,10 @@
   .crew-tail {
     position: absolute;
     inset-block-end: -9px;
-    inset-inline-start: calc(var(--tail-x) - 7px);
+    inset-inline-start: calc(var(--tail-x) - 7px - var(--s-border-width-thick));
+
+    /* 中身 (係名・チップ・ひとこと) より後ろ。吹き出しの面と枠よりは前 (isolation した吹き出しの中) */
+    z-index: -1;
     inline-size: 14px;
     block-size: 14px;
     border-block-end: var(--s-border-width-thick) solid var(--s-color-border-default);
@@ -161,6 +167,10 @@
       inset: auto;
       inline-size: auto;
       block-size: auto;
+    }
+
+    .crew-body {
+      overflow: visible;
     }
 
     .crew-avatar {

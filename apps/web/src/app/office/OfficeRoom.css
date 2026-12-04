@@ -41,8 +41,13 @@
     z-index: 0;
   }
 
+  /* 枠は座った姿 1 コマの大きさ (64×128)。reset の img { block-size: auto } と max-inline-size に負けないよう、明示する
+     (負けると 2 コマの絵の等倍の高さ 64px になり、頭や体が切れる) */
   .room-sprite {
     z-index: 1;
+    inline-size: var(--art-w);
+    block-size: var(--art-h);
+    max-inline-size: none;
 
     /* 絵は 2 コマの横並び (128×64 ×2)。枠 (64×128) に 1 コマ目だけを見せる。object-position のずらしでコマを変える */
     object-fit: none;

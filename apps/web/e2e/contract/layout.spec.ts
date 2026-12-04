@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import layout from '../../src/assets/office/layout.json' with { type: 'json' };
 import { appRoutes } from '../support/routes';
@@ -52,6 +54,114 @@ test.describe('office room @contract', () => {
     );
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(new Set(order).size).toBe(order.length);
+  });
+
+  // 座った姿の枠は layout.json の seat と同じ位置・大きさ (reset.css の img { block-size: auto } に負けて 64×64 に縮むと、頭や体が切れる)
+  test('座った姿の枠は、layout.json の seat (64×128) と部屋の中の同じ位置にある', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('img.room-back')).toBeVisible();
+    const boxes = await page.evaluate(() => {
+      const scene = document.querySelector('.office-room-scene')!.getBoundingClientRect();
+      return [...document.querySelectorAll('.room-sprite')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.left - scene.left, r.top - scene.top, r.width, r.height];
+      });
+    });
+    const expected = Object.values(layout.people).map(({ seat }) => [
+      seat.left,
+      seat.top,
+      seat.width,
+      seat.height,
+    ]);
+    expect(boxes).toEqual(expected);
+  });
+
+  // 紙・吹き出し・「!」・「動きを止める」を隠すと、奥 + 人 (1 コマ目) + 手前は、承認された見本の絵と 1 画素も違わない
+  for (const [scheme, preview] of [
+    ['light', 'room-day.png'],
+    ['dark', 'room-night.png'],
+  ] as const) {
+    test(`部屋だけを撮ると、見本の ${preview} と画素が一致する (${scheme})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await page.goto('/');
+      await expect(page.locator('img.room-back')).toBeVisible();
+      await page.addStyleTag({
+        content: `.room-papers, .crew-list, .room-pause, .room-alert { display: none !important; }
+          .office-room-scene { position: fixed !important; inset: 0 auto auto 0 !important; z-index: 99999 !important; }`,
+      });
+      const shot = await page.screenshot({ clip: { x: 0, y: 0, width: 768, height: 624 } });
+      const expected = readFileSync(
+        resolve(process.cwd(), '../../docs/superpowers/plans/pixel-office-v2-preview', preview),
+      );
+      const differing = await page.evaluate(
+        async ([a, b]) => {
+          const decode = async (base64: string) => {
+            const bitmap = await createImageBitmap(
+              await (await fetch(`data:image/png;base64,${base64}`)).blob(),
+            );
+            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+            const context = canvas.getContext('2d')!;
+            context.drawImage(bitmap, 0, 0);
+            return context.getImageData(0, 0, bitmap.width, bitmap.height);
+          };
+          const [x, y] = [await decode(a!), await decode(b!)];
+          if (x.width !== y.width || x.height !== y.height) return -1;
+          let count = 0;
+          for (let i = 0; i < x.data.length; i += 4) {
+            if (
+              x.data[i] !== y.data[i] ||
+              x.data[i + 1] !== y.data[i + 1] ||
+              x.data[i + 2] !== y.data[i + 2]
+            )
+              count += 1;
+          }
+          return count;
+        },
+        [shot.toString('base64'), expected.toString('base64')],
+      );
+      expect(differing).toBe(0);
+    });
+  }
+
+  // 吹き出しは 231×80 の固定。中身 (「ほか N 件」が付く場合も) が枠の下端を越えず、しっぽの先は layout.json の位置に届く
+  test('吹き出しの中身は 80px の枠に収まり、しっぽの先は layout.json のとおり', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('img.room-back')).toBeVisible();
+    const tails = Object.values(layout.people).map(({ bubble }) => bubble.tail.x);
+    const result = await page.evaluate((tailXs) => {
+      const problems: string[] = [];
+      [...document.querySelectorAll<HTMLElement>('.crew-bubble')].forEach((li, index) => {
+        const box = li.getBoundingClientRect();
+        if (box.width !== 231 || box.height !== 80)
+          problems.push(`${index}: 大きさ ${box.width}×${box.height}`);
+        const tail = li.querySelector('.crew-tail')!.getBoundingClientRect();
+        const tip = tail.left + tail.width / 2 - box.left;
+        if (Math.abs(tip - tailXs[index]!) > 1) problems.push(`${index}: しっぽの先 ${tip}`);
+        // 「ほか N 件」が付く場合も確かめる (ひとことは 1 行になる)
+        li.setAttribute('data-others', '');
+        const body = li.querySelector<HTMLElement>('.crew-body')!;
+        if (!body.querySelector('.crew-others')) {
+          const others = document.createElement('p');
+          others.className = 'crew-others';
+          others.textContent = 'ほか2件';
+          body.append(others);
+        }
+        const text = li.querySelector('.crew-text')!.getBoundingClientRect();
+        const last = body.lastElementChild!.getBoundingClientRect();
+        if (last.bottom > box.bottom) problems.push(`${index}: ほか付きで枠の外`);
+        if (text.bottom > box.bottom) problems.push(`${index}: ひとことが枠の外`);
+        if (body.scrollHeight > body.clientHeight) problems.push(`${index}: 中身が切れる`);
+      });
+      return problems;
+    }, tails);
+    expect(result).toEqual([]);
   });
 
   // 座った姿の 2 コマはその場で切り替わる (位置は動かない。動くと手前の層とずれる)
@@ -136,7 +246,10 @@ test.describe('paper tags @contract', () => {
       page,
     }) => {
       await settle(page);
-      const pcs = Object.values(layout.people).map(({ pc }) => pc.box);
+      const pcs = Object.values(layout.people).flatMap(({ pc, sprite_frame }) => [
+        pc.box,
+        sprite_frame,
+      ]);
       const problems = await page.evaluate(
         ({ label, pcs }) => {
           const scene = document.querySelector('.office-room-scene')!.getBoundingClientRect();

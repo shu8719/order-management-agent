@@ -638,7 +638,7 @@ def build_scene(theme_name, draw_people=True):
     glow(mdx + 4, MGR_DESK_Y + 4, 5, 3)
     place_pc('manager', pc_back, MGR_X - 8, MGR_DESK_Y + MGR_DESK_D - 23, 'back (screen faces 課長)')
     cv.blit(lamp_sprite(night), mdx + 1, MGR_DESK_Y - 1)
-    papers['manager'] = (MGR_X + 9, MGR_DESK_Y + 4)
+    papers['manager'] = (MGR_X + 8, MGR_DESK_Y + 4)
 
     # ---- top row (facing down): chair, person; the desk covers the lap
     for cid in ('intake', 'extraction'):
@@ -672,7 +672,7 @@ def build_scene(theme_name, draw_people=True):
     papers['extraction'] = (SEAT_X['extraction'] + 12, I_TOP + 4)
     papers['allocation'] = (SEAT_X['allocation'] + 12, I_TOP + DESK_D + 6)
     papers['matching'] = (SEAT_X['matching'] - 18, I_TOP + DESK_D + 6)
-    papers['reply'] = (ISLAND_X + 2, I_TOP + DESK_D + 5)
+    papers['reply'] = (ISLAND_X + 1, I_TOP + DESK_D + 6)
 
     rsp, _, _ = person('reply')
     lp['reply'] = {'visible': visible(rsp, rx, ry)}
