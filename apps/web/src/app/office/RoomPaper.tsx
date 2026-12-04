@@ -29,8 +29,12 @@ const mainThread = () => undefined;
  * 色・余白・枠は CSS、Motion には位置と透明度だけを任せる。
  * data-* は、紙が今どの机にいて、どれだけかけて移ったかを確かめるためのもの。
  */
+/** 札の文字数がこれ以上 (5 桁の受付番号) なら、小さい字にして paperTag.maxWidth に収める */
+const compactTagLength = 6;
+
 export function RoomPaper({ placement, spot, still, tagged, depth }: RoomPaperProps) {
   const { receiptNo, desk, failed, entered } = placement;
+  const tagText = `#${receiptNo}`;
   const { duration, delay } = still ? { duration: 0, delay: 0 } : placement;
   const target = { x: spot.left, y: spot.top, opacity: 1 };
   return (
@@ -54,7 +58,11 @@ export function RoomPaper({ placement, spot, still, tagged, depth }: RoomPaperPr
         width={paperArt.width}
         height={paperArt.height}
       />
-      {tagged && <span className="room-paper-tag">#{receiptNo}</span>}
+      {tagged && (
+        <span className="room-paper-tag" data-compact={tagText.length >= compactTagLength}>
+          {tagText}
+        </span>
+      )}
     </m.div>
   );
 }

@@ -33,6 +33,25 @@ test.describe('office room @contract', () => {
   }
 });
 
+// 紙の札は room-layout.ts の paperTag.maxWidth (48px) の予算に収まる。5 桁の受付番号 (#10000) でも
+test('5 桁の受付番号の札も、paperTag.maxWidth (48px) に収まる', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('img[src*="room-"]')).toBeVisible();
+  const widths = await page.evaluate(() =>
+    ['#1042', '#10000', '#99999'].map((text) => {
+      const tag = document.createElement('span');
+      tag.className = 'room-paper-tag';
+      tag.textContent = text;
+      if (text.length >= 6) tag.dataset['compact'] = 'true';
+      document.querySelector('.room-paper, .crew-list')?.append(tag);
+      const width = tag.getBoundingClientRect().width;
+      tag.remove();
+      return width;
+    }),
+  );
+  for (const width of widths) expect(width).toBeLessThanOrEqual(48);
+});
+
 // 画面の並びは、AIオフィスの幅 (コンテナ) で変わる。部屋の絵の幅 (772px = 768px + 枠) より狭ければ、
 // 部屋はカードになり、確認待ち → 部屋 → 活動ログの順に積む
 test.describe('office layout @contract', () => {

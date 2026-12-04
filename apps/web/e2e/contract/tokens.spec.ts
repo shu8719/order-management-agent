@@ -35,8 +35,7 @@ const pairs: readonly Pair[] = [
     ['surface-base', 'surface-raised'].map((bg) => ({ fg, bg, min: 3 })),
   ),
   { fg: 'nav-focus', bg: 'nav-bg', min: 3 },
-  // AIオフィス: 紙の注文番号、確認待ちの「!」、失敗の印、確認待ちの件数と待ち時間、パネルのリンク
-  { fg: 'office-paper-text', bg: 'office-paper', min: 4.5 },
+  // AIオフィス: 確認待ちの「!」、失敗の印、確認待ちの件数と待ち時間、パネルのリンク
   { fg: 'outline', bg: 'state-waiting', min: 4.5 },
   { fg: 'text-inverse', bg: 'danger', min: 4.5 },
   { fg: 'state-waiting-text', bg: 'surface-raised', min: 4.5 },
@@ -105,24 +104,33 @@ test.describe('tokens @contract', () => {
   /** 全 --s-color-* を、Light / Dark それぞれの画素 (sRGB と不透明度) として読む。 */
   async function resolveColorTokens(page: Page) {
     return page.evaluate(() => {
+      const holder = document.createElement('div');
+      holder.style.color = '#ff00ff';
       const probe = document.createElement('div');
-      document.body.append(probe);
+      holder.append(probe);
+      document.body.append(holder);
       const canvas = document.createElement('canvas');
       canvas.width = 1;
       canvas.height = 1;
       const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) throw new Error('canvas が使えない');
+      const sentinel = '#ff00ff';
+      const sentinelColor = 'rgb(255, 0, 255)';
       const style = getComputedStyle(document.documentElement);
       const names = [...style].filter((name) => name.startsWith('--s-color-'));
       const result = names.map((name) => {
         probe.style.color = `var(${name})`;
         context.clearRect(0, 0, 1, 1);
-        context.fillStyle = getComputedStyle(probe).color;
+        // 解けない token は color が親の sentinel (洋紅) を引き継ぐ。canvas も毎回 sentinel に戻し、前の token の色を使い回さない
+        const resolved = getComputedStyle(probe).color;
+        if (resolved === sentinelColor) throw new Error(`${name} が色として解けない`);
+        context.fillStyle = sentinel;
+        context.fillStyle = resolved;
         context.fillRect(0, 0, 1, 1);
         const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
         return { name: name.slice('--s-color-'.length), rgb: [r!, g!, b!], alpha: a! / 255 };
       });
-      probe.remove();
+      holder.remove();
       return result;
     });
   }
@@ -143,8 +151,6 @@ test.describe('tokens @contract', () => {
       const tokens = await resolveColorTokens(page);
       expect(tokens.length, '読めた --s-color-* の数').toBeGreaterThan(40);
       const outside = tokens
-        // office-*: 旧 SVG のキャラクター・机の色。SVG のキャラクターを消すとき (Task 5) にこの除外も消す
-        .filter(({ name }) => !name.startsWith('office-'))
         .filter(({ rgb, alpha }) => {
           // 透明度違いは、不透明度で丸めた画素なので少しの誤差を許す
           const tolerance = alpha < 1 ? 4 : 0;

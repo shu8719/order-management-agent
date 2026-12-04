@@ -62,6 +62,24 @@ function renderRoom(props: Partial<Parameters<typeof OfficeRoom>[0]> = {}) {
 describe('OfficeRoom', () => {
   beforeEach(() => localStorage.clear());
 
+  it('受付番号が 5 桁 (6 文字の札) になると、札は小さい字の「compact」になる', () => {
+    const waiting = agentState('matching', 'waiting', {
+      primary: orderSummary({
+        id: 'o9',
+        receiptNo: 10000,
+        stage: 'matching',
+        status: 'needs_review',
+      }),
+    });
+    renderRoom({
+      agents: agentIds.map((agent) => (agent === 'matching' ? waiting : agentState(agent, 'idle'))),
+      summaries: [waiting.primary!],
+    });
+    const tag = document.querySelector('.room-paper-tag');
+    expect(tag).toHaveTextContent('#10000');
+    expect(tag).toHaveAttribute('data-compact', 'true');
+  });
+
   it('係の状態のリストに、6 人を 受付係・読取係・照合係・在庫係・回答係・課長 の順に並べる', () => {
     renderRoom();
     const items = within(screen.getByRole('list', { name: '係の状態' })).getAllByRole('listitem');

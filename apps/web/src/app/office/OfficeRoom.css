@@ -85,7 +85,11 @@
     image-rendering: pixelated;
   }
 
+  /* 札の幅の予算は room-layout.ts の paperTag.maxWidth (48px) で、--s-size-scene-tag-max と同じ値。
+     6 文字以上 (5 桁の受付番号) は data-compact で小さい字にして収め、万一の超過は clip で部屋の外へ出さない */
   .room-paper-tag {
+    max-inline-size: var(--s-size-scene-tag-max);
+    overflow: clip;
     padding-inline: var(--s-space-scene-tag);
     border-radius: var(--s-radius-xs);
     background-color: var(--s-color-outline);
@@ -94,6 +98,11 @@
     font-weight: var(--s-font-weight-bold);
     line-height: var(--s-line-height-scene-tag);
     white-space: nowrap;
+  }
+
+  .room-paper-tag[data-compact='true'] {
+    padding-inline: var(--s-space-scene-tag-compact);
+    font-size: var(--s-font-size-scene-tag-compact);
   }
 
   .room-paper[data-failed='true'] .room-paper-tag {

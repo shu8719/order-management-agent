@@ -76,7 +76,7 @@
 
 - **状態の色**: 作業中=blue (白い文字)、確認待ち=orange (面は yellow、Dark は navy の面に yellow の文字)、完了=green (night の文字)、待機=slate / silver、危険=red。必ず文字のラベルと一緒に出す。確認待ちは、橙の線と橙の外光も持つ。
 - **黄色とオレンジは「確認待ち」だけ**: 使ってよい token は `state-waiting*`・`warning*`・`highlight*` と、ナビの確認待ちの件数バッジ。ほかの token には使わない (E2E が検査する)。
-- **係の色** (`--s-color-agent-*`): ネクタイ・社員証の帯・モニターの線にだけ使う。状態の色と色相が 20° 以上離れる 16 色は plum・red・teal・cyan・silver だけなので、6 係のうち 2 係は色を分け合う。
+- **係の色** (`--s-color-agent-*`): 係の絵がドット絵の PNG になったので、今は**予約**で、見た目には使わない (契約の「ある」検査のために残す)。状態の色と色相が 20° 以上離れる 16 色は plum・red・teal・cyan・silver だけなので、2 組は色を分け合う: 照合係 = 課長 (plum)、読取係 = 在庫係 (Dark では cyan)。
 - すべて `--s-*` の Semantic token にし、コンポーネントは `--p-*` や生の値を参照しない。
 
 ### 5.2.1 枠・影・角丸
@@ -98,4 +98,4 @@
 ### 5.4 アイコンと絵
 
 - ナビとボタンのアイコンは Lucide (`lucide-react`、ISC ライセンス)。アイコンは飾りとして `aria-hidden` にし、ボタンやリンクの名前は文字で持たせる。
-- キャラクター・机・紙 (注文書) は自作のインライン SVG。色は `currentColor` と CSS のカスタムプロパティ (`--s-*`) で塗り、SVG の中に生の色を書かない。
+- 部屋・キャラクター・紙 (注文書) はドット絵の PNG (`src/assets/office/`、Pixel Office by 2dPig、CC0)。1 ドット = 3px の等倍で `image-rendering: pixelated`、飾りなので `alt=""`。確認画面のせりふと段階の進み具合も同じ係の PNG を使い (表情の出し分けは無い)、状態は文字とチップで伝える。絵の色は SWEETIE 16 の中にあり、`--s-color-*` は 16 色だけ (E2E が検査する)。

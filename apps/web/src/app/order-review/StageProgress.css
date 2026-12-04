@@ -1,6 +1,6 @@
 @layer components {
-  /* 段階の進み具合: 係の顔の丸いアイコンを矢印でつなぐ。
-     終わった=緑の輪、止まっている=橙の輪と外光、作業中=青の輪、失敗=赤の輪、まだ=薄く */
+  /* 段階の進み具合: 係のドット絵の顔を矢印でつなぐ。
+     終わった=緑の枠、止まっている=橙の枠と外光、作業中=青の枠、失敗=赤の枠、まだ=薄く */
   .stage-progress {
     display: flex;
     flex-wrap: wrap;
@@ -48,16 +48,19 @@
 
   .stage-progress-face {
     display: block;
-    inline-size: 2.4rem;
-    block-size: 2.4rem;
+    inline-size: 42px;
+    block-size: 36px;
     border: var(--s-border-width-thick) solid var(--ring);
-    border-radius: var(--s-radius-full);
+    border-radius: var(--s-radius-xs);
     background-color: var(--s-color-surface-raised);
     overflow: hidden;
 
-    & .character {
-      inline-size: 100%;
-      block-size: 100%;
+    /* 等倍の絵を横中央・上寄せで窓に入れ、顔だけを見せる */
+    & img {
+      display: block;
+      max-inline-size: none;
+      margin-inline: auto;
+      image-rendering: pixelated;
     }
   }
 
