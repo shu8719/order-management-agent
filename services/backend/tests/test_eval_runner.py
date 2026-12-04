@@ -329,6 +329,7 @@ def test_results_have_status_path_lines_and_stage_runs(
     assert run["set"] == "small"
     assert run["llm"] == "canned"
     assert run["label"] == "shape"
+    assert run["samples_sha256"] == run_eval.sample_hashes()
     assert set(run["models"]) == {"intake", "extraction", "reply", "embedding"}
     assert set(run["locations"]) == {"llm", "embedding"}
     assert run["review_criteria"] == {

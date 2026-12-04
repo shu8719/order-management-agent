@@ -95,3 +95,14 @@ def test_price_column_guard_needs_a_priced_history(history: list[bool]) -> None:
 def test_price_column_guard_ignores_an_empty_order() -> None:
     """明細が0行のときは「明細を読み取れませんでした」が出る。単価の指摘は足さない。"""
     assert price_column_reasons([], [True, True, True]) == []
+
+
+def test_thresholds_can_be_overridden_for_simulation() -> None:
+    two = ["A-1", "A-2"]
+    assert order_number_reasons("ZZ", two) == []  # 既定は3件以上
+    assert order_number_reasons("ZZ", two, min_history=2) != []
+    shapes = ["A-1", "AA-1", "AAA-1"]
+    assert order_number_reasons("9", shapes) == []  # 既定は3種類以上なら言わない
+    assert order_number_reasons("9", shapes, max_shapes=3) != []
+    assert price_column_reasons([None], [True, True]) == []
+    assert price_column_reasons([None], [True, True], min_history=2) != []

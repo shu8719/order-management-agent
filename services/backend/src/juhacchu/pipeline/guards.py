@@ -33,17 +33,24 @@ def order_number_shape(s: str) -> str:
     return "".join(_shape_char(c) for c in s)
 
 
-def order_number_reasons(current: str | None, confirmed: Sequence[str]) -> list[str]:
+def order_number_reasons(
+    current: str | None,
+    confirmed: Sequence[str],
+    *,
+    min_history: int = MIN_HISTORY,
+    max_shapes: int = MAX_SHAPES,
+) -> list[str]:
     """今回の注文番号の形が、確定した注文（新しい順に最大 `HISTORY_LIMIT` 件）のどの形とも違うとき。
 
     確定した注文が `MIN_HISTORY` 件未満、または形が `MAX_SHAPES` 種類を超えるときは何も言わない。
+    `min_history`・`max_shapes` は評価の試算（決まりを変えた表）用で、本番は既定のまま呼ぶ。
     """
     number = (current or "").strip()
     history = [n for n in confirmed[:HISTORY_LIMIT] if n.strip()]
-    if not number or len(history) < MIN_HISTORY:
+    if not number or len(history) < min_history:
         return []
     shapes = {order_number_shape(n.strip()) for n in history}
-    if len(shapes) > MAX_SHAPES or order_number_shape(number) in shapes:
+    if len(shapes) > max_shapes or order_number_shape(number) in shapes:
         return []
     return [
         f"注文番号「{number}」が、この取引先のいつもの形（例: {history[0].strip()}）と違います。"
@@ -71,14 +78,17 @@ def duplicate_order_number_reasons(
 
 
 def price_column_reasons(
-    unit_prices: Sequence[int | None], confirmed_had_price: Sequence[bool]
+    unit_prices: Sequence[int | None],
+    confirmed_had_price: Sequence[bool],
+    *,
+    min_history: int = MIN_HISTORY,
 ) -> list[str]:
     """確定した注文（新しい順に最大 `HISTORY_LIMIT` 件）が `MIN_HISTORY` 件以上あり、そのすべてで
     単価のある明細があったのに、今回は全明細の単価が空のとき（単価の列の読み落とし）。"""
     history = confirmed_had_price[:HISTORY_LIMIT]
     if (
         not unit_prices
-        or len(history) < MIN_HISTORY
+        or len(history) < min_history
         or not all(history)
         or any(p is not None for p in unit_prices)
     ):
