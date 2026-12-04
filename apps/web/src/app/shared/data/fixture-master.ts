@@ -80,6 +80,11 @@ export function draftFromCsv(
     id,
     as_of: today.toString(),
     status: 'draft',
+    file_name: 'zaiko.csv',
+    version: 1,
+    created_at: today.toString(),
+    applied_at: null,
+    reflected_export_ids: [],
     rows: [],
     unknown_codes: [],
     unreadable_rows: [],
@@ -88,7 +93,7 @@ export function draftFromCsv(
     if (raw.trim() === '') return;
     const line = readStockLine(raw);
     const product = line && products.find((p) => p.code === line.code);
-    if (!line) draft.unreadable_rows.push({ row_no: index + 2, raw });
+    if (!line) draft.unreadable_rows.push({ row_no: index + 2, raw, reason: '読み取れない行' });
     else if (!product) draft.unknown_codes.push(line.code);
     else draft.rows.push(diffRow(product, line.quantity, stock));
   });
@@ -109,6 +114,7 @@ function diffRow(product: Product, quantity: number, stock: ReadonlyMap<string, 
     product_code: product.code,
     current: stock.get(product.id)?.onHand ?? null,
     new: quantity,
+    unchanged: (stock.get(product.id)?.onHand ?? null) === quantity,
   };
 }
 

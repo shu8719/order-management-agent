@@ -90,7 +90,9 @@ describe('架空データ版の入口: 在庫の取り込み', () => {
       expect.objectContaining({ product_code: 'HB-M8-30', new: 999, current: expect.any(Number) }),
     ]);
     expect(draft.unknown_codes).toEqual(['ZZ-9']);
-    expect(draft.unreadable_rows).toEqual([{ row_no: 4, raw: 'HN-M8,abc' }]);
+    expect(draft.unreadable_rows).toEqual([
+      { row_no: 4, raw: 'HN-M8,abc', reason: '読み取れない行' },
+    ]);
   });
 
   it('下書きを作っただけでは在庫も仮引当も変わらず、反映すると変わる', async () => {

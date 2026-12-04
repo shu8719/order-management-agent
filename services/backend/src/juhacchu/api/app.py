@@ -20,10 +20,12 @@ from juhacchu.contract.api_schemas import (
     ConflictResponse,
     CustomerIn,
     CustomerOut,
+    DiscardImportRequest,
     DocumentUploadResponse,
     ErrorOut,
     ExportOut,
     ExportStatusOut,
+    ImportRejectedResponse,
     InventoryEdit,
     InventoryImportDraft,
     InventoryItemOut,
@@ -44,6 +46,9 @@ from juhacchu.db.models import Customer, Export, Product, User
 from juhacchu.documents.ingest import ingest_document
 from juhacchu.documents.validate import UploadRejected
 from juhacchu.exports import csv as exports_csv
+from juhacchu.inventory import imports as inventory_imports
+from juhacchu.inventory.parse import MAX_BYTES as IMPORT_MAX_BYTES
+from juhacchu.inventory.parse import ParseRejected
 from juhacchu.masters import service as masters_service
 from juhacchu.orders import actions as order_actions
 from juhacchu.orders import query as orders_query
@@ -399,13 +404,58 @@ def create_api(deps: ApiDeps) -> FastAPI:
             masters_service.put_customers(session, principal.tenant_id, body)
         return list_customers(principal)
 
-    @app.post("/inventory/imports", response_model=InventoryImportDraft)
-    def create_inventory_import(principal: Admin, file: UploadFile) -> InventoryImportDraft:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.post(
+        "/inventory/imports",
+        response_model=InventoryImportDraft,
+        responses={400: {"model": ImportRejectedResponse}},
+    )
+    def create_inventory_import(  # pyright: ignore[reportUnusedFunction]
+        principal: Admin, file: UploadFile
+    ) -> InventoryImportDraft | JSONResponse:
+        # 上限を超えて読まない（超過は too_large で読み取りが落とす）
+        data = file.file.read(IMPORT_MAX_BYTES + 1)
+        try:
+            return inventory_imports.create_draft(
+                _engine(),
+                deps.blobs,
+                tenant_id=principal.tenant_id,
+                uid=principal.uid,
+                data=data,
+                file_name=file.filename or "",
+                now=deps.clock.now(),
+            )
+        except ParseRejected as e:
+            return JSONResponse(status_code=400, content={"code": e.code})
+
+    @app.get("/inventory/imports", response_model=list[InventoryImportDraft])
+    def list_inventory_imports(principal: Admin) -> list[InventoryImportDraft]:  # pyright: ignore[reportUnusedFunction]
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            return inventory_imports.list_drafts(session)
 
     @app.get("/inventory/imports/{import_id}", response_model=InventoryImportDraft)
     def get_inventory_import(principal: Admin, import_id: UUID) -> InventoryImportDraft:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+        try:
+            with tenant_session(_engine(), principal.tenant_id) as session:
+                return inventory_imports.get_draft(session, import_id)
+        except inventory_imports.ImportNotFound:
+            raise HTTPException(status_code=404, detail="not found") from None
+
+    @app.post(
+        "/inventory/imports/{import_id}/discard",
+        response_model=InventoryImportDraft,
+        responses=_CONFLICT,
+    )
+    def discard_inventory_import(  # pyright: ignore[reportUnusedFunction]
+        principal: Admin, import_id: UUID, body: DiscardImportRequest
+    ) -> InventoryImportDraft | JSONResponse:
+        try:
+            with tenant_session(_engine(), principal.tenant_id) as session:
+                return inventory_imports.discard(session, import_id, body.version)
+        except inventory_imports.ImportNotFound:
+            raise HTTPException(status_code=404, detail="not found") from None
+        except inventory_imports.ImportConflict as e:
+            body_out = ConflictResponse(code=e.code, current_version=e.current_version)
+            return JSONResponse(status_code=409, content=body_out.model_dump())
 
     @app.post("/inventory/imports/{import_id}/apply", response_model=InventoryImportDraft)
     def apply_inventory_import(

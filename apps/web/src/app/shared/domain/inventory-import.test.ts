@@ -11,12 +11,17 @@ const draft: InventoryDraft = {
   id: 'import-1',
   as_of: '2026-12-02',
   status: 'draft',
+  file_name: 'zaiko.csv',
+  version: 1,
+  created_at: '2026-12-02',
+  applied_at: null,
+  reflected_export_ids: [],
   rows: [
-    { product_id: 'p1', product_code: 'HB-M8-30', current: 120, new: 300 },
-    { product_id: 'p2', product_code: 'HN-M8', current: 40, new: 40 },
+    { product_id: 'p1', product_code: 'HB-M8-30', current: 120, new: 300, unchanged: false },
+    { product_id: 'p2', product_code: 'HN-M8', current: 40, new: 40, unchanged: true },
   ],
   unknown_codes: ['ZZ-9'],
-  unreadable_rows: [{ row_no: 5, raw: 'abc' }],
+  unreadable_rows: [{ row_no: 5, raw: 'abc', reason: '数ではない' }],
 };
 
 function reviewing(): Extract<ImportState, { step: 'review' }> {
@@ -62,8 +67,8 @@ describe('在庫の取り込みの手順 (ファイル選択 → 差分の確認
     expect(applyRequestOf(state)).toEqual({
       as_of: '2026-12-02',
       rows: [
-        { product_id: 'p1', product_code: 'HB-M8-30', current: 120, new: 300 },
-        { product_id: 'p2', product_code: 'HN-M8', current: 40, new: 35 },
+        { product_id: 'p1', product_code: 'HB-M8-30', current: 120, new: 300, unchanged: false },
+        { product_id: 'p2', product_code: 'HN-M8', current: 40, new: 35, unchanged: true },
       ],
       reflected_export_ids: ['e1'],
     });

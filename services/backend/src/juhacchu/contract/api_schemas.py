@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from juhacchu.auth.principal import Role
 from juhacchu.contract.firestore_docs import Source, Stage, Status
@@ -339,20 +339,37 @@ class InventoryDiffRow(BaseModel):
     product_code: str
     current: int | None
     new: int
+    unchanged: bool  # 今の在庫数と同じ（反映しても変わらない）
 
 
 class UnreadableRow(BaseModel):
     row_no: int
     raw: str
+    reason: str  # 画面に出す日本語の短い理由
+
+
+class ImportRejectedResponse(BaseModel):
+    """POST /inventory/imports の 400。ファイル全体を断る理由。"""
+
+    code: Literal["unsupported_type", "too_large", "too_many_rows", "no_header", "empty"]
 
 
 class InventoryImportDraft(BaseModel):
     id: UUID
     status: Literal["draft", "applied", "discarded"]
-    as_of: date | None
+    file_name: str
+    version: int
+    as_of: datetime | None
+    created_at: datetime
+    applied_at: datetime | None
     rows: list[InventoryDiffRow]
     unreadable_rows: list[UnreadableRow]
     unknown_codes: list[str]
+    reflected_export_ids: list[UUID]
+
+
+class DiscardImportRequest(BaseModel):
+    version: int
 
 
 class ApplyImportRequest(BaseModel):
@@ -370,12 +387,30 @@ class ReviewCriteria(BaseModel):
     match_margin_min: float = Field(default=0.05, ge=0, le=1, allow_inf_nan=False)
 
 
+class InventoryColumnMap(BaseModel):
+    """在庫表の列の対応。すべて任意で、空なら見出しの候補から探す。"""
+
+    code: str | None = None
+    quantity: str | None = None
+    sheet: str | None = None
+    header_row: int | None = Field(default=None, ge=1)
+
+    @field_validator("code", "quantity", "sheet")
+    @classmethod
+    def _not_blank(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if not v.strip():
+            raise ValueError("must not be blank")
+        return v.strip()
+
+
 class TenantSettings(BaseModel):
     review_criteria: ReviewCriteria = ReviewCriteria()
     csv_columns: list[str]
     csv_encoding: CsvEncoding = "shift_jis"
     manage_inventory: bool = True
-    inventory_column_map: dict[str, str] = {}
+    inventory_column_map: InventoryColumnMap = InventoryColumnMap()
 
 
 class InviteRequest(BaseModel):

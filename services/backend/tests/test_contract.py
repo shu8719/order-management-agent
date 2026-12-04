@@ -30,6 +30,7 @@ ENDPOINTS = [
     "/inventory/imports",
     "/inventory/imports/{import_id}",
     "/inventory/imports/{import_id}/apply",
+    "/inventory/imports/{import_id}/discard",
     "/settings",
     "/users/invite",
     "/users/{uid}/deactivate",
@@ -45,7 +46,11 @@ def test_openapi_lists_every_spec_endpoint(api_app: FastAPI) -> None:
 def test_unimplemented_endpoints_return_501(
     api_client: httpx.Client, auth_headers: Callable[[Role], dict[str, str]]
 ) -> None:
-    r = api_client.get(f"/inventory/imports/{uuid4()}", headers=auth_headers("admin"))
+    r = api_client.post(
+        f"/inventory/imports/{uuid4()}/apply",
+        json={"rows": [], "as_of": "2026-12-01", "reflected_export_ids": []},
+        headers=auth_headers("admin"),
+    )
     assert r.status_code == 501
 
 

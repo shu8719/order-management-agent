@@ -37,6 +37,8 @@ REQUIRED_ROLE: dict[tuple[str, str], Role] = {
     ("GET", "/customers"): "viewer",
     ("PUT", "/customers"): "admin",
     ("POST", "/inventory/imports"): "admin",
+    ("GET", "/inventory/imports"): "admin",
+    ("POST", "/inventory/imports/{import_id}/discard"): "admin",
     ("GET", "/inventory/imports/{import_id}"): "admin",
     ("POST", "/inventory/imports/{import_id}/apply"): "admin",
     ("GET", "/settings"): "viewer",

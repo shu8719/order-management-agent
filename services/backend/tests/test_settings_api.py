@@ -25,7 +25,12 @@ def _valid_body(**override: Any) -> dict[str, Any]:
         "csv_columns": ["受注番号", "品番", "数量"],
         "csv_encoding": "utf-8-sig",
         "manage_inventory": False,
-        "inventory_column_map": {"品番": "A", "在庫数": "C"},
+        "inventory_column_map": {
+            "code": "A",
+            "quantity": "C",
+            "sheet": None,
+            "header_row": None,
+        },
     }
     body.update(override)
     return body
@@ -129,3 +134,36 @@ def test_put_settings_rejects_non_finite_criteria(
         headers={**auth_headers("admin"), "Content-Type": "application/json"},
     )
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "column_map",
+    [
+        {"code": ""},
+        {"quantity": "  "},
+        {"sheet": ""},
+        {"header_row": 0},
+        {"header_row": -1},
+    ],
+)
+def test_settings_column_map_validation(
+    api_client: httpx.Client, auth_headers: AuthHeaders, column_map: dict[str, Any]
+) -> None:
+    r = api_client.put(
+        "/settings",
+        json=_valid_body(inventory_column_map=column_map),
+        headers=auth_headers("admin"),
+    )
+    assert r.status_code == 422
+
+
+def test_column_map_is_all_optional(api_client: httpx.Client, auth_headers: AuthHeaders) -> None:
+    headers = auth_headers("admin")
+    r = api_client.put("/settings", json=_valid_body(inventory_column_map={}), headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["inventory_column_map"] == {
+        "code": None,
+        "quantity": None,
+        "sheet": None,
+        "header_row": None,
+    }
