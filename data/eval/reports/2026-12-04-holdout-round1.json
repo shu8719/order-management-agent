@@ -1,0 +1,1654 @@
+{
+  "run": {
+    "dir": "20261204-094804-holdout-round1",
+    "set": "v1-holdout",
+    "label": "holdout-round1",
+    "llm": "vertex",
+    "project": "order-management-agent-26",
+    "models": {
+      "intake": "gemini-3.1-flash-lite",
+      "extraction": "gemini-3.5-flash",
+      "reply": "gemini-3.1-flash-lite",
+      "embedding": "gemini-embedding-001"
+    },
+    "locations": {
+      "llm": "global",
+      "embedding": "asia-northeast1"
+    },
+    "prompt_versions": {
+      "intake": "intake-2026-12-03",
+      "extraction": "extraction-2026-12-05-round1",
+      "reply": "reply-2026-12-05"
+    },
+    "review_criteria": {
+      "extraction_confidence_min": 0.85,
+      "quantity_ratio_max": 5.0,
+      "match_similarity_min": 0.5,
+      "match_margin_min": 0.05
+    },
+    "manage_inventory": true,
+    "git": {
+      "commit": "5559a2f5a0316503733f07c03e7d0242b49348ed",
+      "dirty": true
+    },
+    "workers": 1,
+    "max_task_attempts": 5,
+    "started_at": "2026-12-04T00:48:04.333100+00:00",
+    "finished_at": "2026-12-04T00:51:53.535738+00:00",
+    "set_manifest_sha256": "300b9837747c0c0228333ceb999721c999bb1eaf9bafec2619254bfb77a1b90d"
+  },
+  "targets": [
+    {
+      "key": "extraction",
+      "label": "項目単位の抽出正解率",
+      "target": 0.9,
+      "correct": 652,
+      "total": 654,
+      "all": {
+        "correct": 652,
+        "total": 654
+      },
+      "met": true
+    },
+    {
+      "key": "matching_top3",
+      "label": "品番照合の正解率（上位3件以内）",
+      "target": 0.95,
+      "correct": 137,
+      "total": 137,
+      "all": {
+        "correct": 137,
+        "total": 137
+      },
+      "met": true
+    }
+  ],
+  "extraction": {
+    "correct": 652,
+    "total": 654,
+    "all": {
+      "correct": 652,
+      "total": 654
+    },
+    "excluded_orders": 0,
+    "by_field": {
+      "customer_code": {
+        "correct": 20,
+        "total": 20
+      },
+      "order_number": {
+        "correct": 20,
+        "total": 20
+      },
+      "requested_date": {
+        "correct": 20,
+        "total": 20
+      },
+      "raw_name": {
+        "correct": 135,
+        "total": 137
+      },
+      "raw_code": {
+        "correct": 76,
+        "total": 76
+      },
+      "quantity": {
+        "correct": 137,
+        "total": 137
+      },
+      "unit": {
+        "correct": 137,
+        "total": 137
+      },
+      "unit_price": {
+        "correct": 107,
+        "total": 107
+      }
+    },
+    "not_printed": {
+      "raw_code": 61,
+      "unit_price": 30
+    },
+    "unprinted_values": {},
+    "extra_lines": 0,
+    "unaligned_truth_lines": 0
+  },
+  "matching": {
+    "top1": {
+      "correct": 137,
+      "total": 137
+    },
+    "top3": {
+      "correct": 137,
+      "total": 137
+    },
+    "all": {
+      "top1": {
+        "correct": 137,
+        "total": 137
+      },
+      "top3": {
+        "correct": 137,
+        "total": 137
+      }
+    },
+    "excluded": {
+      "orders": 0,
+      "lines": 0
+    },
+    "by_code_printed": {
+      "printed": {
+        "top1": {
+          "correct": 76,
+          "total": 76
+        },
+        "top3": {
+          "correct": 76,
+          "total": 76
+        }
+      },
+      "not_printed": {
+        "top1": {
+          "correct": 61,
+          "total": 61
+        },
+        "top3": {
+          "correct": 61,
+          "total": 61
+        }
+      }
+    }
+  },
+  "flow": {
+    "orders": 20,
+    "reached": {
+      "correct": 4,
+      "total": 20
+    },
+    "by_final": {
+      "allocation/needs_review": 14,
+      "done/awaiting_approval": 4,
+      "matching/needs_review": 2
+    },
+    "stop_reasons": {
+      "在庫: 在庫が足りない": 12,
+      "在庫: 製作が納期に間に合わない": 9,
+      "照合: 品番を決めきれない": 2
+    },
+    "failed": [],
+    "incomplete": [],
+    "missing": [],
+    "unknown_results": [],
+    "run_counts_incomplete": 0
+  },
+  "no_touch": {
+    "correct": 3,
+    "total": 20
+  },
+  "flags": {
+    "recall": {
+      "correct": 0,
+      "total": 2
+    },
+    "precision": {
+      "correct": 0,
+      "total": 4
+    },
+    "by_field": {
+      "customer_code": {
+        "errors": 0,
+        "notified": 0
+      },
+      "order_number": {
+        "errors": 0,
+        "notified": 0
+      },
+      "requested_date": {
+        "errors": 0,
+        "notified": 0
+      },
+      "raw_name": {
+        "errors": 2,
+        "notified": 0
+      },
+      "raw_code": {
+        "errors": 0,
+        "notified": 0
+      },
+      "quantity": {
+        "errors": 0,
+        "notified": 0
+      },
+      "unit": {
+        "errors": 0,
+        "notified": 0
+      },
+      "unit_price": {
+        "errors": 0,
+        "notified": 0
+      },
+      "product": {
+        "errors": 0,
+        "notified": 0
+      }
+    },
+    "by_reason": {
+      "照合: 品番を決めきれない": {
+        "flags": 4,
+        "hits": 0
+      }
+    },
+    "business": {
+      "在庫: 製作が納期に間に合わない": 23,
+      "在庫: 在庫が足りない": 24
+    },
+    "unmapped": [],
+    "not_printed_flags": 0,
+    "unprinted_value_flags": 0,
+    "unreached_errors": 0,
+    "silent_to_approval": {
+      "errors": 2,
+      "orders": 1
+    }
+  },
+  "time": {
+    "orders": 20,
+    "mean_ms": 11344.25,
+    "median_ms": 11121.5,
+    "p90_ms": 13967.0,
+    "stage_mean_ms": {
+      "intake": 2119.6,
+      "extraction": 8395.75,
+      "matching": 84.3,
+      "allocation": 15.11111111111111,
+      "reply": 1503.0
+    }
+  },
+  "cost": {
+    "currency": "USD",
+    "stages": [
+      {
+        "stage": "intake",
+        "models": [
+          "gemini-3.1-flash-lite"
+        ],
+        "runs": 20,
+        "input_tokens": 31180,
+        "output_tokens": 648,
+        "cost": 0.008767000000000002,
+        "unknown_runs": 0,
+        "unknown_tokens": 0,
+        "unrecorded_failed": 1
+      },
+      {
+        "stage": "extraction",
+        "models": [
+          "gemini-3.5-flash"
+        ],
+        "runs": 20,
+        "input_tokens": 51608,
+        "output_tokens": 47663,
+        "cost": 0.506379,
+        "unknown_runs": 0,
+        "unknown_tokens": 0,
+        "unrecorded_failed": 0
+      },
+      {
+        "stage": "matching",
+        "models": [
+          "gemini-embedding-001"
+        ],
+        "runs": 3,
+        "input_tokens": 45,
+        "output_tokens": 0,
+        "cost": 6.75e-06,
+        "unknown_runs": 0,
+        "unknown_tokens": 0,
+        "unrecorded_failed": 0
+      },
+      {
+        "stage": "reply",
+        "models": [
+          "gemini-3.1-flash-lite"
+        ],
+        "runs": 4,
+        "input_tokens": 2015,
+        "output_tokens": 975,
+        "cost": 0.00196625,
+        "unknown_runs": 0,
+        "unknown_tokens": 0,
+        "unrecorded_failed": 0
+      }
+    ],
+    "master_embedding": {
+      "model": "gemini-embedding-001",
+      "input_tokens": 572,
+      "cost": 8.58e-05
+    },
+    "total": 0.5172048,
+    "per_order": 0.02586024,
+    "unrecorded_failed": 1,
+    "unrecorded_failed_by_stage": {
+      "intake": 1
+    },
+    "prices": {
+      "gemini-3.1-flash-lite": {
+        "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+        "as_of": "2026-12-04",
+        "note": "Gemini 3.1 Flash-Lite / Input (text, image, video) Global $0.25、Text output (response and reasoning) Global $1.50"
+      },
+      "gemini-3.5-flash": {
+        "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+        "as_of": "2026-12-04",
+        "note": "Gemini 3.5 Flash / Input (text, image, video, audio) Global $1.50、Text output (response and reasoning) Global $9.00"
+      },
+      "gemini-embedding-001": {
+        "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+        "as_of": "2026-12-04",
+        "note": "Embedding costs の表の Gemini Embedding / Input Global Online requests $0.00015 / 1,000 tokens（= $0.15 / 1M）、Output No charge。表の地域は Global だけで、評価の埋め込みは asia-northeast1 で呼ぶ（地域で単価が違うかは表に書かれていない）"
+      }
+    }
+  },
+  "breakdowns": {
+    "customer": [
+      {
+        "key": "C001",
+        "orders": 2,
+        "extraction": {
+          "correct": 21,
+          "total": 21
+        },
+        "top1": {
+          "correct": 3,
+          "total": 3
+        },
+        "top3": {
+          "correct": 3,
+          "total": 3
+        },
+        "reached": {
+          "correct": 1,
+          "total": 2
+        }
+      },
+      {
+        "key": "C002",
+        "orders": 2,
+        "extraction": {
+          "correct": 78,
+          "total": 78
+        },
+        "top1": {
+          "correct": 15,
+          "total": 15
+        },
+        "top3": {
+          "correct": 15,
+          "total": 15
+        },
+        "reached": {
+          "correct": 0,
+          "total": 2
+        }
+      },
+      {
+        "key": "C003",
+        "orders": 2,
+        "extraction": {
+          "correct": 53,
+          "total": 55
+        },
+        "top1": {
+          "correct": 11,
+          "total": 11
+        },
+        "top3": {
+          "correct": 11,
+          "total": 11
+        },
+        "reached": {
+          "correct": 1,
+          "total": 2
+        }
+      },
+      {
+        "key": "C004",
+        "orders": 2,
+        "extraction": {
+          "correct": 58,
+          "total": 58
+        },
+        "top1": {
+          "correct": 13,
+          "total": 13
+        },
+        "top3": {
+          "correct": 13,
+          "total": 13
+        },
+        "reached": {
+          "correct": 1,
+          "total": 2
+        }
+      },
+      {
+        "key": "C005",
+        "orders": 2,
+        "extraction": {
+          "correct": 60,
+          "total": 60
+        },
+        "top1": {
+          "correct": 15,
+          "total": 15
+        },
+        "top3": {
+          "correct": 15,
+          "total": 15
+        },
+        "reached": {
+          "correct": 0,
+          "total": 2
+        }
+      },
+      {
+        "key": "C006",
+        "orders": 2,
+        "extraction": {
+          "correct": 101,
+          "total": 101
+        },
+        "top1": {
+          "correct": 19,
+          "total": 19
+        },
+        "top3": {
+          "correct": 19,
+          "total": 19
+        },
+        "reached": {
+          "correct": 0,
+          "total": 2
+        }
+      },
+      {
+        "key": "C007",
+        "orders": 2,
+        "extraction": {
+          "correct": 62,
+          "total": 62
+        },
+        "top1": {
+          "correct": 15,
+          "total": 15
+        },
+        "top3": {
+          "correct": 15,
+          "total": 15
+        },
+        "reached": {
+          "correct": 1,
+          "total": 2
+        }
+      },
+      {
+        "key": "C008",
+        "orders": 2,
+        "extraction": {
+          "correct": 52,
+          "total": 52
+        },
+        "top1": {
+          "correct": 10,
+          "total": 10
+        },
+        "top3": {
+          "correct": 10,
+          "total": 10
+        },
+        "reached": {
+          "correct": 0,
+          "total": 2
+        }
+      },
+      {
+        "key": "C009",
+        "orders": 2,
+        "extraction": {
+          "correct": 105,
+          "total": 105
+        },
+        "top1": {
+          "correct": 22,
+          "total": 22
+        },
+        "top3": {
+          "correct": 22,
+          "total": 22
+        },
+        "reached": {
+          "correct": 0,
+          "total": 2
+        }
+      },
+      {
+        "key": "C010",
+        "orders": 2,
+        "extraction": {
+          "correct": 62,
+          "total": 62
+        },
+        "top1": {
+          "correct": 14,
+          "total": 14
+        },
+        "top3": {
+          "correct": 14,
+          "total": 14
+        },
+        "reached": {
+          "correct": 0,
+          "total": 2
+        }
+      }
+    ],
+    "template": [
+      {
+        "key": "grid",
+        "orders": 4,
+        "extraction": {
+          "correct": 83,
+          "total": 83
+        },
+        "top1": {
+          "correct": 18,
+          "total": 18
+        },
+        "top3": {
+          "correct": 18,
+          "total": 18
+        },
+        "reached": {
+          "correct": 2,
+          "total": 4
+        }
+      },
+      {
+        "key": "ledger",
+        "orders": 4,
+        "extraction": {
+          "correct": 163,
+          "total": 163
+        },
+        "top1": {
+          "correct": 33,
+          "total": 33
+        },
+        "top3": {
+          "correct": 33,
+          "total": 33
+        },
+        "reached": {
+          "correct": 0,
+          "total": 4
+        }
+      },
+      {
+        "key": "memo",
+        "orders": 2,
+        "extraction": {
+          "correct": 60,
+          "total": 60
+        },
+        "top1": {
+          "correct": 15,
+          "total": 15
+        },
+        "top3": {
+          "correct": 15,
+          "total": 15
+        },
+        "reached": {
+          "correct": 0,
+          "total": 2
+        }
+      },
+      {
+        "key": "plain",
+        "orders": 4,
+        "extraction": {
+          "correct": 130,
+          "total": 130
+        },
+        "top1": {
+          "correct": 25,
+          "total": 25
+        },
+        "top3": {
+          "correct": 25,
+          "total": 25
+        },
+        "reached": {
+          "correct": 0,
+          "total": 4
+        }
+      },
+      {
+        "key": "right",
+        "orders": 2,
+        "extraction": {
+          "correct": 53,
+          "total": 55
+        },
+        "top1": {
+          "correct": 11,
+          "total": 11
+        },
+        "top3": {
+          "correct": 11,
+          "total": 11
+        },
+        "reached": {
+          "correct": 1,
+          "total": 2
+        }
+      },
+      {
+        "key": "slip",
+        "orders": 4,
+        "extraction": {
+          "correct": 163,
+          "total": 163
+        },
+        "top1": {
+          "correct": 35,
+          "total": 35
+        },
+        "top3": {
+          "correct": 35,
+          "total": 35
+        },
+        "reached": {
+          "correct": 1,
+          "total": 4
+        }
+      }
+    ],
+    "variation": [
+      {
+        "key": "blur",
+        "orders": 7,
+        "extraction": {
+          "correct": 251,
+          "total": 251
+        },
+        "top1": {
+          "correct": 53,
+          "total": 53
+        },
+        "top3": {
+          "correct": 53,
+          "total": 53
+        },
+        "reached": {
+          "correct": 1,
+          "total": 7
+        }
+      },
+      {
+        "key": "date_no_year",
+        "orders": 6,
+        "extraction": {
+          "correct": 211,
+          "total": 211
+        },
+        "top1": {
+          "correct": 42,
+          "total": 42
+        },
+        "top3": {
+          "correct": 42,
+          "total": 42
+        },
+        "reached": {
+          "correct": 1,
+          "total": 6
+        }
+      },
+      {
+        "key": "date_wareki",
+        "orders": 4,
+        "extraction": {
+          "correct": 115,
+          "total": 117
+        },
+        "top1": {
+          "correct": 26,
+          "total": 26
+        },
+        "top3": {
+          "correct": 26,
+          "total": 26
+        },
+        "reached": {
+          "correct": 2,
+          "total": 4
+        }
+      },
+      {
+        "key": "dpi:150",
+        "orders": 6,
+        "extraction": {
+          "correct": 166,
+          "total": 166
+        },
+        "top1": {
+          "correct": 35,
+          "total": 35
+        },
+        "top3": {
+          "correct": 35,
+          "total": 35
+        },
+        "reached": {
+          "correct": 1,
+          "total": 6
+        }
+      },
+      {
+        "key": "dpi:200",
+        "orders": 4,
+        "extraction": {
+          "correct": 162,
+          "total": 162
+        },
+        "top1": {
+          "correct": 36,
+          "total": 36
+        },
+        "top3": {
+          "correct": 36,
+          "total": 36
+        },
+        "reached": {
+          "correct": 0,
+          "total": 4
+        }
+      },
+      {
+        "key": "dpi:250",
+        "orders": 4,
+        "extraction": {
+          "correct": 165,
+          "total": 165
+        },
+        "top1": {
+          "correct": 35,
+          "total": 35
+        },
+        "top3": {
+          "correct": 35,
+          "total": 35
+        },
+        "reached": {
+          "correct": 0,
+          "total": 4
+        }
+      },
+      {
+        "key": "dpi:300",
+        "orders": 6,
+        "extraction": {
+          "correct": 159,
+          "total": 161
+        },
+        "top1": {
+          "correct": 31,
+          "total": 31
+        },
+        "top3": {
+          "correct": 31,
+          "total": 31
+        },
+        "reached": {
+          "correct": 3,
+          "total": 6
+        }
+      },
+      {
+        "key": "empty_code",
+        "orders": 12,
+        "extraction": {
+          "correct": 410,
+          "total": 412
+        },
+        "top1": {
+          "correct": 88,
+          "total": 88
+        },
+        "top3": {
+          "correct": 88,
+          "total": 88
+        },
+        "reached": {
+          "correct": 2,
+          "total": 12
+        }
+      },
+      {
+        "key": "fade",
+        "orders": 3,
+        "extraction": {
+          "correct": 91,
+          "total": 93
+        },
+        "top1": {
+          "correct": 21,
+          "total": 21
+        },
+        "top3": {
+          "correct": 21,
+          "total": 21
+        },
+        "reached": {
+          "correct": 1,
+          "total": 3
+        }
+      },
+      {
+        "key": "name_abbrev",
+        "orders": 1,
+        "extraction": {
+          "correct": 36,
+          "total": 36
+        },
+        "top1": {
+          "correct": 7,
+          "total": 7
+        },
+        "top3": {
+          "correct": 7,
+          "total": 7
+        },
+        "reached": {
+          "correct": 0,
+          "total": 1
+        }
+      },
+      {
+        "key": "name_fullwidth",
+        "orders": 6,
+        "extraction": {
+          "correct": 160,
+          "total": 162
+        },
+        "top1": {
+          "correct": 32,
+          "total": 32
+        },
+        "top3": {
+          "correct": 32,
+          "total": 32
+        },
+        "reached": {
+          "correct": 1,
+          "total": 6
+        }
+      },
+      {
+        "key": "name_separator",
+        "orders": 4,
+        "extraction": {
+          "correct": 157,
+          "total": 157
+        },
+        "top1": {
+          "correct": 34,
+          "total": 34
+        },
+        "top3": {
+          "correct": 34,
+          "total": 34
+        },
+        "reached": {
+          "correct": 0,
+          "total": 4
+        }
+      },
+      {
+        "key": "no_code_column",
+        "orders": 4,
+        "extraction": {
+          "correct": 120,
+          "total": 120
+        },
+        "top1": {
+          "correct": 27,
+          "total": 27
+        },
+        "top3": {
+          "correct": 27,
+          "total": 27
+        },
+        "reached": {
+          "correct": 1,
+          "total": 4
+        }
+      },
+      {
+        "key": "no_price_column",
+        "orders": 4,
+        "extraction": {
+          "correct": 122,
+          "total": 122
+        },
+        "top1": {
+          "correct": 30,
+          "total": 30
+        },
+        "top3": {
+          "correct": 30,
+          "total": 30
+        },
+        "reached": {
+          "correct": 1,
+          "total": 4
+        }
+      },
+      {
+        "key": "noise",
+        "orders": 9,
+        "extraction": {
+          "correct": 308,
+          "total": 308
+        },
+        "top1": {
+          "correct": 61,
+          "total": 61
+        },
+        "top3": {
+          "correct": 61,
+          "total": 61
+        },
+        "reached": {
+          "correct": 1,
+          "total": 9
+        }
+      },
+      {
+        "key": "傾き 0〜1°",
+        "orders": 8,
+        "extraction": {
+          "correct": 344,
+          "total": 344
+        },
+        "top1": {
+          "correct": 72,
+          "total": 72
+        },
+        "top3": {
+          "correct": 72,
+          "total": 72
+        },
+        "reached": {
+          "correct": 0,
+          "total": 8
+        }
+      },
+      {
+        "key": "傾き 1〜2°",
+        "orders": 4,
+        "extraction": {
+          "correct": 90,
+          "total": 90
+        },
+        "top1": {
+          "correct": 18,
+          "total": 18
+        },
+        "top3": {
+          "correct": 18,
+          "total": 18
+        },
+        "reached": {
+          "correct": 1,
+          "total": 4
+        }
+      },
+      {
+        "key": "傾き 2〜3°",
+        "orders": 2,
+        "extraction": {
+          "correct": 55,
+          "total": 57
+        },
+        "top1": {
+          "correct": 13,
+          "total": 13
+        },
+        "top3": {
+          "correct": 13,
+          "total": 13
+        },
+        "reached": {
+          "correct": 1,
+          "total": 2
+        }
+      },
+      {
+        "key": "傾き 3〜4°",
+        "orders": 6,
+        "extraction": {
+          "correct": 163,
+          "total": 163
+        },
+        "top1": {
+          "correct": 34,
+          "total": 34
+        },
+        "top3": {
+          "correct": 34,
+          "total": 34
+        },
+        "reached": {
+          "correct": 2,
+          "total": 6
+        }
+      }
+    ]
+  },
+  "errors": [
+    {
+      "file": "order-0003.pdf",
+      "line": 1,
+      "field": "raw_name",
+      "truth": "皿ネジ　Ｍ５ｘ２０",
+      "got": "皿ネジ　M5 x 20",
+      "raw": "皿ネジ　M5 x 20",
+      "note": null
+    },
+    {
+      "file": "order-0003.pdf",
+      "line": 2,
+      "field": "raw_name",
+      "truth": "ステンレス取付板　ｔ３　１００ｘ２５０",
+      "got": "ステンレス取付板　t3　100 x 250",
+      "raw": "ステンレス取付板　t3　100 x 250",
+      "note": null
+    }
+  ],
+  "error_total": 2,
+  "orders": [
+    {
+      "file": "order-0001.pdf",
+      "customer_code": "C001",
+      "template": "grid",
+      "category": "reached",
+      "final": {
+        "stage": "done",
+        "status": "awaiting_approval"
+      },
+      "extraction": {
+        "correct": 8,
+        "total": 8
+      },
+      "top1": {
+        "correct": 1,
+        "total": 1
+      },
+      "top3": {
+        "correct": 1,
+        "total": 1
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": []
+    },
+    {
+      "file": "order-0002.pdf",
+      "customer_code": "C002",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 42,
+        "total": 42
+      },
+      "top1": {
+        "correct": 8,
+        "total": 8
+      },
+      "top3": {
+        "correct": 8,
+        "total": 8
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月21日）。回答納期を決めてください。",
+        "3行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月21日）。回答納期を決めてください。",
+        "8行目は製作日数を足すと希望納期に間に合いません（最短 2027年1月4日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0003.pdf",
+      "customer_code": "C003",
+      "template": "right",
+      "category": "reached",
+      "final": {
+        "stage": "done",
+        "status": "awaiting_approval"
+      },
+      "extraction": {
+        "correct": 10,
+        "total": 12
+      },
+      "top1": {
+        "correct": 2,
+        "total": 2
+      },
+      "top3": {
+        "correct": 2,
+        "total": 2
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": []
+    },
+    {
+      "file": "order-0004.pdf",
+      "customer_code": "C004",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 51,
+        "total": 51
+      },
+      "top1": {
+        "correct": 12,
+        "total": 12
+      },
+      "top3": {
+        "correct": 12,
+        "total": 12
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月7日）。回答納期を決めてください。",
+        "3行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月22日）。回答納期を決めてください。",
+        "6行目のベアリング 6304ZZは在庫が足りません（必要 120、引当できる数 35）。回答納期を決めてください。",
+        "9行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月7日）。回答納期を決めてください。",
+        "12行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月4日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0005.pdf",
+      "customer_code": "C005",
+      "template": "memo",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 30,
+        "total": 30
+      },
+      "top1": {
+        "correct": 8,
+        "total": 8
+      },
+      "top3": {
+        "correct": 8,
+        "total": 8
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目のリニアブッシュ LM16UUは在庫が足りません（必要 100、引当できる数 5）。回答納期を決めてください。",
+        "6行目のVベルト A-45は在庫が足りません（必要 30、引当できる数 18）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0006.pdf",
+      "customer_code": "C006",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 48,
+        "total": 48
+      },
+      "top1": {
+        "correct": 9,
+        "total": 9
+      },
+      "top3": {
+        "correct": 9,
+        "total": 9
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月18日）。回答納期を決めてください。",
+        "3行目のリニアブッシュ LM16UUは在庫が足りません（必要 30、引当できる数 5）。回答納期を決めてください。",
+        "4行目のオイルシール TC 25x40x7は在庫が足りません（必要 1,000、引当できる数 80）。回答納期を決めてください。",
+        "5行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月18日）。回答納期を決めてください。",
+        "7行目は製作日数を足すと希望納期に間に合いません（最短 2027年1月8日）。回答納期を決めてください。",
+        "8行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月29日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0007.pdf",
+      "customer_code": "C007",
+      "template": "grid",
+      "category": "reached",
+      "final": {
+        "stage": "done",
+        "status": "awaiting_approval"
+      },
+      "extraction": {
+        "correct": 17,
+        "total": 17
+      },
+      "top1": {
+        "correct": 4,
+        "total": 4
+      },
+      "top3": {
+        "correct": 4,
+        "total": 4
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": []
+    },
+    {
+      "file": "order-0008.pdf",
+      "customer_code": "C008",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 35,
+        "total": 35
+      },
+      "top1": {
+        "correct": 7,
+        "total": 7
+      },
+      "top3": {
+        "correct": 7,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目のOリング P-22は在庫が足りません（必要 100、引当できる数 70）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0009.pdf",
+      "customer_code": "C009",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 54,
+        "total": 54
+      },
+      "top1": {
+        "correct": 11,
+        "total": 11
+      },
+      "top3": {
+        "correct": 11,
+        "total": 11
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月4日）。回答納期を決めてください。",
+        "4行目のリニアブッシュ LM16UUは在庫が足りません（必要 100、引当できる数 5）。回答納期を決めてください。",
+        "6行目のVベルト A-45は在庫が足りません（必要 1,000、引当できる数 18）。回答納期を決めてください。",
+        "9行目の皿ネジ M5x20は在庫が足りません（必要 200、引当できる数 130）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0010.pdf",
+      "customer_code": "C010",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 43,
+        "total": 43
+      },
+      "top1": {
+        "correct": 10,
+        "total": 10
+      },
+      "top3": {
+        "correct": 10,
+        "total": 10
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "4行目の品番を決めきれませんでした。候補から選んでください。",
+        "6行目の品番を決めきれませんでした。候補から選んでください。",
+        "7行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0011.pdf",
+      "customer_code": "C001",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 13,
+        "total": 13
+      },
+      "top1": {
+        "correct": 2,
+        "total": 2
+      },
+      "top3": {
+        "correct": 2,
+        "total": 2
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月3日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0012.pdf",
+      "customer_code": "C002",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "matching",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 36,
+        "total": 36
+      },
+      "top1": {
+        "correct": 7,
+        "total": 7
+      },
+      "top3": {
+        "correct": 7,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "3行目の品番を決めきれませんでした。候補から選んでください。"
+      ]
+    },
+    {
+      "file": "order-0013.pdf",
+      "customer_code": "C003",
+      "template": "right",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 43,
+        "total": 43
+      },
+      "top1": {
+        "correct": 9,
+        "total": 9
+      },
+      "top3": {
+        "correct": 9,
+        "total": 9
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の六角ボルト M8x30は在庫が足りません（必要 100、引当できる数 25）。回答納期を決めてください。",
+        "2行目のOリング P-22は在庫が足りません（必要 500、引当できる数 50）。回答納期を決めてください。",
+        "3行目の六角穴付きボルト M6x25は在庫が足りません（必要 2、引当できる数 0）。回答納期を決めてください。",
+        "4行目は製作日数を足すと希望納期に間に合いません（最短 2026年11月27日）。回答納期を決めてください。",
+        "5行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月10日）。回答納期を決めてください。",
+        "7行目のベアリング 6205ZZは在庫が足りません（必要 100、引当できる数 36）。回答納期を決めてください。",
+        "9行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月10日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0014.pdf",
+      "customer_code": "C004",
+      "template": "slip",
+      "category": "reached",
+      "final": {
+        "stage": "done",
+        "status": "awaiting_approval"
+      },
+      "extraction": {
+        "correct": 7,
+        "total": 7
+      },
+      "top1": {
+        "correct": 1,
+        "total": 1
+      },
+      "top3": {
+        "correct": 1,
+        "total": 1
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": []
+    },
+    {
+      "file": "order-0015.pdf",
+      "customer_code": "C005",
+      "template": "memo",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 30,
+        "total": 30
+      },
+      "top1": {
+        "correct": 7,
+        "total": 7
+      },
+      "top3": {
+        "correct": 7,
+        "total": 7
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目のリニアブッシュ LM16UUは在庫が足りません（必要 20、引当できる数 5）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0016.pdf",
+      "customer_code": "C006",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 53,
+        "total": 53
+      },
+      "top1": {
+        "correct": 10,
+        "total": 10
+      },
+      "top3": {
+        "correct": 10,
+        "total": 10
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目のオイルシール TC 25x40x7は在庫が足りません（必要 1,000、引当できる数 80）。回答納期を決めてください。",
+        "8行目のオイルシール TC 25x40x8は在庫が足りません（必要 500、引当できる数 49）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0017.pdf",
+      "customer_code": "C007",
+      "template": "grid",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 45,
+        "total": 45
+      },
+      "top1": {
+        "correct": 11,
+        "total": 11
+      },
+      "top3": {
+        "correct": 11,
+        "total": 11
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目のOリング P-22は在庫が足りません（必要 100、引当できる数 50）。回答納期を決めてください。",
+        "3行目のVベルト A-46は在庫が足りません（必要 200、引当できる数 25）。回答納期を決めてください。",
+        "7行目のベアリング 6304ZZは在庫が足りません（必要 120、引当できる数 32）。回答納期を決めてください。",
+        "9行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月14日）。回答納期を決めてください。",
+        "10行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月14日）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0018.pdf",
+      "customer_code": "C008",
+      "template": "plain",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 17,
+        "total": 17
+      },
+      "top1": {
+        "correct": 3,
+        "total": 3
+      },
+      "top3": {
+        "correct": 3,
+        "total": 3
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "1行目の六角ボルト M8x30は在庫が足りません（必要 120、引当できる数 25）。回答納期を決めてください。",
+        "3行目のオイルシール TC 25x40x8は在庫が足りません（必要 1,000、引当できる数 49）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0019.pdf",
+      "customer_code": "C009",
+      "template": "slip",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 51,
+        "total": 51
+      },
+      "top1": {
+        "correct": 11,
+        "total": 11
+      },
+      "top3": {
+        "correct": 11,
+        "total": 11
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "2行目は製作日数を足すと希望納期に間に合いません（最短 2026年11月20日）。回答納期を決めてください。",
+        "3行目のベアリング 6304ZZは在庫が足りません（必要 500、引当できる数 32）。回答納期を決めてください。",
+        "7行目は製作日数を足すと希望納期に間に合いません（最短 2026年11月18日）。回答納期を決めてください。",
+        "9行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月9日）。回答納期を決めてください。",
+        "10行目は製作日数を足すと希望納期に間に合いません（最短 2026年11月18日）。回答納期を決めてください。",
+        "11行目のベアリング 6204ZZは在庫が足りません（必要 500、引当できる数 12）。回答納期を決めてください。"
+      ]
+    },
+    {
+      "file": "order-0020.pdf",
+      "customer_code": "C010",
+      "template": "ledger",
+      "category": "stopped",
+      "final": {
+        "stage": "allocation",
+        "status": "needs_review"
+      },
+      "extraction": {
+        "correct": 19,
+        "total": 19
+      },
+      "top1": {
+        "correct": 4,
+        "total": 4
+      },
+      "top3": {
+        "correct": 4,
+        "total": 4
+      },
+      "extra_lines": [],
+      "unaligned_truth_lines": [],
+      "review_reasons": [
+        "3行目は製作日数を足すと希望納期に間に合いません（最短 2026年12月11日）。回答納期を決めてください。",
+        "4行目のベアリング 6204ZZは在庫が足りません（必要 24、引当できる数 12）。回答納期を決めてください。"
+      ]
+    }
+  ],
+  "prices_file": {
+    "as_of": "2026-12-04",
+    "note": "Vertex AI の Standard（Priority・Flex/Batch ではない）、location global、入力 200K トークン以下の単価（100万トークンあたり）。出力は応答と思考（reasoning）の両方に掛かる。確かめていない値は null と unverified: true にし、報告では費用を「不明」と出す。"
+  }
+}
