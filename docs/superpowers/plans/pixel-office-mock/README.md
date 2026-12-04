@@ -14,4 +14,6 @@
 | `assets/crew-manager.png` | 525deeec… | 課長（下段右） | 39×63 |
 | `assets/paper.png` | a0154ee7… | 紙（注文書） | 18×24 |
 
+`Main.dc.html` は Design canvas の `./support.js` と `/_blob/` の URL を読み込むので、単体のファイルとしては開けない（開いても絵が出ない）。画像の実体は `assets/` の写しを見る。
+
 画像はどれも等倍（モックの表示の大きさ＝画像の大きさ）。元の素材は 2dPig「Pixel Office」（CC0、https://creativecommons.org/publicdomain/zero/1.0/）。ワークスペース直下の `PixelOffice/` にある。

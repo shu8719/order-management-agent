@@ -70,12 +70,12 @@
 | ナビ                    | ink (選択は blue) | navy (選択は blue)  |
 
 - Dark の主色は blue ではなく cyan。blue は ink の上で 4.5:1 に届かないため。
-- `--s-color-office-*` は旧 SVG のキャラクターと机の色で、16 色の検査の対象外。SVG のキャラクターを消すときに、この除外とあわせて消す。
+- 旧 SVG のキャラクターと `--s-color-office-*` は削除した。`--s-color-*` はすべて 16 色 (か透明度違い) で、検査の対象外はない。
 
 ### 5.2 状態の色と係の色
 
 - **状態の色**: 作業中=blue (白い文字)、確認待ち=orange (面は yellow、Dark は navy の面に yellow の文字)、完了=green (night の文字)、待機=slate / silver、危険=red。必ず文字のラベルと一緒に出す。確認待ちは、橙の線と橙の外光も持つ。
-- **黄色とオレンジは「確認待ち」だけ**: 使ってよい token は `state-waiting*`・`warning*`・`highlight*` と、ナビの確認待ちの件数バッジ。ほかの token には使わない (E2E が検査する)。
+- **黄色とオレンジは「確認待ち」だけ**: 使ってよい token は `state-waiting*`・`warning*`・`highlight*` と、ナビの確認待ちの件数バッジ。ほかの token には使わない (E2E が token の定義を検査する)。この決まりはすべての画面に及ぶ。在庫の不足 (仮引当より少ない) の注意は danger、取り込みの注記 (読めない行・未知の品番) は info を使う。画面の CSS が `warning*` を使っていないかは `src/styles/waiting-color-usage.test.ts` が検査する (品番マスタと在庫は `state-waiting*`・`highlight*` も不可)。
 - **係の色** (`--s-color-agent-*`): 係の絵がドット絵の PNG になったので、今は**予約**で、見た目には使わない (契約の「ある」検査のために残す)。状態の色と色相が 20° 以上離れる 16 色は plum・red・teal・cyan・silver だけなので、2 組は色を分け合う: 照合係 = 課長 (plum)、読取係 = 在庫係 (Dark では cyan)。
 - すべて `--s-*` の Semantic token にし、コンポーネントは `--p-*` や生の値を参照しない。
 

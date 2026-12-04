@@ -21,9 +21,13 @@
       background-color: var(--s-color-primary-soft);
     }
 
+    /* 部屋の絵の上では青い輪が 3:1 に届かないので、白と濃紺の 2 色の輪にする (どんな絵の上でも、どちらかが見える) */
     &:has(.crew-name:focus-visible) {
-      outline: var(--s-border-width-thick) solid var(--s-color-focus);
-      outline-offset: 2px;
+      outline: var(--s-focus-ring-width) solid var(--s-color-outline);
+      outline-offset: var(--s-focus-ring-offset);
+      box-shadow:
+        0 0 0 var(--s-focus-ring-offset) var(--s-color-text-inverse),
+        var(--s-shadow-hard-sm);
     }
 
     /* 確認待ちは黄色の面と、橙の太い枠 */

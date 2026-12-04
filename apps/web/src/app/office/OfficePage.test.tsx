@@ -496,6 +496,23 @@ describe('AIオフィス: 確認待ちの読み上げと素材の表記', () => 
     expect(announcement()).toHaveTextContent('読取係が #1047 の確認をお願いしました');
   });
 
+  it('changes the live region text even when the same sentence is announced twice in a row', async () => {
+    const { dataSource } = renderOffice();
+    await office();
+    const pair = (n: number) => [
+      { ...extra, id: `x${n}a`, receiptNo: 2000 + n },
+      { ...extra, id: `x${n}b`, receiptNo: 3000 + n },
+    ];
+    act(() => dataSource.setOrderSummaries([...summaries, ...pair(1)]));
+    const first = announcement().textContent ?? '';
+    expect(first).toContain('確認待ちが 2 件増えました');
+    act(() => dataSource.setOrderSummaries(summaries));
+    act(() => dataSource.setOrderSummaries([...summaries, ...pair(2)]));
+    const second = announcement().textContent ?? '';
+    expect(second.replaceAll('\u200b', '')).toBe(first.replaceAll('\u200b', ''));
+    expect(second).not.toBe(first);
+  });
+
   it('does not announce what is already waiting when the screen first loads', async () => {
     renderOffice();
     await office();

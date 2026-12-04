@@ -68,8 +68,8 @@
     gap: var(--s-space-layout-3xs);
     padding: var(--s-space-layout-xs);
     border-radius: var(--s-radius-md);
-    background-color: var(--s-color-warning-bg);
-    color: var(--s-color-warning-text);
+    background-color: var(--s-color-info-bg);
+    color: var(--s-color-info-text);
     font-size: var(--s-font-size-sm);
 
     & .import-note {

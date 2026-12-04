@@ -90,6 +90,10 @@
 
     /* 角ばった見た目: 角丸は 2〜4px。full は円 (点・丸い印) だけに使う */
     --p-radius-xs: 2px;
+    --p-radius-s: 2px;
+    --p-radius-m: 4px;
+    --p-radius-l: 4px;
+    --p-radius-full: 9999px;
 
     /* 部屋の絵 (768px 固定) の中の札。画面の幅で伸び縮みしない大きさ */
     --p-scene-tag-font-size: 13px;
@@ -97,10 +101,7 @@
     --p-scene-tag-font-size-compact: 11px;
     --p-scene-tag-padding: 5px;
     --p-scene-tag-padding-compact: 3px;
-    --p-radius-s: 2px;
-    --p-radius-m: 4px;
-    --p-radius-l: 4px;
-    --p-radius-full: 9999px;
+    --p-scene-tag-max: 60px;
 
     /* Motion, Shadows & Z-index */
     --p-duration-instant: 60ms;

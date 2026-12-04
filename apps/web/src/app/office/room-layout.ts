@@ -70,18 +70,19 @@ export const crewLayout: readonly CrewLayout[] = [
 export interface PaperDesk {
   readonly left: number;
   readonly top: number;
-  /** 受付番号の札を紙のどちらに置くか */
+  /** 受付番号の札を紙のどちらに置くか。left, top は紙の位置 (札ではない) */
   readonly tagSide: 'right' | 'left';
   /**
-   * 札が右 (tagSide right) なら、紙と札が右へ伸びてよい限界 (次のキャラの左端か部屋の右端)。
+   * 札が右 (tagSide right) なら、先頭の紙の札が右へ伸びてよい限界 (次のキャラの左端か部屋の右端)。山の最後の紙の右端もこの内。
    * 左 (tagSide left) なら、札が左へ伸びてよい限界 (課長のキャラと「!」の右端)
    */
   readonly limit: number;
 }
 
 /** 受付番号の札 (4 桁の #1041) の幅の上限と、紙との間 (px)。部屋の絵の中の固定の大きさ。
- * CSS は OfficeRoom.css の .room-paper-tag (--s-size-scene-tag-max = 48px、6 文字以上は小さい字) で揃える */
-export const paperTag = { maxWidth: 48, gap: 2 } as const;
+ * CSS は OfficeRoom.css の .room-paper-tag (--s-size-scene-tag-max = 60px、6 文字以上は小さい字) で揃える。
+ * 60px は、先頭の紙の札が入る机ごとの余白 (受付 61・読取 67・照合 112・在庫 64・回答 70・課長の左 85) の最小 61 に収めた値 */
+export const paperTag = { maxWidth: 60, gap: 2 } as const;
 
 /**
  * 紙 (注文書) を机の上に置く基準の位置。下段は見本のモックの在庫係・回答係の机の前と課長の「確認待ちの箱」

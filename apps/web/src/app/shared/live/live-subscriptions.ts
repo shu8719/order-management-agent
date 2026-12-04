@@ -51,6 +51,8 @@ function newestFirst(a: OrderSummary, b: OrderSummary): number {
  * (Firestore の 1 つのクエリでは「または」を複合インデックスなしに書けないため)。
  * 1 件の変更は両方のクエリから届くので、合わせた中身が前と同じなら渡さない
  * (同じ値で渡し直すと、紙の配置が計画し直されて、移る途中の動きが止まる)。
+ * 最初の 1 回は、2 つのクエリの最初のスナップショットがそろってから渡す
+ * (片方だけの途中の姿を渡すと、画面が「もともとあったもの」の基準を取り違え、開いた直後に読み上げてしまう)。
  */
 export function subscribeSummaries(
   reader: FirestoreReader,
@@ -60,8 +62,10 @@ export function subscribeSummaries(
 ): Unsubscribe {
   const collection = `tenants/${tenantId}/orderSummaries`;
   const parts: [Map<string, OrderSummary>, Map<string, OrderSummary>] = [new Map(), new Map()];
+  const ready = [false, false];
   let last = '';
   const emit = () => {
+    if (!ready.every(Boolean)) return;
     const merged = merge(parts[0], parts[1]);
     const key = JSON.stringify(merged);
     if (key === last) return;
@@ -71,6 +75,7 @@ export function subscribeSummaries(
   const watch = (index: 0 | 1, where: readonly [string, 'in' | '>=', unknown]) =>
     reader.watchQuery({ collection, where }, (docs) => {
       parts[index] = new Map(docs.map((doc) => [doc.id, toSummary(doc)]));
+      ready[index] = true;
       emit();
     });
   const stops = [

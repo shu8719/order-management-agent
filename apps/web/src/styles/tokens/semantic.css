@@ -162,7 +162,7 @@
     --s-space-scene-tag: var(--p-scene-tag-padding);
     --s-font-size-scene-tag-compact: var(--p-scene-tag-font-size-compact);
     --s-space-scene-tag-compact: var(--p-scene-tag-padding-compact);
-    --s-size-scene-tag-max: 48px;
+    --s-size-scene-tag-max: var(--p-scene-tag-max);
     --s-font-size-2xs: var(--p-step-n2);
     --s-font-size-xs: var(--p-step-n1);
     --s-font-size-sm: var(--p-step-n1);

@@ -12,16 +12,20 @@ import {
 describe('紙の置き場所', () => {
   const desks = crewLayout.map((layout) => layout.id);
 
-  it.each(desks)('%s: 紙の山と札が、キャラにも部屋の外にも掛からない', (desk) => {
+  it.each(desks)('%s: 先頭の紙の札と、山の最後の紙が、キャラにも部屋の外にも掛からない', (desk) => {
     const spot = paperSpots[desk];
+    const front = paperSpot(desk, 0);
     const last = paperSpot(desk, paperLimit - 1);
     if (spot.tagSide === 'right') {
-      const right = last.left + paperArt.width + paperTag.gap + paperTag.maxWidth;
-      expect(right).toBeLessThanOrEqual(spot.limit);
+      // 札は先頭の紙の右に付く
+      expect(front.left + paperArt.width + paperTag.gap + paperTag.maxWidth).toBeLessThanOrEqual(
+        spot.limit,
+      );
+      expect(last.left + paperArt.width).toBeLessThanOrEqual(spot.limit);
       expect(spot.limit).toBeLessThanOrEqual(roomSize.width);
     } else {
-      // 札は紙の左に付く (山の先頭の紙)。キャラと「!」の右端 (limit) より右に収まる
-      expect(spot.left - paperTag.gap - paperTag.maxWidth).toBeGreaterThanOrEqual(spot.limit);
+      // 札は先頭の紙の左に付く。キャラと「!」の右端 (limit) より右に収まる
+      expect(front.left - paperTag.gap - paperTag.maxWidth).toBeGreaterThanOrEqual(spot.limit);
       expect(last.left + paperArt.width).toBeLessThanOrEqual(roomSize.width);
     }
   });
