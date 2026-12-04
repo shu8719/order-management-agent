@@ -57,6 +57,11 @@
     text-align: end;
   }
 
+  /* 変わらない行は薄くする (入力欄は操作できる状態のまま) */
+  .import-diff-unchanged > :not(td:has(input)) {
+    color: var(--s-color-text-secondary);
+  }
+
   .import-issues {
     display: flex;
     flex-direction: column;

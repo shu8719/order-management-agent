@@ -3,12 +3,12 @@ import type { DocSnapshot, FirestoreQuery, FirestoreReader } from '../live/fires
 import type { Session } from '../live/session';
 import {
   InvalidEditError,
+  ImportConflictError,
   InvalidRowsError,
   InviteError,
   LastAdminError,
   NothingToExportError,
   OrderStateError,
-  UnavailableFeatureError,
   UploadRejectedError,
   VersionConflictError,
   type OrderSummary,
@@ -619,22 +619,96 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
     expect(new URL(requests[0]!.url).pathname).toBe('/users');
   });
 
-  it('まだ無い機能 (501) は UnavailableFeatureError になる (在庫の取り込みだけ)', async () => {
-    const { source } = setup(() => json({ detail: 'not implemented' }, 501));
-    const file = new File(['品番,在庫数'], 'stock.csv', { type: 'text/csv' });
-    const operations = [
-      () => source.createInventoryImport(file),
-      () =>
-        source.applyInventoryImport('i1', {
-          version: 1,
-          as_of: '2026-12-02',
-          reflected_export_ids: [],
-          rows: [],
-        }),
-    ];
-    for (const operation of operations) {
-      await expect(operation()).rejects.toBeInstanceOf(UnavailableFeatureError);
-    }
+  describe('在庫の取り込み', () => {
+    const draft = {
+      id: 'i1',
+      as_of: null,
+      status: 'draft',
+      file_name: 'stock.csv',
+      version: 1,
+      created_at: '2026-12-02T01:00:00Z',
+      applied_at: null,
+      reflected_export_ids: [],
+      rows: [],
+      unknown_codes: [],
+      unreadable_rows: [],
+    };
+    const file = new File(['品番,在庫数\nHB-M8-30,10'], 'stock.csv', { type: 'text/csv' });
+    const request = {
+      version: 1,
+      as_of: '2026-12-02T10:30:00+09:00',
+      reflected_export_ids: ['e1'],
+      rows: [
+        { product_id: 'p1', product_code: 'HB-M8-30', current: 12, new: 10, unchanged: false },
+      ],
+    };
+
+    it('ファイルを POST /inventory/imports に multipart で送り、下書きを返す', async () => {
+      const { source, requests } = setup(() => json(draft, 201));
+      expect(await source.createInventoryImport(file)).toEqual(draft);
+      const sent = requests[0]!;
+      expect(sent.method).toBe('POST');
+      expect(new URL(sent.url).pathname).toBe('/inventory/imports');
+      // jsdom の File を Node の Request に渡すとファイル名が落ちる (テストの環境だけ) ので、
+      // multipart の file の欄に CSV として入っていることを確かめる
+      expect(sent.headers.get('Content-Type')).toMatch(/^multipart\/form-data; boundary=/);
+      expect(await sent.text()).toMatch(/name="file"; filename=".+"\r\nContent-Type: text\/csv/);
+    });
+
+    it.each(['unsupported_type', 'too_large', 'too_many_rows', 'no_header', 'empty'])(
+      'ファイルを断る 400 (%s) は ImportRejectedError になる',
+      async (code) => {
+        const { source } = setup(() => json({ code }, 400));
+        await expect(source.createInventoryImport(file)).rejects.toMatchObject({
+          name: 'ImportRejectedError',
+          code,
+        });
+      },
+    );
+
+    it('反映は POST /inventory/imports/{id}/apply に版・時点 (オフセット付き)・行・出力を送る', async () => {
+      const { source, requests } = setup(() => json({ ...draft, status: 'applied' }));
+      expect((await source.applyInventoryImport('i1', request)).status).toBe('applied');
+      const sent = requests[0]!;
+      expect(sent.method).toBe('POST');
+      expect(new URL(sent.url).pathname).toBe('/inventory/imports/i1/apply');
+      expect(await sent.json()).toEqual(request);
+    });
+
+    it.each(['version_conflict', 'invalid_state'] as const)(
+      '反映の 409 (%s) は ImportConflictError になる',
+      async (code) => {
+        const { source } = setup(() => json({ code }, 409));
+        await expect(source.applyInventoryImport('i1', request)).rejects.toMatchObject({
+          name: 'ImportConflictError',
+          code,
+        });
+      },
+    );
+
+    it('反映の行の誤り (422) は InvalidRowsError になる (行の位置と項目の名前を取る)', async () => {
+      const detail = [{ loc: ['body', 'rows', 0, 'new'], msg: 'x', type: 'greater_than_equal' }];
+      const { source } = setup(() => json({ detail }, 422));
+      await expect(source.applyInventoryImport('i1', request)).rejects.toMatchObject({
+        name: 'InvalidRowsError',
+        rows: [{ index: 0, field: 'new', type: 'greater_than_equal' }],
+      });
+    });
+
+    it('取り消しは POST /inventory/imports/{id}/discard に版を送る', async () => {
+      const { source, requests } = setup(() => json({ ...draft, status: 'discarded' }));
+      expect((await source.discardInventoryImport('i1', 3)).status).toBe('discarded');
+      const sent = requests[0]!;
+      expect(new URL(sent.url).pathname).toBe('/inventory/imports/i1/discard');
+      expect(await sent.json()).toEqual({ version: 3 });
+    });
+
+    it('取り消しの 409 も ImportConflictError になる', async () => {
+      const { source } = setup(() => json({ code: 'invalid_state' }, 409));
+      await expect(source.discardInventoryImport('i1', 3)).rejects.toBeInstanceOf(
+        ImportConflictError,
+      );
+    });
   });
 
   it('ほかの失敗は、状態コードを持つ ApiError になる', async () => {

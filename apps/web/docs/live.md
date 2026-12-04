@@ -82,20 +82,21 @@ pnpm emulators:seed stop sato  # 利用者を停止 (購読が断られ、ログ
 - 取引先コードの重なりは、backend と同じく前後の空白を除いて比べ、大文字小文字を区別する (`C001` と `c001` は別)。
 - 注文の確認 (`GET /orders/{id}`): 候補の `MatchCandidate.on_hand`・`recommended` (画面は各明細の候補からそのまま読む。同じ品番がほかの明細の候補にあっても混ざらない)、明細の `OrderLineOut.stock {on_hand, as_of, provisional_others, incoming}` (入口の `incoming`。画面は明細の在庫数と、足りない明細の入荷予定・ほかの注文の仮引当)、`allocated_quantity`、在庫係の結果 `allocation_outcome` (`allocated`・`short`・`no_inventory_info`・`make_to_order`・`too_late`・`no_lead_time`・`no_product`。仮引当を戻した明細と在庫係がまだの明細は `null`)、回答係の下書き `reply_draft` (1 行目が `件名: …`)。`在庫が足りません` と入荷予定は `short` だけ、回答納期の欄は `short`・`no_inventory_info`・`too_late`・`no_lead_time` で、どちらも確認できる注文 (`needs_review`・`awaiting_approval`) だけに出す。
 - 読み込み・ダウンロードの失敗: 品番マスタ・在庫の一覧を読み込めなければ `品番マスタ・在庫を読み込めませんでした。…`、CSV のダウンロードに失敗したら `CSVをダウンロードできませんでした。…` (`403` は `この操作の権限がありません`) を出す (処理しない Promise の拒否にしない)。
+- 在庫の取り込み (`/inventory/imports`。CSV・Excel の `.xlsx`。写真の取り込みはまだ無く、入口も出さない) は本物版でも使える。ファイルを選ぶと差分の下書きが作られ (`POST /inventory/imports`)、`反映` (`POST /inventory/imports/{id}/apply`) を押すまで在庫も仮引当も変わらない。選んだ CSV 出力の分の仮引当は、反映のときに片付く。`やめる` は下書きを取り消す (`POST /inventory/imports/{id}/discard`)。断られた理由 (400・409・422) の文は ui-spec 3.8。列の見出しが違う在庫表は、設定の「在庫の取り込みの列の対応」で決める。
 
 ## まだ無いもの
 
 本物版の画面は、次の値を持てない。架空データ版だけが持つ。
 
 - 注文の確認: 取引先と受信日時の確信度 (`header_confidence` は注文番号と希望納期だけ)。
-- 在庫の取り込み (`/inventory/imports`。CSV・Excel・写真) は backend 段 5 まで `501` で、ダイアログは `この機能はまだ使えません` を出す。取り込みで反映済みの CSV 出力の仮引当を片付けることも、段 5 まで本物版ではできない (仮引当は残る)。
-  - 確定した注文 (CSV を出力した注文も) の仮引当は、段 5 の在庫の取り込みまで残り、在庫を押さえ続ける。デモや smoke を同じ会社で繰り返すと引当できる数が減り続け、在庫係が `在庫が足りません` で止まるようになる。デモ用の会社でだけ、`juhacchu_operator` (BYPASSRLS。手元は `scripts/dev.py` の `operator-pw`、`127.0.0.1:5432/juhacchu`) で次の SQL を実行して戻す (確定していない注文の仮引当は残す)。配置した環境では `infra/deploy/README.md` の「確定した注文の仮引当」の手順でつなぐ。
+- 確定した注文 (CSV を出力した注文も) の仮引当は、在庫の取り込みで「反映済みの CSV 出力」に選んだ出力の分だけ片付く。選ばなかった分は残り、在庫を押さえ続ける。デモや smoke を同じ会社で繰り返すと引当できる数が減り続け、在庫係が `在庫が足りません` で止まるようになる。デモ用の会社でだけ、`juhacchu_operator` (BYPASSRLS。手元は `scripts/dev.py` の `operator-pw`、`127.0.0.1:5432/juhacchu`) で次の SQL を実行して戻す (確定していない注文の仮引当は残す)。配置した環境では `infra/deploy/README.md` の「確定した注文の仮引当」の手順でつなぐ。
 
-    ```sql
-    -- juhacchu_operator（BYPASSRLS）で実行する。:'tenant' はデモ用の会社の ID（psql -v tenant=<uuid>）
-    UPDATE allocations SET cleared_at = now()
-     WHERE tenant_id = :'tenant' AND cleared_at IS NULL
-       AND order_id IN (SELECT id FROM orders WHERE tenant_id = :'tenant' AND status = 'confirmed');
-    ```
+  ```sql
+  -- juhacchu_operator（BYPASSRLS）で実行する。:'tenant' はデモ用の会社の ID（psql -v tenant=<uuid>）
+  UPDATE allocations SET cleared_at = now()
+   WHERE tenant_id = :'tenant' AND cleared_at IS NULL
+     AND order_id IN (SELECT id FROM orders WHERE tenant_id = :'tenant' AND status = 'confirmed');
+  ```
+
 - 在庫数の手直しは、最後に保存した人の値になる (版番号を持たない)。
 - 会社名: クレーム `tenantName` が無ければ空。

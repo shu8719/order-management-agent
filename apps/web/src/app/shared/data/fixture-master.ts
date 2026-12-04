@@ -1,4 +1,6 @@
+import { tokyoDateOf } from '../time/tokyo-time';
 import {
+  ImportRejectedError,
   InvalidRowsError,
   type ApplyImportRequest,
   type InventoryImportDraft,
@@ -64,25 +66,39 @@ const excelSample =
   '品番,在庫数\nHB-M8-30,1500\nHN-M8,760\nWS-8,2950\nXX-404,10\nSP-12,数えていない';
 
 function isExcel(name: string): boolean {
-  return /\.xlsx?$/i.test(name);
+  return /\.xlsx$/i.test(name);
 }
 
-/** 在庫表の CSV (1 行目は見出し、列は 品番,在庫数) から、差分の下書きを作る。 */
+// 見出しの次からの行。空のファイルや見出しの無いファイルは、本物版と同じく断る
+function dataLinesOf(text: string): string[] {
+  const [header = '', ...lines] = text.split(/\r?\n/);
+  const hasHeader = ['品番', '在庫数'].every((name) => header.includes(name));
+  if (text.trim() === '') throw new ImportRejectedError('empty');
+  if (!hasHeader) throw new ImportRejectedError('no_header');
+  if (lines.every((line) => line.trim() === '')) throw new ImportRejectedError('empty');
+  return lines;
+}
+
+/**
+ * 在庫表の CSV (1 行目は見出し、列は 品番,在庫数) から、差分の下書きを作る。
+ * 本物版と同じく、ファイル全体を断るときは ImportRejectedError (空・見出しが無い)
+ */
 export function draftFromCsv(
   id: string,
+  fileName: string,
   text: string,
   products: readonly Product[],
   stock: ReadonlyMap<string, StockState>,
-  today: Temporal.PlainDate,
+  now: Temporal.Instant,
 ): InventoryImportDraft {
-  const lines = text.split(/\r?\n/).slice(1);
+  const lines = dataLinesOf(text);
   const draft: InventoryImportDraft = {
     id,
-    as_of: today.toString(),
+    as_of: null,
     status: 'draft',
-    file_name: 'zaiko.csv',
+    file_name: fileName,
     version: 1,
-    created_at: today.toString(),
+    created_at: now.toString(),
     applied_at: null,
     reflected_export_ids: [],
     rows: [],
@@ -118,8 +134,11 @@ function diffRow(product: Product, quantity: number, stock: ReadonlyMap<string, 
   };
 }
 
+/** ファイルの中身 (CSV の文字列)。CSV と .xlsx 以外 (古い .xls を含む) は ImportRejectedError */
 export async function readInventoryFile(file: File): Promise<string> {
-  return isExcel(file.name) ? excelSample : file.text();
+  if (isExcel(file.name)) return excelSample;
+  if (!/\.csv$/i.test(file.name)) throw new ImportRejectedError('unsupported_type');
+  return file.text();
 }
 
 /** 反映する。在庫数を置き換え、反映済みの CSV 出力に入っていた分だけ仮引当を減らす。
@@ -136,7 +155,11 @@ export function applyStock(
     if (productId !== null && state) next.set(productId, change(state));
   };
   for (const row of request.rows) {
-    update(row.product_id, (state) => ({ ...state, onHand: row.new, asOf: request.as_of ?? asOf }));
+    update(row.product_id, (state) => ({
+      ...state,
+      onHand: row.new,
+      asOf: request.as_of ? tokyoDateOf(request.as_of) : asOf,
+    }));
   }
   for (const [productId, released] of releasedByProduct) {
     update(productId, (state) => ({

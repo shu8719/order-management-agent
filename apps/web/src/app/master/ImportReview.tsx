@@ -69,7 +69,10 @@ function DiffTable({
         </thead>
         <tbody>
           {state.rows.map((row) => (
-            <tr key={row.product_code}>
+            <tr
+              key={row.product_code}
+              className={row.unchanged ? 'import-diff-unchanged' : undefined}
+            >
               <th scope="row">{row.product_code}</th>
               <td data-label="品名">{names.get(row.product_code) ?? ''}</td>
               <td data-label="今の在庫数" className="import-diff-numeric">
@@ -79,7 +82,7 @@ function DiffTable({
                 <NewCountInput code={row.product_code} value={row.new} dispatch={dispatch} />
               </td>
               <td data-label="差" className="import-diff-numeric">
-                {formatDiff(row.current, row.new)}
+                {row.unchanged ? '変更なし' : formatDiff(row.current, row.new)}
               </td>
             </tr>
           ))}
@@ -172,12 +175,18 @@ export function ImportReview({ state, products, exports, dispatch }: ImportRevie
   const names = new Map(products.map((product) => [product.code, product.name]));
   return (
     <>
+      <p className="import-note">
+        反映するまで、在庫も仮引当も変わりません。新しい在庫数は、反映の前に直せます。
+      </p>
       <div className="import-field">
         <label htmlFor={asOfId}>在庫数の時点</label>
+        <p className="import-note">
+          在庫表を数えた日時です（東京時間）。はじめは今になっています。
+        </p>
         <input
           id={asOfId}
           className="input"
-          type="date"
+          type="datetime-local"
           required
           value={state.asOf}
           onChange={(event) => dispatch({ type: 'asOf/changed', value: event.currentTarget.value })}
@@ -192,7 +201,9 @@ export function ImportReview({ state, products, exports, dispatch }: ImportRevie
       <IssueList
         title="読み取れなかった行"
         note="品番か在庫数を読み取れなかったので、反映しません。"
-        items={state.draft.unreadable_rows.map((row) => `${row.row_no}行目: ${row.raw}`)}
+        items={state.draft.unreadable_rows.map(
+          (row) => `${row.row_no}行目: ${row.raw}（${row.reason}）`,
+        )}
       />
       <ExportChoices state={state} exports={exports} dispatch={dispatch} />
     </>

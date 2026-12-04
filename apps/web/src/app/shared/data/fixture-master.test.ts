@@ -1,5 +1,11 @@
 import { orderSummary } from '../../../test/order-summary';
-import { InvalidRowsError, InviteError, LastAdminError } from './data-source';
+import {
+  ImportConflictError,
+  ImportRejectedError,
+  InvalidRowsError,
+  InviteError,
+  LastAdminError,
+} from './data-source';
 import { createFixtureDataSource } from './fixture-data-source';
 
 function csvFile(text: string, name = 'stock.csv') {
@@ -93,6 +99,53 @@ describe('架空データ版の入口: 在庫の取り込み', () => {
     expect(draft.unreadable_rows).toEqual([
       { row_no: 4, raw: 'HN-M8,abc', reason: '読み取れない行' },
     ]);
+    // 時点は反映のときに決める (本物版の下書きと同じく、はじめは無い)
+    expect(draft.as_of).toBeNull();
+    expect(draft.file_name).toBe('stock.csv');
+  });
+
+  it('本物版と同じく、ファイル全体は理由つきで断る (形式・空・見出しが無い)', async () => {
+    const source = createFixtureDataSource();
+    const reject = (file: File) =>
+      source.createInventoryImport(file).catch((caught: unknown) => caught);
+    const code = async (file: File) => ((await reject(file)) as ImportRejectedError).code;
+    expect(await code(new File(['x'], 'stock.xls'))).toBe('unsupported_type');
+    expect(await code(csvFile(''))).toBe('empty');
+    expect(await code(csvFile('品番,在庫数'))).toBe('empty');
+    expect(await code(csvFile('名前,数\nA,1'))).toBe('no_header');
+    expect(await reject(csvFile('名前,数\nA,1'))).toBeInstanceOf(ImportRejectedError);
+  });
+
+  it('反映は、下書きの版が違えば version_conflict、反映済みなら invalid_state で断る', async () => {
+    const source = createFixtureDataSource();
+    const draft = await source.createInventoryImport(csvFile(stockCsv));
+    const request = { version: draft.version, rows: draft.rows, reflected_export_ids: [] };
+    const conflict = await source
+      .applyInventoryImport(draft.id, { ...request, version: draft.version + 1 })
+      .catch((caught: unknown) => caught);
+    expect(conflict).toBeInstanceOf(ImportConflictError);
+    expect((conflict as ImportConflictError).code).toBe('version_conflict');
+    await source.applyInventoryImport(draft.id, request);
+    const again = await source
+      .applyInventoryImport(draft.id, request)
+      .catch((caught: unknown) => caught);
+    expect((again as ImportConflictError).code).toBe('invalid_state');
+  });
+
+  it('取り消すと何も変わらず、取り消した下書きは反映できない', async () => {
+    const source = createFixtureDataSource();
+    const before = await source.listInventory('');
+    const draft = await source.createInventoryImport(csvFile(stockCsv));
+    const discarded = await source.discardInventoryImport(draft.id, draft.version);
+    expect(discarded.status).toBe('discarded');
+    expect(await source.listInventory('')).toEqual(before);
+    await expect(
+      source.applyInventoryImport(draft.id, {
+        version: discarded.version,
+        rows: draft.rows,
+        reflected_export_ids: [],
+      }),
+    ).rejects.toBeInstanceOf(ImportConflictError);
   });
 
   it('下書きを作っただけでは在庫も仮引当も変わらず、反映すると変わる', async () => {
@@ -102,7 +155,7 @@ describe('架空データ版の入口: 在庫の取り込み', () => {
     expect((await source.listInventory('HB-M8-30'))[0]).toEqual(before);
     await source.applyInventoryImport(draft.id, {
       version: draft.version,
-      as_of: '2026-12-02',
+      as_of: '2026-12-02T10:30:00+09:00',
       rows: draft.rows,
       reflected_export_ids: [],
     });
@@ -129,7 +182,7 @@ describe('架空データ版の入口: 在庫の取り込み', () => {
     const draft = await source.createInventoryImport(csvFile('品番,在庫数\nHB-M8-30,1'));
     await source.applyInventoryImport(draft.id, {
       version: draft.version,
-      as_of: '2026-12-02',
+      as_of: '2026-12-02T10:30:00+09:00',
       rows: draft.rows,
       reflected_export_ids: [exported.id],
     });

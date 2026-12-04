@@ -131,3 +131,38 @@ export function newCustomerOf(
   if (blocked.some(Boolean)) return null;
   return { code, name, email: fields.email.trim() || null, fax: null };
 }
+
+type ColumnMap = TenantSettings['inventory_column_map'];
+
+/** 在庫の取り込みの列の対応の入力欄の値 (空の欄は「自動で探す」) */
+export interface ColumnMapFields {
+  readonly code: string;
+  readonly quantity: string;
+  readonly sheet: string;
+  readonly headerRow: string;
+}
+
+export function columnMapFieldsOf(map: ColumnMap): ColumnMapFields {
+  return {
+    code: map.code ?? '',
+    quantity: map.quantity ?? '',
+    sheet: map.sheet ?? '',
+    headerRow: map.header_row == null ? '' : String(map.header_row),
+  };
+}
+
+/**
+ * 入力欄の値を列の対応に戻す。空の欄は送らない (サーバーは空の文字を断るので、自動に戻す)。
+ * 見出しの行が 1 以上の整数でなければ null (保存できない)
+ */
+export function columnMapOf(fields: ColumnMapFields): ColumnMap | null {
+  const row = fields.headerRow.trim();
+  if (!/^([1-9]\d*)?$/.test(row)) return null;
+  const map: ColumnMap = {};
+  for (const key of ['code', 'quantity', 'sheet'] as const) {
+    const text = fields[key].trim();
+    if (text !== '') map[key] = text;
+  }
+  if (row !== '') map.header_row = Number(row);
+  return map;
+}
