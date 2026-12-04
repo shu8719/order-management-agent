@@ -1,15 +1,17 @@
 @layer components {
-  /* 部屋の中の吹き出し。座標は --bubble-x / --bubble-y (部屋の下端からの高さ) */
+  /* 部屋の中の吹き出し (231×80)。座標は --bubble-x / --bubble-y (部屋の左上から)。
+     しっぽの先の位置は --tail-x (吹き出しの左端から)。照合係・在庫係は人の下に置き、しっぽを上辺に出す (data-tail="up") */
   .crew-bubble {
     position: absolute;
-    inset-block-end: var(--bubble-y);
+    inset-block-start: var(--bubble-y);
     inset-inline-start: var(--bubble-x);
+    block-size: var(--bubble-height);
     display: flex;
     gap: var(--s-space-layout-xs);
     align-items: flex-start;
     box-sizing: border-box;
     inline-size: var(--bubble-width);
-    padding-block: var(--s-space-layout-2xs);
+    padding-block: var(--s-border-width-thin);
     padding-inline: var(--s-space-layout-xs);
     border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-sm);
@@ -118,17 +120,35 @@
     color: inherit;
   }
 
-  /* 吹き出しのしっぽ (キャラの方へ向く) */
+  /* 吹き出しは高さ 80px の固定なので、「ほかN件」が付くときは、ひとことを 1 行にして収める (カードでは全文) */
+  .crew-bubble[data-others] .crew-text {
+    -webkit-line-clamp: 1;
+
+    @supports (line-clamp: 1) {
+      line-clamp: 1;
+    }
+  }
+
+  /* 吹き出しのしっぽ (人の方へ向く)。--tail-x がしっぽの先の中心 (14px の半分の 7px を引く) */
   .crew-tail {
     position: absolute;
     inset-block-end: -9px;
-    inset-inline-start: 24px;
+    inset-inline-start: calc(var(--tail-x) - 7px);
     inline-size: 14px;
     block-size: 14px;
     border-block-end: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-inline-end: var(--s-border-width-thick) solid var(--s-color-border-default);
     background-color: inherit;
     rotate: 45deg;
+  }
+
+  /* 人の下の吹き出し: しっぽは上辺から上へ */
+  .crew-bubble[data-tail='up'] .crew-tail {
+    inset-block: -9px auto;
+    border-block-end: 0;
+    border-inline-end: 0;
+    border-block-start: var(--s-border-width-thick) solid var(--s-color-border-default);
+    border-inline-start: var(--s-border-width-thick) solid var(--s-color-border-default);
   }
 
   .crew-bubble[data-status='waiting'] .crew-tail {
@@ -140,13 +160,15 @@
       position: relative;
       inset: auto;
       inline-size: auto;
+      block-size: auto;
     }
 
     .crew-avatar {
       display: block;
     }
 
-    .crew-text {
+    .crew-text,
+    .crew-bubble[data-others] .crew-text {
       display: block;
       overflow: visible;
       -webkit-line-clamp: unset;

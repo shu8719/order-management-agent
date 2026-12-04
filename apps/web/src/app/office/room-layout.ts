@@ -1,103 +1,135 @@
-import { crewSprites, type CrewId, type CrewSprite } from '../../assets/office/crew-sprites';
-import paperImage from '../../assets/office/paper.png';
-import roomDay from '../../assets/office/room-day.png';
-import roomNight from '../../assets/office/room-night.png';
+import layout from '../../assets/office/layout.json';
+import {
+  artUrl,
+  crewPortraits,
+  type CrewId,
+  type CrewPortrait,
+} from '../../assets/office/crew-sprites';
 
-// 部屋の座標。見本のモック (docs/superpowers/plans/pixel-office-mock/Main.dc.html) の値をそのまま持つ。
-// 絵は 1 ドット = 3px の等倍で、拡大・縮小しない。単位は px、原点は部屋の左上。
+// 部屋の座標。島型オフィスの絵と一緒に tools/pixel-office/build.py が書き出す layout.json から作る。
+// 絵は 1 ドット = 4px の等倍で、拡大・縮小しない。単位は px、原点は部屋の左上。
 
-export const roomSize = { width: 768, height: 600 } as const;
+export const roomSize = { width: layout.canvas.width, height: layout.canvas.height } as const;
 
-export const roomArt = { day: roomDay, night: roomNight } as const;
+/** 部屋の絵は奥と手前の 2 枚 (昼夜とも)。人はこの間に挟まる */
+export const roomArt = {
+  back: { day: artUrl(layout.layers.back.day), night: artUrl(layout.layers.back.night) },
+  front: { day: artUrl(layout.layers.front.day), night: artUrl(layout.layers.front.night) },
+} as const;
 
-export const paperArt = { src: paperImage, width: 18, height: 24 } as const;
+export const paperArt = {
+  src: artUrl(layout.paper.src),
+  width: layout.paper.width,
+  height: layout.paper.height,
+} as const;
 
 export type { CrewId };
 
+export interface CrewSeat {
+  readonly src: string;
+  readonly left: number;
+  readonly top: number;
+  /** 1 コマの大きさ (横並びの絵の 1 コマぶん) */
+  readonly width: number;
+  readonly height: number;
+  /** コマ数。2 コマ以上ならタイピングで、その場でコマを切り替える */
+  readonly frames: number;
+}
+
 export interface CrewLayout {
   readonly id: CrewId;
-  /** 吹き出し (幅 231)。左端と、部屋の下端からの高さ */
-  readonly bubble: { readonly left: number; readonly bottom: number };
-  /** キャラの絵の位置と大きさ */
-  readonly sprite: CrewSprite & { readonly left: number; readonly top: number };
-  /** 確認待ちの「!」の位置 (キャラの右上) */
+  /** 吹き出し (幅 231、高さ 80)。左上と、しっぽ。x は吹き出しの左端からの、しっぽの先の位置 */
+  readonly bubble: {
+    readonly left: number;
+    readonly top: number;
+    readonly tail: { readonly direction: 'down' | 'up'; readonly x: number };
+  };
+  /** 部屋の中の座った姿 (タイピングの 2 コマ) */
+  readonly seat: CrewSeat;
+  /** カードと確認画面の、正面向きの顔 */
+  readonly portrait: CrewPortrait;
+  /** 確認待ちの「!」の位置 (人の頭のそば) */
   readonly alert: { readonly left: number; readonly top: number };
 }
 
-export const bubbleWidth = 231;
+export const bubbleSize = { width: layout.bubble_size[0], height: layout.bubble_size[1] } as const;
 export const alertSize = 22;
+/** 「!」の弾み (OfficeRoom.css の room-hop の translate の大きさ)。吹き出しに掛からないよう、置き場所の余白に数える */
+export const alertHop = 6;
 
-// 上段は左から 受付係・読取係・照合係、下段は 在庫係・回答係・課長 (モックのとおり)
-export const crewLayout: readonly CrewLayout[] = [
-  {
-    id: 'intake',
-    bubble: { left: 21, bottom: 306 },
-    sprite: { ...crewSprites.intake, left: 36, top: 312 },
-    alert: { left: 80, top: 306 },
-  },
-  {
-    id: 'extraction',
-    bubble: { left: 270, bottom: 306 },
-    sprite: { ...crewSprites.extraction, left: 279, top: 309 },
-    alert: { left: 323, top: 303 },
-  },
-  {
-    id: 'matching',
-    bubble: { left: 519, bottom: 306 },
-    sprite: { ...crewSprites.matching, left: 534, top: 312 },
-    alert: { left: 578, top: 306 },
-  },
-  {
-    id: 'allocation',
-    bubble: { left: 21, bottom: 120 },
-    sprite: { ...crewSprites.allocation, left: 33, top: 498 },
-    alert: { left: 77, top: 492 },
-  },
-  {
-    id: 'reply',
-    bubble: { left: 270, bottom: 120 },
-    sprite: { ...crewSprites.reply, left: 282, top: 498 },
-    alert: { left: 326, top: 492 },
-  },
-  {
-    id: 'manager',
-    bubble: { left: 519, bottom: 120 },
-    sprite: { ...crewSprites.manager, left: 537, top: 504 },
-    alert: { left: 581, top: 498 },
-  },
-];
+// 「!」は人の頭のそば。吹き出しのしっぽと顔を隠さない側に置く (人の枠 sprite_visible の横)
+const alertSpots: Readonly<Record<CrewId, { left: number; top: number }>> = {
+  intake: { left: 322, top: 190 },
+  extraction: { left: 512, top: 186 },
+  matching: { left: 514, top: 470 },
+  allocation: { left: 234, top: 470 },
+  reply: { left: 108, top: 296 },
+  manager: { left: 416, top: 100 },
+};
+
+// 並びは受付係・読取係・照合係・在庫係・回答係・課長 (紙の流れの順)
+export const crewLayout: readonly CrewLayout[] = layout.flow.map((flowId) => {
+  const id = flowId as CrewId;
+  const person = layout.people[id];
+  const [left, top] = person.bubble.box;
+  const { seat } = person;
+  return {
+    id,
+    bubble: {
+      left: left!,
+      top: top!,
+      tail: {
+        direction: person.bubble.tail.direction === 'up' ? 'up' : 'down',
+        x: person.bubble.tail.x,
+      },
+    },
+    seat: {
+      src: artUrl(seat.src),
+      left: seat.left,
+      top: seat.top,
+      width: seat.width,
+      height: seat.height,
+      frames: seat.frames,
+    },
+    portrait: crewPortraits[id],
+    alert: alertSpots[id],
+  };
+});
 
 export interface PaperDesk {
   readonly left: number;
   readonly top: number;
-  /** 受付番号の札を紙のどちらに置くか。left, top は紙の位置 (札ではない) */
-  readonly tagSide: 'right' | 'left';
   /**
-   * 札が右 (tagSide right) なら、先頭の紙の札が右へ伸びてよい限界 (次のキャラの左端か部屋の右端)。山の最後の紙の右端もこの内。
-   * 左 (tagSide left) なら、札が左へ伸びてよい限界 (課長のキャラと「!」の右端)
+   * 受付番号の札を、先頭の紙のどこに置くか。align は紙の左端 (start) か右端 (end) にそろえる (end は左へ伸びる)。
+   * top は紙の上端から札の上端までの距離 (紙より下なら 32 より大きい、上なら負)
    */
-  readonly limit: number;
+  readonly tag: { readonly align: 'start' | 'end'; readonly top: number };
 }
 
-/** 受付番号の札 (4 桁の #1041) の幅の上限と、紙との間 (px)。部屋の絵の中の固定の大きさ。
- * CSS は OfficeRoom.css の .room-paper-tag (--s-size-scene-tag-max = 60px、6 文字以上は小さい字) で揃える。
- * 60px は、先頭の紙の札が入る机ごとの余白 (受付 61・読取 67・照合 112・在庫 64・回答 70・課長の左 85) の最小 61 に収めた値 */
-export const paperTag = { maxWidth: 60, gap: 2 } as const;
+/** 受付番号の札 (4 桁の #1041) の幅の上限・高さ・紙との間 (px)。部屋の絵の中の固定の大きさ。
+ * CSS は OfficeRoom.css の .room-paper-tag (--s-size-scene-tag-max = 60px、6 文字以上は小さい字、行の高さ 18px) で揃える */
+export const paperTag = { maxWidth: 60, height: 18, gap: 2 } as const;
+
+const below = paperArt.height + paperTag.gap;
+const above = -(paperTag.gap + paperTag.height);
 
 /**
- * 紙 (注文書) を机の上に置く基準の位置。下段は見本のモックの在庫係・回答係の机の前と課長の「確認待ちの箱」
- * (札がキャラに掛からないよう、左へ 6px 寄せた)。上段は同じ並びで足した。
+ * 紙 (注文書) を机の上に置く基準の位置。layout.json の paper_spot (パソコンの横) を基にして、
+ * 紙の山 (最大 3 枚) と、予算 60px いっぱいの札が、人・パソコン・隣の机の札に掛からないよう、数 px だけ動かした。
+ * 札は紙の下 (below) に置く。照合係だけは、在庫係の札と同じ高さで 372〜432 が重なるので紙の上に置く。
+ * 課長は机の奥行きが浅く、札を紙の下の PC の下端より下 (224 より下) に置く。
+ * これを (座標の組が変わるたびに) room-layout.test.ts が確かめる
  */
 export const paperSpots: Readonly<Record<CrewId, PaperDesk>> = {
-  intake: { left: 198, top: 324, tagSide: 'right', limit: 279 },
-  extraction: { left: 447, top: 324, tagSide: 'right', limit: 534 },
-  matching: { left: 636, top: 324, tagSide: 'right', limit: roomSize.width },
-  allocation: { left: 198, top: 510, tagSide: 'right', limit: 282 },
-  reply: { left: 447, top: 510, tagSide: 'right', limit: 537 },
-  manager: { left: 690, top: 512, tagSide: 'left', limit: 603 },
+  intake: { left: 336, top: 280, tag: { align: 'start', top: below } },
+  extraction: { left: 528, top: 280, tag: { align: 'start', top: below } },
+  matching: { left: 408, top: 368, tag: { align: 'end', top: above } },
+  allocation: { left: 336, top: 368, tag: { align: 'start', top: below } },
+  reply: { left: 196, top: 368, tag: { align: 'start', top: below } },
+  manager: { left: 416, top: 184, tag: { align: 'end', top: 42 } },
 };
 
-/** 同じ机に何枚もあるときは、モックの課長の机の紙の山のように、1 枚ごとに右上へ少しずらして重ねる。数字の札は先頭 (いちばん手前) の紙だけ */
+/** 同じ机に何枚もあるときは、1 枚ごとに右上へ少しずらして重ねる。数字の札は先頭 (いちばん手前) の紙だけ */
 export const paperStackOffset = { left: 4, top: -5 } as const;
 
 export function paperSpot(desk: CrewId, index: number) {
@@ -105,6 +137,6 @@ export function paperSpot(desk: CrewId, index: number) {
   return {
     left: base.left + paperStackOffset.left * index,
     top: base.top + paperStackOffset.top * index,
-    tagSide: base.tagSide,
+    tag: base.tag,
   };
 }

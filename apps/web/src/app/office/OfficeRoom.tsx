@@ -32,7 +32,7 @@ function artPosition(left: number, top: number): CSSProperties {
 }
 
 /**
- * ドット絵のオフィスの部屋 (768 × 600、拡大しない)。部屋の絵とキャラは飾りで、
+ * ドット絵のオフィスの部屋 (768 × 624、拡大しない)。部屋の絵 (奥と手前の 2 枚) とキャラは飾りで、
  * 係の状態は吹き出しのリスト (係名のボタン、状態の札、ひとこと) が伝える。
  * 部屋の幅が 768px 未満なら、絵を消して、吹き出しをキャラ付きのカードとして縦に並べる。
  */
@@ -65,8 +65,8 @@ export function OfficeRoom({
           }
         >
           <img
-            className="room-art room-background"
-            src={dark ? roomArt.night : roomArt.day}
+            className="room-art room-back"
+            src={dark ? roomArt.back.night : roomArt.back.day}
             alt=""
             width={roomSize.width}
             height={roomSize.height}
@@ -75,14 +75,23 @@ export function OfficeRoom({
             <img
               key={layout.id}
               className="room-art room-sprite"
-              src={layout.sprite.src}
+              src={layout.seat.src}
               alt=""
-              width={layout.sprite.width}
-              height={layout.sprite.height}
-              style={artPosition(layout.sprite.left, layout.sprite.top)}
-              data-typing={view.status === 'working' && !paused ? '' : undefined}
+              width={layout.seat.width}
+              height={layout.seat.height}
+              style={artPosition(layout.seat.left, layout.seat.top)}
+              data-typing={
+                view.status === 'working' && layout.seat.frames > 1 && !paused ? '' : undefined
+              }
             />
           ))}
+          <img
+            className="room-art room-front"
+            src={dark ? roomArt.front.night : roomArt.front.day}
+            alt=""
+            width={roomSize.width}
+            height={roomSize.height}
+          />
           {views.map(({ layout, view }) =>
             view.status === 'waiting' ? (
               <span

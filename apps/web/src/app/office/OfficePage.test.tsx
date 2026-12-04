@@ -259,7 +259,7 @@ describe('AIオフィス: 部屋の絵はテーマの選択に従う', () => {
     return screen
       .getAllByRole('presentation')
       .map((image) => image.getAttribute('src') ?? '')
-      .find((src) => /room-(day|night)/.test(src));
+      .find((src) => /room-back-(day|night)/.test(src));
   }
 
   afterEach(() => {
@@ -272,7 +272,7 @@ describe('AIオフィス: 部屋の絵はテーマの選択に従う', () => {
     localStorage.setItem('juhacchu-ai:theme', 'dark');
     renderOffice();
     await screen.findByRole('list', { name: '係の状態' });
-    expect(roomArt()).toContain('room-night');
+    expect(roomArt()).toContain('room-back-night');
   });
 
   it('テーマ「ライト」なら OS がダークでも昼の絵', async () => {
@@ -280,16 +280,16 @@ describe('AIオフィス: 部屋の絵はテーマの選択に従う', () => {
     localStorage.setItem('juhacchu-ai:theme', 'light');
     renderOffice();
     await screen.findByRole('list', { name: '係の状態' });
-    expect(roomArt()).toContain('room-day');
+    expect(roomArt()).toContain('room-back-day');
   });
 
   it('テーマ「OSに合わせる」なら OS に従い、OS の変化にもすぐ追従する', async () => {
     const setOsDark = stubOsScheme(false);
     renderOffice();
     await screen.findByRole('list', { name: '係の状態' });
-    expect(roomArt()).toContain('room-day');
+    expect(roomArt()).toContain('room-back-day');
     act(() => setOsDark(true));
-    expect(roomArt()).toContain('room-night');
+    expect(roomArt()).toContain('room-back-night');
   });
 });
 
@@ -528,7 +528,7 @@ describe('AIオフィス: 確認待ちの読み上げと素材の表記', () => 
   it('credits the pixel art', async () => {
     renderOffice();
     expect(
-      await screen.findByText('ドット絵素材: Pixel Office by 2dPig（CC0）'),
+      await screen.findByText('ドット絵素材: Pixel Agents（MIT）・Metro City by JIK-A-4（CC0）'),
     ).toBeInTheDocument();
   });
 

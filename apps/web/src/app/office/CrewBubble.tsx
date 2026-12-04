@@ -2,7 +2,7 @@ import { useId, type CSSProperties } from 'react';
 import { StateChip } from '../shared/ui/StateChip';
 import './CrewBubble.css';
 import type { CrewLayout } from './room-layout';
-import { bubbleWidth } from './room-layout';
+import { bubbleSize } from './room-layout';
 import type { DeskView } from './office-view';
 
 interface CrewBubbleProps {
@@ -15,28 +15,36 @@ interface CrewBubbleProps {
 function placement({ bubble }: CrewLayout): CSSProperties {
   return {
     '--bubble-x': `${bubble.left}px`,
-    '--bubble-y': `${bubble.bottom}px`,
-    '--bubble-width': `${bubbleWidth}px`,
+    '--bubble-y': `${bubble.top}px`,
+    '--bubble-width': `${bubbleSize.width}px`,
+    '--bubble-height': `${bubbleSize.height}px`,
+    '--tail-x': `${bubble.tail.x}px`,
   } as CSSProperties;
 }
 
 /**
  * 係の吹き出し (リストの 1 項目)。係名がネイティブのボタンで、押すと親が確認画面へ移るか、
  * 注文の一覧を開く。吹き出し全体を押せるよう、ボタンの当たりを項目いっぱいに広げている。
- * 部屋が狭いときは、キャラの絵 (avatar) 付きのカードになる。
+ * 部屋が狭いときは、正面向きの顔 (avatar) 付きのカードになる。
  */
 export function CrewBubble({ layout, view, onSelect }: CrewBubbleProps) {
-  const { sprite } = layout;
+  const { portrait } = layout;
   const chipId = useId();
   const textId = useId();
   return (
-    <li className="crew-bubble" data-status={view.status} style={placement(layout)}>
+    <li
+      className="crew-bubble"
+      data-status={view.status}
+      data-tail={layout.bubble.tail.direction}
+      data-others={view.others > 0 ? '' : undefined}
+      style={placement(layout)}
+    >
       <img
         className="crew-avatar"
-        src={sprite.src}
+        src={portrait.src}
         alt=""
-        width={sprite.width}
-        height={sprite.height}
+        width={portrait.width}
+        height={portrait.height}
       />
       <div className="crew-body">
         <div className="crew-head">

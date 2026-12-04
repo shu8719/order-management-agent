@@ -55,11 +55,10 @@
     background-color: var(--s-color-surface-raised);
     overflow: hidden;
 
-    /* 等倍の絵を横中央・上寄せで窓に入れ、顔だけを見せる */
+    /* 等倍の絵を (faceLeft, faceTop) ずらして窓に入れ、頭だけを見せる (ずらす量は StageProgress.tsx がインラインで渡す) */
     & img {
       display: block;
       max-inline-size: none;
-      margin-inline: auto;
       image-rendering: pixelated;
     }
   }

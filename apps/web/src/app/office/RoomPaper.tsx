@@ -1,11 +1,16 @@
 import { m } from 'motion/react';
+import type { CSSProperties } from 'react';
 import { paperArt } from './room-layout';
 import type { PaperPlacement } from './paper-plan';
 
 interface RoomPaperProps {
   placement: PaperPlacement;
   /** 部屋の上の位置 (px)。左上が原点 */
-  spot: { readonly left: number; readonly top: number; readonly tagSide: 'right' | 'left' };
+  spot: {
+    readonly left: number;
+    readonly top: number;
+    readonly tag: { readonly align: 'start' | 'end'; readonly top: number };
+  };
   /** 数字の札を付ける (山の先頭の紙だけ) */
   tagged: boolean;
   /** 重なりの順 (大きいほど手前) */
@@ -44,8 +49,8 @@ export function RoomPaper({ placement, spot, still, tagged, depth }: RoomPaperPr
       data-desk={desk}
       data-travel={duration}
       data-failed={failed}
-      data-tag-side={spot.tagSide}
-      style={{ zIndex: depth }}
+      data-tag-align={spot.tag.align}
+      style={{ zIndex: depth, '--tag-top': `${spot.tag.top}px` } as CSSProperties}
       initial={entered && !still ? { ...target, opacity: 0 } : false}
       animate={target}
       exit={{ opacity: 0, transition: { duration: 0 } }}

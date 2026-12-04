@@ -14,8 +14,10 @@
     container: room / inline-size;
   }
 
+  /* 重なりの順 (奥 → 人 → 手前 → 「!」→ 紙 → 吹き出し → 「動きを止める」)。部屋の中だけで完結させる (isolation) */
   .office-room-scene {
     position: relative;
+    isolation: isolate;
     inline-size: var(--room-width);
     block-size: var(--room-height);
   }
@@ -26,11 +28,30 @@
     image-rendering: pixelated;
   }
 
-  .room-background,
+  /* 部屋の絵は奥と手前の同じ大きさの 2 枚。人 (座った姿) はこの間に挟まる */
+  .room-back,
+  .room-front,
   .room-sprite {
     position: absolute;
     inset-block-start: var(--art-y, 0);
     inset-inline-start: var(--art-x, 0);
+  }
+
+  .room-back {
+    z-index: 0;
+  }
+
+  .room-sprite {
+    z-index: 1;
+
+    /* 絵は 2 コマの横並び (128×64 ×2)。枠 (64×128) に 1 コマ目だけを見せる。object-position のずらしでコマを変える */
+    object-fit: none;
+    object-position: 0 0;
+  }
+
+  .room-front {
+    z-index: 2;
+    pointer-events: none;
   }
 
   /* 確認待ちの机の上の「!」 (弾むのは繰り返しの小さな動きなので CSS) */
@@ -38,6 +59,7 @@
     position: absolute;
     inset-block-start: var(--art-y);
     inset-inline-start: var(--art-x);
+    z-index: 3;
     box-sizing: border-box;
     border: var(--s-border-width-thick) solid var(--s-color-outline);
     border-radius: var(--s-radius-xs);
@@ -52,8 +74,9 @@
     animation: room-hop 0.8s steps(1, end) infinite;
   }
 
+  /* タイピング: 2 コマをその場で切り替える (人を動かすと、手前の層とずれる)。止める・動きを減らす設定では data-typing が外れ、1 コマ目で止まる */
   .room-sprite[data-typing] {
-    animation: room-type 0.5s steps(1, end) infinite;
+    animation: room-type 0.5s steps(2, end) infinite;
   }
 
   .office-room[data-paused='true'] .room-alert {
@@ -64,6 +87,7 @@
   .room-papers {
     position: absolute;
     inset: 0;
+    z-index: 4;
     pointer-events: none;
   }
 
@@ -80,11 +104,12 @@
     image-rendering: pixelated;
   }
 
-  /* 札は紙の右下に付ける。課長の机は、右に置くと部屋からはみ出すので、紙の左に置く */
+  /* 札は先頭の紙のそばに付ける。位置は room-layout.ts の paperSpots の tag (--tag-top は紙の上端から札の上端まで、
+     data-tag-align は紙の左端 (start) か右端 (end、左へ伸びる) にそろえる) */
   .room-paper-tag {
     position: absolute;
-    inset-block-end: 0;
-    inset-inline-start: calc(100% + 2 * var(--s-border-width-thin));
+    inset-block-start: var(--tag-top);
+    inset-inline-start: 0;
     box-sizing: border-box;
     max-inline-size: var(--s-size-scene-tag-max);
     overflow: clip;
@@ -100,8 +125,8 @@
     white-space: nowrap;
   }
 
-  .room-paper[data-tag-side='left'] .room-paper-tag {
-    inset-inline: auto calc(100% + 2 * var(--s-border-width-thin));
+  .room-paper[data-tag-align='end'] .room-paper-tag {
+    inset-inline: auto 0;
   }
 
   /* 札の幅の予算は room-layout.ts の paperTag.maxWidth (60px) で、--s-size-scene-tag-max と同じ値。
@@ -120,6 +145,7 @@
     position: absolute;
     inset-block-start: var(--s-space-layout-xs);
     inset-inline-end: var(--s-space-layout-xs);
+    z-index: 6;
     display: flex;
     align-items: center;
     gap: var(--s-space-layout-xs);
@@ -154,14 +180,15 @@
   .crew-list {
     position: absolute;
     inset: 0;
+    z-index: 5;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
   @keyframes room-type {
-    50% {
-      translate: 0 -3px;
+    to {
+      object-position: -128px 0;
     }
   }
 

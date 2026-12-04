@@ -98,4 +98,4 @@
 ### 5.4 アイコンと絵
 
 - ナビとボタンのアイコンは Lucide (`lucide-react`、ISC ライセンス)。アイコンは飾りとして `aria-hidden` にし、ボタンやリンクの名前は文字で持たせる。
-- 部屋・キャラクター・紙 (注文書) はドット絵の PNG (`src/assets/office/`、Pixel Office by 2dPig、CC0)。1 ドット = 3px の等倍で `image-rendering: pixelated`、飾りなので `alt=""`。確認画面のせりふと段階の進み具合も同じ係の PNG を使い (表情の出し分けは無い)、状態は文字とチップで伝える。絵の色は SWEETIE 16 の中にあり、`--s-color-*` は 16 色だけ (E2E が検査する)。
+- 部屋・キャラクター・紙 (注文書) は、島型オフィスのドット絵の PNG (`src/assets/office/`。pixel-agents の家具・人の部品 (MIT) と Metro City by JIK-A-4 (CC0) をもとに `tools/pixel-office/build.py` が組み立てる。出典・色の置き換えは `tools/pixel-office/README.md`)。部屋は 768 × 624px で、1 ドット = 4px の等倍。奥 → 人 → 手前 → 紙 → 吹き出し → 「動きを止める」の順に重ね、人は奥と手前の間に挟まる (夜は奥と手前の両方を差し替える)。人の座った姿は 2 コマのタイピングで、`object-position` を `steps(2)` で切り替えて**その場で**替える (人を動かすと手前の層とずれる)。止める・動きを減らす設定では 1 コマ目で止まる。カードと確認画面 (せりふ・段階の進み具合の顔の窓 42 × 36px) には、1 ドット = 3px の正面向きの PNG (portrait) を使う (表情の出し分けは無い)。すべて `image-rendering: pixelated`、飾りなので `alt=""`。座標は `layout.json`、状態は文字とチップで伝える。吹き出しは 231 × 80px の固定で、「ほかN件」が付くときはひとことを 1 行にする。絵の色は SWEETIE 16 の中にあり、`--s-color-*` は 16 色だけ (E2E が検査する)。

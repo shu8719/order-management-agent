@@ -116,8 +116,9 @@ describe('注文の確認: 内容', () => {
     const image = speech.querySelector('img');
     expect(image).not.toBeNull();
     expect(image).toHaveAttribute('alt', '');
-    expect(image?.getAttribute('src')).toContain('crew-matching');
-    expect(image?.getAttribute('width')).toBe('45');
+    expect(image?.getAttribute('src')).toContain('crew-matching-portrait');
+    expect(image?.getAttribute('width')).toBe('42');
+    expect(image?.getAttribute('height')).toBe('84');
   });
 
   it('段階の進み具合の各係に、ドット絵の顔が飾りとして付く', async () => {
@@ -125,14 +126,19 @@ describe('注文の確認: 内容', () => {
     const progress = await screen.findByRole('list', { name: '段階の進み具合' });
     const sources = [...progress.querySelectorAll('img')].map((img) => img.getAttribute('src'));
     expect(sources).toHaveLength(5);
-    expect(sources[2]).toContain('crew-matching');
+    expect(sources[2]).toContain('crew-matching-portrait');
     expect([...progress.querySelectorAll('img')].every((img) => img.alt === '')).toBe(true);
-    // 顔 (目と口) が窓に入るよう、絵を上へずらす (照合係は 45×69 の絵を 12px 上へ、横は窓 42px の中央)
+    // 顔 (目と口) が窓 (42×36) に入るよう、正面の絵を layout.json の faceTop・faceLeft だけずらす
+    // (照合係・在庫係は 42×84 の絵を 15px 上へ、読取係は 45×90 の絵を 21px 上・2px 左へ)
     expect(progress.querySelectorAll('img')[2]).toHaveStyle({
-      marginBlockStart: '-12px',
+      marginBlockStart: '-15px',
+      marginInlineStart: '0px',
+    });
+    expect(progress.querySelectorAll('img')[3]).toHaveStyle({ marginBlockStart: '-15px' });
+    expect(progress.querySelectorAll('img')[1]).toHaveStyle({
+      marginBlockStart: '-21px',
       marginInlineStart: '-2px',
     });
-    expect(progress.querySelectorAll('img')[1]).toHaveStyle({ marginBlockStart: '-15px' });
   });
 
   it('SVG のキャラクター (Character) を読み込むファイルが無い', () => {

@@ -130,10 +130,11 @@ describe('OfficeRoom', () => {
     expect(onSelectManager).toHaveBeenCalledTimes(1);
   });
 
-  it('部屋の絵とキャラの絵は飾りで、昼夜は dark で切り替わる', () => {
+  it('部屋の絵とキャラの絵は飾りで、昼夜は dark で切り替わる (奥と手前の両方)', () => {
+    const idle = agentIds.map((agent) => agentState(agent, 'idle'));
     const { unmount } = render(
       <OfficeRoom
-        agents={agentIds.map((agent) => agentState(agent, 'idle'))}
+        agents={idle}
         manager={manager}
         onSelectAgent={vi.fn()}
         onSelectManager={vi.fn()}
@@ -142,14 +143,98 @@ describe('OfficeRoom', () => {
       />,
     );
     const images = screen.getAllByRole('presentation');
-    expect(images.length).toBeGreaterThanOrEqual(7);
+    expect(images.length).toBeGreaterThanOrEqual(8);
     expect(images.every((image) => image.getAttribute('alt') === '')).toBe(true);
-    expect(images.some((image) => image.getAttribute('src')?.includes('room-night'))).toBe(true);
-    expect(images.some((image) => image.getAttribute('src')?.includes('room-day'))).toBe(false);
+    const sources = images.map((image) => image.getAttribute('src') ?? '');
+    expect(sources.some((src) => src.includes('room-back-night'))).toBe(true);
+    expect(sources.some((src) => src.includes('room-front-night'))).toBe(true);
+    expect(sources.some((src) => /room-(back|front)-day/.test(src))).toBe(false);
     unmount();
     renderRoom();
-    const day = screen.getAllByRole('presentation').map((image) => image.getAttribute('src'));
-    expect(day.some((src) => src?.includes('room-day'))).toBe(true);
+    const day = screen.getAllByRole('presentation').map((image) => image.getAttribute('src') ?? '');
+    expect(day.some((src) => src.includes('room-back-day'))).toBe(true);
+    expect(day.some((src) => src.includes('room-front-day'))).toBe(true);
+    expect(day.some((src) => /room-(back|front)-night/.test(src))).toBe(false);
+  });
+
+  it('重なりの順: 奥 → 人 → 手前 → 紙 → 吹き出し → 「動きを止める」(DOM の順)', () => {
+    const waiting = agentState('matching', 'waiting', {
+      primary: orderSummary({
+        id: 'o1',
+        receiptNo: 1042,
+        stage: 'matching',
+        status: 'needs_review',
+      }),
+    });
+    const { container } = render(
+      <OfficeRoom
+        agents={agentIds.map((agent) =>
+          agent === 'matching' ? waiting : agentState(agent, 'idle'),
+        )}
+        manager={manager}
+        onSelectAgent={vi.fn()}
+        onSelectManager={vi.fn()}
+        summaries={[waiting.primary!]}
+        dark={false}
+      />,
+    );
+    const q = (selector: string) => container.querySelector(selector)!;
+    const order = [
+      q('.room-back'),
+      q('.room-sprite'),
+      q('.room-front'),
+      q('.room-papers'),
+      q('.crew-list'),
+      q('.room-pause'),
+    ];
+    order.slice(1).forEach((node, index) => {
+      expect(
+        order[index]!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING,
+        `${index + 1} 番目`,
+      ).toBeTruthy();
+    });
+    // 6 人ぶんの座った姿が、手前の層より先に並ぶ
+    const sprites = container.querySelectorAll('.room-sprite');
+    expect(sprites).toHaveLength(6);
+    expect(
+      sprites[5]!.compareDocumentPosition(q('.room-front')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('bubbles below the crew point up: 照合係・在庫係は人の下で、しっぽが上を向く。ほかは下向き', () => {
+    renderRoom();
+    const items = screen.getAllByRole('listitem');
+    const tails = items.map((item) => item.getAttribute('data-tail'));
+    expect(tails).toEqual(['down', 'down', 'up', 'up', 'down', 'down']);
+  });
+
+  it('portraits face the viewer: カードの顔は正面向きの絵 (6 人とも)', () => {
+    renderRoom();
+    const faces = screen
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('.crew-avatar')?.getAttribute('src') ?? '');
+    expect(faces).toHaveLength(6);
+    for (const [index, id] of [
+      'intake',
+      'extraction',
+      'matching',
+      'allocation',
+      'reply',
+      'manager',
+    ].entries()) {
+      expect(faces[index]).toContain(`crew-${id}-portrait`);
+    }
+  });
+
+  it('座った姿は 2 コマの絵を、その場で切り替えて使う (動かさない)', () => {
+    renderRoom();
+    const seats = [...document.querySelectorAll<HTMLImageElement>('.room-sprite')];
+    expect(seats).toHaveLength(6);
+    for (const seat of seats) {
+      expect(seat.getAttribute('src')).toContain('-seat');
+      expect(seat).toHaveAttribute('width', '64');
+      expect(seat).toHaveAttribute('height', '128');
+    }
   });
 
   it('作業中のキャラだけがタイピングし、確認待ちの係に「!」が出る。「動きを止める」でループが止まる', async () => {
