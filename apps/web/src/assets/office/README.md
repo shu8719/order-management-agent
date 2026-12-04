@@ -31,3 +31,5 @@ https://creativecommons.org/publicdomain/zero/1.0/ (表示の義務はないが�
 - 紙: `PixelOfficeAssets.png` の紙を 3 倍にして切り出した。
 
 ドットの形は元の素材のまま (にじませないよう `image-rendering: pixelated` で表示する)。
+
+`crew-sprites.ts` (係ごとの絵の大きさ・顔の窓の位置) がここにあるのは、lint の境界のため。shared/ は feature と素材に、feature は他の feature に依存できないので、部屋 (office) と確認画面 (order-review) の両方が読めるのは `src/assets/` だけになる。

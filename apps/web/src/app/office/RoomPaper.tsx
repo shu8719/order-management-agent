@@ -23,15 +23,15 @@ const steps8 = (progress: number) => Math.floor(progress * stepFrames) / stepFra
 // 8 コマの全フレーム記録をやり直して確かめる)。
 const mainThread = () => undefined;
 
+/** 札の文字数がこれ以上 (5 桁の受付番号) なら、小さい字にして paperTag.maxWidth に収める */
+const compactTagLength = 6;
+
 /**
  * 部屋の上の紙 (注文書) と受付番号の札 (#1041)。机の位置へ Motion の animate で移る
  * (部屋は 1 つの座標なので layoutId は使わない)。動きは 8 コマの段階つき。
  * 色・余白・枠は CSS、Motion には位置と透明度だけを任せる。
  * data-* は、紙が今どの机にいて、どれだけかけて移ったかを確かめるためのもの。
  */
-/** 札の文字数がこれ以上 (5 桁の受付番号) なら、小さい字にして paperTag.maxWidth に収める */
-const compactTagLength = 6;
-
 export function RoomPaper({ placement, spot, still, tagged, depth }: RoomPaperProps) {
   const { receiptNo, desk, failed, entered } = placement;
   const tagText = `#${receiptNo}`;

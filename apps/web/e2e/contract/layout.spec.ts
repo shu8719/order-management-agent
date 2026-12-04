@@ -37,19 +37,33 @@ test.describe('office room @contract', () => {
 test('5 桁の受付番号の札も、paperTag.maxWidth (48px) に収まる', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('img[src*="room-"]')).toBeVisible();
-  const widths = await page.evaluate(() =>
-    ['#1042', '#10000', '#99999'].map((text) => {
+  // 部屋の紙 (.room-paper) の中に、札を足して測る。紙が無ければ測れないので失敗させる
+  await expect(page.locator('.room-paper').first()).toBeAttached();
+  const { budget, widths } = await page.evaluate(() => {
+    const host = document.querySelector('.room-paper');
+    if (!host) throw new Error('.room-paper が無い');
+    const widths = ['#1042', '#10000', '#99999'].map((text) => {
       const tag = document.createElement('span');
       tag.className = 'room-paper-tag';
       tag.textContent = text;
       if (text.length >= 6) tag.dataset['compact'] = 'true';
-      document.querySelector('.room-paper, .crew-list')?.append(tag);
+      host.append(tag);
       const width = tag.getBoundingClientRect().width;
       tag.remove();
       return width;
-    }),
-  );
-  for (const width of widths) expect(width).toBeLessThanOrEqual(48);
+    });
+    const probe = document.createElement('div');
+    probe.style.inlineSize = 'var(--s-size-scene-tag-max)';
+    document.body.append(probe);
+    const budget = probe.getBoundingClientRect().width;
+    probe.remove();
+    return { budget, widths };
+  });
+  expect(budget, '--s-size-scene-tag-max は paperTag.maxWidth').toBe(48);
+  for (const width of widths) {
+    expect(width).toBeGreaterThan(0);
+    expect(width).toBeLessThanOrEqual(48);
+  }
 });
 
 // 画面の並びは、AIオフィスの幅 (コンテナ) で変わる。部屋の絵の幅 (772px = 768px + 枠) より狭ければ、

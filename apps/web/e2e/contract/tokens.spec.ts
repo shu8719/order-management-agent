@@ -37,6 +37,7 @@ const pairs: readonly Pair[] = [
   { fg: 'nav-focus', bg: 'nav-bg', min: 3 },
   // AIオフィス: 確認待ちの「!」、失敗の印、確認待ちの件数と待ち時間、パネルのリンク
   { fg: 'outline', bg: 'state-waiting', min: 4.5 },
+  { fg: 'text-inverse', bg: 'outline', min: 4.5 },
   { fg: 'text-inverse', bg: 'danger', min: 4.5 },
   { fg: 'state-waiting-text', bg: 'surface-raised', min: 4.5 },
   { fg: 'primary-strong', bg: 'surface-raised', min: 4.5 },

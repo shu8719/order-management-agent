@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import type { OrderSummary } from '../shared/data/data-source';
 import type { AgentId } from '../shared/domain/agent-state';
 import { stageProgress, type StageState } from '../shared/domain/review-detail';
@@ -19,12 +18,24 @@ interface StageProgressProps {
   status: OrderSummary['status'];
 }
 
-/** 係のドット絵の顔 (等倍の絵の上の方だけを窓から見せる)。飾りで、状態は文字とチップで伝える */
+/** 顔の窓の幅 (px)。StageProgress.css の .stage-progress-face の内側の幅 (枠を除く) と同じ値 */
+const faceWindowWidth = 42;
+
+/** 係のドット絵の顔 (等倍の絵を上へずらし、目と口を窓から見せる)。飾りで、状態は文字とチップで伝える */
 function StageFace({ agent }: { agent: AgentId }) {
   const sprite = crewSprites[agent];
   return (
     <span className="stage-progress-face">
-      <img src={sprite.src} alt="" width={sprite.width} height={sprite.height} />
+      <img
+        src={sprite.src}
+        alt=""
+        width={sprite.width}
+        height={sprite.height}
+        style={{
+          marginBlockStart: -sprite.faceTop,
+          marginInlineStart: -Math.ceil((sprite.width - faceWindowWidth) / 2),
+        }}
+      />
     </span>
   );
 }
@@ -37,12 +48,7 @@ export function StageProgress({ stage, status }: StageProgressProps) {
   return (
     <ol className="stage-progress" aria-label="段階の進み具合">
       {stageProgress(stage, status).map(({ stage: agent, state }) => (
-        <li
-          key={agent}
-          className="stage-progress-item"
-          data-state={state}
-          style={{ '--agent-color': `var(--s-color-agent-${agent})` } as CSSProperties}
-        >
+        <li key={agent} className="stage-progress-item" data-state={state}>
           <StageFace agent={agent} />
           <span className="stage-progress-name">
             {agentLabels[agent].name}

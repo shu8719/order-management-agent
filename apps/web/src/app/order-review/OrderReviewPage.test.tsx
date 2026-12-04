@@ -127,6 +127,12 @@ describe('注文の確認: 内容', () => {
     expect(sources).toHaveLength(5);
     expect(sources[2]).toContain('crew-matching');
     expect([...progress.querySelectorAll('img')].every((img) => img.alt === '')).toBe(true);
+    // 顔 (目と口) が窓に入るよう、絵を上へずらす (照合係は 45×69 の絵を 12px 上へ、横は窓 42px の中央)
+    expect(progress.querySelectorAll('img')[2]).toHaveStyle({
+      marginBlockStart: '-12px',
+      marginInlineStart: '-2px',
+    });
+    expect(progress.querySelectorAll('img')[1]).toHaveStyle({ marginBlockStart: '-15px' });
   });
 
   it('SVG のキャラクター (Character) を読み込むファイルが無い', () => {

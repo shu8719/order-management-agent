@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from 'react';
+import { useId } from 'react';
 import type { AgentId } from '../shared/domain/agent-state';
 import { agentLabels } from '../shared/ui/agent-labels';
 import { crewSprites } from '../../assets/office/crew-sprites';
@@ -16,11 +16,7 @@ export function ReviewSpeech({ agent, speech }: ReviewSpeechProps) {
   const { name } = agentLabels[agent];
   const sprite = crewSprites[agent];
   return (
-    <figure
-      className="review-speech"
-      aria-labelledby={captionId}
-      style={{ '--agent-color': `var(--s-color-agent-${agent})` } as CSSProperties}
-    >
+    <figure className="review-speech" aria-labelledby={captionId}>
       <img
         className="review-speech-character"
         src={sprite.src}
