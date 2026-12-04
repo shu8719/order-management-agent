@@ -199,3 +199,89 @@ def test_messy_sheets_never_crash() -> None:
     assert unreadable_rows  # 負の数・小数など
     assert all(n > sheet.header_row for n in unreadable_rows)
     assert all(reason for _, _, reason in sheet.unreadable)
+
+
+def _rezip(data: bytes, replace: dict[str, bytes]) -> bytes:
+    import zipfile
+
+    out = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(data)) as zin,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
+        for item in zin.infolist():
+            zout.writestr(item.filename, replace.get(item.filename, zin.read(item.filename)))
+    return out.getvalue()
+
+
+def _simple_xlsx() -> bytes:
+    def build(wb: Workbook) -> None:
+        ws = wb.active
+        assert ws is not None
+        ws.append(["品番", "在庫数"])
+        for i in range(50):
+            ws.append([f"P-{i}", i])
+
+    return _xlsx(build)
+
+
+def test_truncated_sheet_xml_is_rejected_not_raised() -> None:
+    import zipfile
+
+    data = _simple_xlsx()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        sheet = z.read("xl/worksheets/sheet1.xml")
+    broken = _rezip(data, {"xl/worksheets/sheet1.xml": sheet[: len(sheet) // 2]})
+    with pytest.raises(ParseRejected) as exc:
+        parse_inventory_file(broken, "z.xlsx", EMPTY)
+    assert exc.value.code == "unsupported_type"
+
+
+def test_xlsx_expanded_size_cap() -> None:
+    import zipfile
+
+    data = _simple_xlsx()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        sheet = z.read("xl/worksheets/sheet1.xml")
+    bomb = _rezip(data, {"xl/worksheets/sheet1.xml": sheet + b" " * (51 * 1024 * 1024)})
+    assert len(bomb) < 5 * 1024 * 1024
+    with pytest.raises(ParseRejected) as exc:
+        parse_inventory_file(bomb, "z.xlsx", EMPTY)
+    assert exc.value.code == "too_large"
+
+
+def test_xlsx_too_many_rows_and_wide_rows() -> None:
+    def many(wb: Workbook) -> None:
+        ws = wb.active
+        assert ws is not None
+        ws.append(["品番", "在庫数"])
+        for i in range(20_001):
+            ws.append([f"P-{i}", 1])
+
+    with pytest.raises(ParseRejected) as exc:
+        parse_inventory_file(_xlsx(many), "z.xlsx", EMPTY)
+    assert exc.value.code == "too_many_rows"
+
+    def wide(wb: Workbook) -> None:
+        ws = wb.active
+        assert ws is not None
+        ws.append(["品番", "在庫数"])
+        ws.append(["P-1", 5])
+        ws["XFD3"] = "far away"
+
+    sheet = parse_inventory_file(_xlsx(wide), "z.xlsx", EMPTY)
+    assert sheet.rows == [(2, "P-1", 5)]
+
+
+def test_bad_quantity_does_not_reserve_code() -> None:
+    sheet = parse_inventory_file("品番,在庫数\nP-1,abc\nP-1,5\n".encode(), "z.csv", EMPTY)
+    assert [u[0] for u in sheet.unreadable] == [2]
+    assert sheet.rows == [(3, "P-1", 5)]
+
+
+def test_quantity_above_int4_is_unreadable() -> None:
+    text = "品番,在庫数\nP-1,2147483647\nP-2,2147483648\nP-3,99999999999999\n"
+    sheet = parse_inventory_file(text.encode(), "z.csv", EMPTY)
+    assert sheet.rows == [(2, "P-1", 2147483647)]
+    assert [u[0] for u in sheet.unreadable] == [3, 4]
+    assert all("大きすぎ" in u[2] for u in sheet.unreadable)

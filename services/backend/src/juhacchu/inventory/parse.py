@@ -23,6 +23,10 @@ MAX_ROWS = 20_000
 HEADER_SEARCH_ROWS = 20
 # 空行ばかりが続く Excel で止まらなくならないための、読む行数の上限
 MAX_SCANNED_ROWS = 200_000
+# 展開後の大きさ（zip の各ファイルの合計）と、1行で読む列数の上限
+MAX_EXPANDED_BYTES = 50 * 1024 * 1024
+MAX_COLUMNS = 200
+MAX_QUANTITY = 2_147_483_647  # DB の integer の上限
 
 CODE_HEADERS = ("品番", "品目コード", "コード", "code")
 QUANTITY_HEADERS = ("在庫数", "在庫", "現在庫", "数量", "qty")
@@ -93,28 +97,48 @@ def _read_csv(data: bytes) -> Grid:
 
 
 def _read_xlsx(data: bytes, sheet_name: str | None) -> tuple[Grid, str]:
+    # 圧縮前の大きさの合計を先に見る（5MB の上限は圧縮後なので、展開爆弾を防げない）
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            expanded = sum(i.file_size for i in z.infolist())
+    except Exception:
+        raise ParseRejected("unsupported_type") from None
+    if expanded > MAX_EXPANDED_BYTES:
+        raise ParseRejected("too_large")
+    # openpyxl は読み取り専用だと遅延して読むので、開く処理と行の読み出しを一緒に守る。
+    # 壊れたファイルは、どの例外でも「読めない形式」にする（500 にしない）。
     try:
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    except (zipfile.BadZipFile, KeyError, ValueError, OSError):
+        try:
+            names = list(wb.sheetnames)
+            if not names:
+                raise ParseRejected("empty")
+            if sheet_name is None:
+                name = names[0]
+            elif sheet_name in names:
+                name = sheet_name
+            else:
+                raise ParseRejected("no_header")
+            grid: Grid = []
+            filled = 0
+            rows = wb[name].iter_rows(max_col=MAX_COLUMNS, values_only=True)
+            for i, row in enumerate(rows, start=1):
+                if i > MAX_SCANNED_ROWS:
+                    raise ParseRejected("too_many_rows")
+                cells: list[Cell] = list(row)
+                if _is_blank(cells):
+                    continue  # 空行は読み飛ばす（行番号は i のまま）
+                filled += 1
+                if filled > MAX_ROWS + HEADER_SEARCH_ROWS:
+                    raise ParseRejected("too_many_rows")
+                grid.append((i, cells))
+            return grid, name
+        finally:
+            wb.close()
+    except ParseRejected:
+        raise
+    except Exception:
         raise ParseRejected("unsupported_type") from None
-    try:
-        names = list(wb.sheetnames)
-        if not names:
-            raise ParseRejected("empty")
-        if sheet_name is None:
-            name = names[0]
-        elif sheet_name in names:
-            name = sheet_name
-        else:
-            raise ParseRejected("no_header")
-        grid: Grid = []
-        for i, row in enumerate(wb[name].iter_rows(values_only=True), start=1):
-            if i > MAX_SCANNED_ROWS:
-                raise ParseRejected("too_many_rows")
-            grid.append((i, list(row)))
-        return grid, name
-    finally:
-        wb.close()
 
 
 def _label(s: str) -> str:
@@ -157,16 +181,21 @@ def _locate_header(grid: Grid, column_map: ColumnMap) -> tuple[int, int, int]:
     raise ParseRejected("no_header")
 
 
+def _limited(n: int) -> tuple[int | None, str]:
+    return (n, "") if n <= MAX_QUANTITY else (None, "在庫数が大きすぎます")
+
+
 def _parse_quantity(cell: Cell) -> tuple[int | None, str]:
     """(在庫数, 読めないときの理由)"""
     if isinstance(cell, bool):
         return None, "在庫数が数ではありません"
-    if isinstance(cell, int):
-        return (cell, "") if cell >= 0 else (None, "在庫数が負の数です")
-    if isinstance(cell, float):
-        if not cell.is_integer():
+    if isinstance(cell, int | float):
+        if isinstance(cell, float) and not cell.is_integer():
             return None, "在庫数が小数です"
-        return (int(cell), "") if cell >= 0 else (None, "在庫数が負の数です")
+        n = int(cell)
+        if n < 0:
+            return None, "在庫数が負の数です"
+        return _limited(n)
     s = unicodedata.normalize("NFKC", _text(cell))
     if not s:
         return None, "在庫数が空です"
@@ -177,7 +206,7 @@ def _parse_quantity(cell: Cell) -> tuple[int | None, str]:
         if re.fullmatch(r"\d*\.\d+", s):
             return None, "在庫数が小数です"
         return None, "在庫数が数として読めません"
-    return int(m.group(1).replace(",", "")), ""
+    return _limited(int(m.group(1).replace(",", "")))
 
 
 def _raw(cells: list[Cell]) -> str:
@@ -202,6 +231,7 @@ def _interpret(grid: Grid, sheet: str | None, column_map: ColumnMap) -> ParsedSh
         if not code:
             unreadable.append((row_no, _raw(cells), "品番が空です"))
             continue
+        # 在庫数が読めない行は、その品番を「使った」ことにしない（後の行が読めれば採る）
         qty, reason = _parse_quantity(qty_cell)
         if qty is None:
             unreadable.append((row_no, _raw(cells), reason))
