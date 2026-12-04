@@ -443,12 +443,13 @@ def _same_name_pair(m: M) -> tuple[UUID, UUID]:
 
 
 @pytest.mark.parametrize(
-    ("unit", "price", "chosen"),
-    [("本", None, "P-1001"), ("箱", None, "P-1013"), ("本", 12, "P-1001"), ("箱", 1100, "P-1013")],
+    ("unit", "price", "chosen", "other"),
+    [("本", 12, "P-1001", "P-1013"), ("箱", 1100, "P-1013", "P-1001")],
 )
-def test_same_name_products_are_told_apart_by_unit(
-    m: M, unit: str, price: int | None, chosen: str
+def test_same_name_products_are_told_apart_by_unit_and_price(
+    m: M, unit: str, price: int, chosen: str, other: str
 ) -> None:
+    """単位と単価の両方が合う品番が1件だけなら決める。もう1つの品番も候補に残す（人が見比べる）。"""
     piece, box = _same_name_pair(m)
     m.reach_matching((None, f" {BOLT} ", 10, price), units=[f"{unit} "])
 
@@ -457,9 +458,55 @@ def test_same_name_products_are_told_apart_by_unit(
     assert m.world.order().review_reasons == []
     [line] = m.lines()
     assert line.product_id == {"P-1001": piece, "P-1013": box}[chosen]
-    assert [c["code"] for c in line.match_candidates] == [chosen]
+    assert _candidates(line) == [(chosen, 1.0), (other, 1.0)]
     assert m.runs()[0].output["lines"][0]["method"] == "name"
     assert m.llm.embed_calls == []
+
+
+def test_same_name_products_are_not_told_apart_by_unit_alone(m: M) -> None:
+    """単価の無い明細は、単位が1つの品番にだけ合っても決めない（単位だけで黙って決めない）。
+    ベクトル検索に回し、上位3件に入らなかった同じ品名の品番も候補に足す（類似度の高い順の後ろに）。"""
+    piece = m.product("P-1001", BOLT, unit="本", unit_price=12, vector=vec(0.70))
+    m.product("P-1013", BOLT, unit="箱", unit_price=1100, vector=vec(0.807, -1))
+    m.product("P-1008", "六角ボルト M10x30", unit="本", unit_price=20, vector=vec(0.765, 1, 2))
+    m.product("P-1009", "六角ボルト M8x35", unit="本", unit_price=14, vector=vec(0.75, 1, 3))
+    q = query_text(None, BOLT)
+    m.llm.add_vectors({q: QUERY})
+    m.reach_matching((None, BOLT, 10, None), units=["本"])
+
+    assert m.world.deliver_next() == "committed"
+
+    assert m.query_calls() == [[q]]
+    assert m.world.order().review_reasons == [UNDECIDED_1]
+    [line] = m.lines()
+    assert line.product_id is None
+    assert _candidates(line) == [
+        ("P-1013", 0.807),
+        ("P-1008", 0.765),
+        ("P-1009", 0.75),
+        ("P-1001", 0.7),
+    ]
+    assert line.match_candidates[3]["product_id"] == str(piece)
+    out = m.runs()[0].output["lines"][0]
+    assert out["method"] == "undecided"
+    assert [c["code"] for c in out["candidates"]] == ["P-1013", "P-1008", "P-1009", "P-1001"]
+
+
+def test_vector_decision_keeps_same_name_products_in_candidates(m: M) -> None:
+    """ベクトル検索で決めても、上位3件に入らなかった同じ品名の品番を候補に足す。"""
+    m.product("P-1001", BOLT, unit="本", unit_price=12, vector=vec(0.60))
+    box = m.product("P-1013", BOLT, unit="箱", unit_price=1100, vector=vec(0.95, -1))
+    m.product("P-1008", "六角ボルト M10x30", unit="本", unit_price=20, vector=vec(0.70, 1, 2))
+    m.product("P-1009", "六角ボルト M8x35", unit="本", unit_price=14, vector=vec(0.65, 1, 3))
+    m.llm.add_vectors({query_text(None, BOLT): QUERY})
+    m.reach_matching((None, BOLT, 10, None), units=[None])
+
+    assert m.world.deliver_next() == "committed"
+
+    [line] = m.lines()
+    assert line.product_id == box
+    assert [c for c, _ in _candidates(line)] == ["P-1013", "P-1008", "P-1009", "P-1001"]
+    assert m.runs()[0].output["lines"][0]["method"] == "vector"
 
 
 @pytest.mark.parametrize(
@@ -467,10 +514,19 @@ def test_same_name_products_are_told_apart_by_unit(
     [
         (None, None),  # 単位が読めていない
         ("ケース", None),  # どちらの単位とも違う
+        ("本", None),  # 単位は1つに合うが、単価が無い（単位だけでは決めない）
+        ("箱", None),
         ("本", 15),  # 単位は1つに合うが、単価がその品番と違う
         ("本", 1100),  # 単価は箱に合うが、単位は本
     ],
-    ids=["no_unit", "other_unit", "price_differs", "price_of_the_other"],
+    ids=[
+        "no_unit",
+        "other_unit",
+        "unit_alone_piece",
+        "unit_alone_box",
+        "price_differs",
+        "price_of_the_other",
+    ],
 )
 def test_same_name_products_not_told_apart_still_need_review(
     m: M, unit: str | None, price: int | None

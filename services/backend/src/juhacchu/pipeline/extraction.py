@@ -126,7 +126,8 @@ def _positive_int(value: int | None) -> int | None:
     return value if value is not None and 0 < value <= INT_MAX else None
 
 
-# 値が無ければ止めない項目（紙に印字されていないことがふつうにある）
+# 値が無ければ止めない項目（紙に印字されていないことがふつうにある）。単価は、注文のどの行にも
+# 単価が無いとき（単価の欄が無い書式）だけ。ほかの行に単価があれば、空の単価は読み落としとみなす
 _OPTIONAL = frozenset({"raw_code", "unit_price"})
 
 # 品名の末尾の括弧書き（半角・全角の ( ) [ ] と【 】）
@@ -151,8 +152,9 @@ def clean(out: ExtractionOutput, threshold: float) -> Clean:
 
     行番号は AI の `line_no` を信じず、並び順で 1 から振る。数量・単価が範囲外（0 以下・大きすぎる）
     なら空にして確認に回す。日付は文字列を自分で読み、読めなければ空にして確認に回す。
-    値の無い品番・単価は確かめない（印字されていない欄）。品名の末尾に読んだ品番と同じ括弧書きが
-    あれば品名から除く。
+    値の無い品番は確かめない（印字されていない欄）。値の無い単価は、注文のどの行にも単価が無い
+    ときだけ確かめず、ほかの行に単価があれば確信度に依らず確かめる（単価の欄がある注文の読み落とし）。
+    品名の末尾に読んだ品番と同じ括弧書きがあれば品名から除く。
     """
     reasons: list[str] = []
     try:
@@ -170,16 +172,19 @@ def clean(out: ExtractionOutput, threshold: float) -> Clean:
     if not out.lines:
         reasons.append(NO_LINES)
     lines: list[CleanLine] = []
+    priced = any(line.unit_price.value is not None for line in out.lines)
+    optional = _OPTIONAL - {"unit_price"} if priced else _OPTIONAL
     for n, line in enumerate(out.lines, start=1):
         quantity = _positive_int(line.quantity.value)
         unit_price_raw = line.unit_price.value
         unit_price = _positive_int(unit_price_raw)
         bad_price = unit_price_raw is not None and unit_price is None
-        # 値の無い品番・単価（印字なし）は確かめない。確信度も残さない（画面が「低め」と出さない）
+        # 値の無い品番・単価（印字なし。単価は注文に単価が1つも無いとき）は確かめない。確信度も
+        # 残さない（画面が「低め」と出さない）
         read = {
             f: v
             for f in _FIELD_LABEL
-            if (v := getattr(line, f)).value is not None or f not in _OPTIONAL
+            if (v := getattr(line, f)).value is not None or f not in optional
         }
         for name, label in _FIELD_LABEL.items():
             field: ReadValue[Any] | None = read.get(name)
@@ -188,7 +193,7 @@ def clean(out: ExtractionOutput, threshold: float) -> Clean:
             elif field is not None and (
                 field.confidence < threshold
                 or (name == "raw_name" and field.value is None)
-                or (name == "unit_price" and bad_price)
+                or (name == "unit_price" and (bad_price or field.value is None))
             ):
                 reasons.append(LOW_CONFIDENCE.format(subject=f"{n}行目の{label}"))
         lines.append(

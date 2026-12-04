@@ -355,19 +355,36 @@ def _blank(value: object = None, confidence: float = 0.0) -> dict[str, object]:
 
 
 def test_unprinted_code_and_price_are_not_flagged() -> None:
-    """品番・単価の欄が無い・空の行で、AI が value null・確信度 0 を返しても止めない
-    （品番は品名で照合し、単価の確かめは単価があるときだけ）。"""
+    """品番の欄が空の行・単価の欄が無い注文（どの行にも単価が無い）で、AI が value null・
+    確信度 0 を返しても止めない（品番は品名で照合し、単価の確かめは単価があるときだけ）。"""
     data = _clean_json()
     data["lines"][0]["raw_code"] = _blank()
     data["lines"][0]["unit_price"] = _blank()
     data["lines"][1]["raw_code"] = _blank(confidence=0.3)
+    data["lines"][1]["unit_price"] = _blank(confidence=0.4)
     cleaned = _cleaned(data)
     assert cleaned.reasons == []
     first, second = cleaned.lines
-    assert (first.raw_code, first.unit_price, second.raw_code) == (None, None, None)
+    assert (first.raw_code, first.unit_price) == (None, None)
+    assert (second.raw_code, second.unit_price) == (None, None)
     # 値の無い品番・単価の確信度は残さない（画面が「確信度が低め」と出さないように）
     assert first.confidence == {"raw_name": 0.95, "quantity": 0.95, "unit": 0.95}
-    assert set(second.confidence) == {"raw_name", "quantity", "unit", "unit_price"}
+    assert set(second.confidence) == {"raw_name", "quantity", "unit"}
+
+
+@pytest.mark.parametrize("confidence", [0.0, 0.99])
+def test_missing_price_is_flagged_when_another_line_has_a_price(confidence: float) -> None:
+    """単価のある行がほかにある注文（単価の欄がある）で、単価が空の行は止める（確信度に依らず）。
+    品番は今のまま: 空の品番は止めない。"""
+    data = _clean_json()
+    data["lines"][0]["unit_price"] = _blank(confidence=confidence)
+    data["lines"][0]["raw_code"] = _blank()
+    cleaned = _cleaned(data)
+    assert cleaned.reasons == ["1行目の単価が読み取りにくいため、確かめてください。"]
+    first, second = cleaned.lines
+    assert (first.unit_price, second.unit_price) == (None, data["lines"][1]["unit_price"]["value"])
+    assert first.confidence["unit_price"] == confidence
+    assert "raw_code" not in first.confidence
 
 
 def test_printed_code_and_price_with_low_confidence_are_still_flagged() -> None:
