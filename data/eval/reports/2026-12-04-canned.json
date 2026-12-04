@@ -272,6 +272,7 @@
         "output_tokens": 0,
         "cost": 0.0,
         "unknown_runs": 0,
+        "unknown_tokens": 0,
         "unrecorded_failed": 0
       },
       {
@@ -284,6 +285,7 @@
         "output_tokens": 0,
         "cost": 0.0,
         "unknown_runs": 0,
+        "unknown_tokens": 0,
         "unrecorded_failed": 0
       },
       {
@@ -296,6 +298,7 @@
         "output_tokens": 0,
         "cost": 0.0,
         "unknown_runs": 0,
+        "unknown_tokens": 0,
         "unrecorded_failed": 0
       }
     ],

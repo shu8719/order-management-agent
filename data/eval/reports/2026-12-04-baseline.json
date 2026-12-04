@@ -280,6 +280,7 @@
         "output_tokens": 1676,
         "cost": 0.022001500000000007,
         "unknown_runs": 0,
+        "unknown_tokens": 0,
         "unrecorded_failed": 0
       },
       {
@@ -292,6 +293,7 @@
         "output_tokens": 115231,
         "cost": 1.219083,
         "unknown_runs": 0,
+        "unknown_tokens": 0,
         "unrecorded_failed": 5
       },
       {
@@ -304,6 +306,7 @@
         "output_tokens": 0,
         "cost": 3.2699999999999995e-05,
         "unknown_runs": 0,
+        "unknown_tokens": 0,
         "unrecorded_failed": 0
       },
       {
@@ -316,6 +319,7 @@
         "output_tokens": 793,
         "cost": 0.00152075,
         "unknown_runs": 0,
+        "unknown_tokens": 0,
         "unrecorded_failed": 0
       }
     ],
