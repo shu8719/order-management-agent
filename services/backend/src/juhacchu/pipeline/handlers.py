@@ -28,7 +28,7 @@ class StageUsage:
     """AI を使った段階の、使ったモデルとトークン数（評価と費用計算に使う）。"""
 
     model: str
-    input_tokens: int
+    input_tokens: int | None  # 分からなければ None（埋め込みの応答に数が無いとき）
     output_tokens: int
 
 

@@ -1,0 +1,46 @@
+{
+  "file": "C009-slip.pdf",
+  "customer_code": "C009",
+  "order_number": "C0092026121383DCEF09",
+  "issue_date": "2026-12-13",
+  "requested_date": "2026-12-26",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-1004",
+      "raw_name": "皿ネジ M5x20",
+      "quantity": 200,
+      "unit": "本",
+      "unit_price": 9,
+      "code_printed": true
+    },
+    {
+      "line_no": 2,
+      "product_code": "P-2002",
+      "raw_name": "BRG 6205ZZ",
+      "quantity": 3,
+      "unit": "個",
+      "unit_price": 560,
+      "code_printed": true
+    },
+    {
+      "line_no": 3,
+      "product_code": "P-3012",
+      "raw_name": "アルミ放熱フィン 150角",
+      "quantity": 120,
+      "unit": "個",
+      "unit_price": 3600,
+      "code_printed": true
+    }
+  ],
+  "variations": [
+    "name_abbrev",
+    "template:slip",
+    "dpi:300",
+    "skew:+1.9",
+    "noise",
+    "fade"
+  ],
+  "template": "slip",
+  "skew_deg": 1.9
+}

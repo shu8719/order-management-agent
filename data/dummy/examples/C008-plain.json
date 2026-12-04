@@ -1,0 +1,127 @@
+{
+  "file": "C008-plain.pdf",
+  "customer_code": "C008",
+  "order_number": "No.83DCEF002",
+  "issue_date": "2026-12-11",
+  "requested_date": "2027-01-06",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-1003",
+      "raw_name": "六角ナット M8",
+      "quantity": 24,
+      "unit": "個",
+      "unit_price": 6,
+      "code_printed": true
+    },
+    {
+      "line_no": 2,
+      "product_code": "P-2012",
+      "raw_name": "Oリング P-22",
+      "quantity": 1,
+      "unit": "個",
+      "unit_price": 38,
+      "code_printed": true
+    },
+    {
+      "line_no": 3,
+      "product_code": "P-3010",
+      "raw_name": "特注スペーサー φ30 L12",
+      "quantity": 2,
+      "unit": "個",
+      "unit_price": 960,
+      "code_printed": false
+    },
+    {
+      "line_no": 4,
+      "product_code": "P-2002",
+      "raw_name": "ベアリング 6205ZZ",
+      "quantity": 100,
+      "unit": "個",
+      "unit_price": 560,
+      "code_printed": false
+    },
+    {
+      "line_no": 5,
+      "product_code": "P-2007",
+      "raw_name": "リニアブッシュ LM12UU",
+      "quantity": 24,
+      "unit": "個",
+      "unit_price": 1180,
+      "code_printed": false
+    },
+    {
+      "line_no": 6,
+      "product_code": "P-1006",
+      "raw_name": "六角穴付きボルト M6x25",
+      "quantity": 50,
+      "unit": "本",
+      "unit_price": 15,
+      "code_printed": true
+    },
+    {
+      "line_no": 7,
+      "product_code": "P-3003",
+      "raw_name": "ステンレス取付板 t3 100x200",
+      "quantity": 200,
+      "unit": "枚",
+      "unit_price": 2400,
+      "code_printed": true
+    },
+    {
+      "line_no": 8,
+      "product_code": "P-2009",
+      "raw_name": "ベアリング 6204ZZ",
+      "quantity": 2,
+      "unit": "箱",
+      "unit_price": 4500,
+      "code_printed": true
+    },
+    {
+      "line_no": 9,
+      "product_code": "P-3004",
+      "raw_name": "特注スペーサー φ30 L10",
+      "quantity": 100,
+      "unit": "個",
+      "unit_price": 950,
+      "code_printed": false
+    },
+    {
+      "line_no": 10,
+      "product_code": "P-1004",
+      "raw_name": "皿ネジ M5x20",
+      "quantity": 50,
+      "unit": "本",
+      "unit_price": 9,
+      "code_printed": false
+    },
+    {
+      "line_no": 11,
+      "product_code": "P-1008",
+      "raw_name": "六角ボルト M10x30",
+      "quantity": 120,
+      "unit": "本",
+      "unit_price": 20,
+      "code_printed": true
+    },
+    {
+      "line_no": 12,
+      "product_code": "P-1013",
+      "raw_name": "六角ボルト M8x30",
+      "quantity": 100,
+      "unit": "箱",
+      "unit_price": 1100,
+      "code_printed": false
+    }
+  ],
+  "variations": [
+    "empty_code",
+    "date_no_year",
+    "template:plain",
+    "dpi:300",
+    "skew:+1.9",
+    "fade"
+  ],
+  "template": "plain",
+  "skew_deg": 1.9
+}

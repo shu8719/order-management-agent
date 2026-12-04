@@ -17,6 +17,7 @@ import re
 import sys
 import time
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -102,6 +103,20 @@ def change_separator(s: str, style: int) -> str:
     return re.sub(r"(?<=[A-Za-z0-9]) (?=\d)", "-", s)
 
 
+def format_date(d: date, style: str) -> str:
+    """紙に印字する日付。真の値は常に ISO の完全な日付で、ここは見た目だけ。"""
+    if style == "wareki":
+        year = d.year - 2018  # 令和（2019年が元年。生成器の日付は2020年以降）
+        return f"令和{year}年{d.month}月{d.day}日"
+    if style == "slash":
+        return f"{d.year}/{d.month:02d}/{d.day:02d}"
+    if style == "noyear":
+        return f"{d.month}月{d.day}日"
+    if style == "noyear_slash":
+        return f"{d.month}/{d.day}"
+    return f"{d.year}年{d.month}月{d.day}日"
+
+
 # ---- 1枚ぶんの計画 -------------------------------------------------------
 
 
@@ -113,9 +128,15 @@ def plan_item(
     issue_from: date,
     hand_available: bool = False,
     template: str | None = None,
+    customer_code: str | None = None,
 ) -> Plan:
     rng = random.Random(f"{seed}/{index}")
-    cust = rng.choice(masters.customers)
+    cust = rng.choice(masters.customers)  # 指定があっても引く（後の乱数の並びを変えない）
+    if customer_code is not None:
+        cust = next(c for c in masters.customers if c["code"] == customer_code)
+    style = templates.CUSTOMER_STYLES.get(cust["code"], templates.DEFAULT_STYLE)
+    has_code = "code" in style.columns
+    has_price = "price" in style.columns
     issue = issue_from + timedelta(days=rng.randrange(0, ISSUE_WINDOW_DAYS))
     wanted = issue + timedelta(days=rng.randrange(7, 31))
     n = rng.randint(1, 12)
@@ -123,14 +144,11 @@ def plan_item(
     variations: list[str] = []
 
     name_flags = {
-        "name_fullwidth": rng.random() < 0.25,
-        "name_abbrev": rng.random() < 0.3,
-        "name_separator": rng.random() < 0.3,
+        "name_fullwidth": rng.random() < style.p_fullwidth,
+        "name_abbrev": rng.random() < style.p_abbrev,
+        "name_separator": rng.random() < style.p_separator,
     }
-    sep_style = rng.randrange(4)
-    empty_flag = rng.random() < 0.4
     hand_flag = hand_available and rng.random() < 0.5
-    no_year = rng.random() < 0.4
 
     printed: list[templates.PrintedLine] = []
     lines: list[dict[str, Any]] = []
@@ -142,21 +160,21 @@ def plan_item(
             name = abbreviate(name)
             applied.add("name_abbrev")
         if name_flags["name_separator"] and rng.random() < 0.7:
-            changed = change_separator(name, sep_style)
+            changed = change_separator(name, style.sep_style)
             if changed != name:
                 name = changed
                 applied.add("name_separator")
         if name_flags["name_fullwidth"] and rng.random() < 0.7 and to_fullwidth(name) != name:
             name = to_fullwidth(name)
             applied.add("name_fullwidth")
-        empty = empty_flag and (rng.random() < 0.5 or (i == n and empties == 0))
+        empty = has_code and rng.random() >= style.code_rate
         empties += empty
         qty = rng.choice(QUANTITIES)
         price = int(p["unit_price"])
         printed.append(
             templates.PrintedLine(
                 line_no=i,
-                code="" if empty else p["code"],
+                code="" if empty or not has_code else p["code"],
                 name=name,
                 quantity=qty,
                 unit=p["unit"],
@@ -171,30 +189,30 @@ def plan_item(
                 "raw_name": name,
                 "quantity": qty,
                 "unit": p["unit"],
-                "unit_price": price,
-                "code_printed": not empty,
+                "unit_price": price if has_price else None,  # 単価の欄が無い書式では紙に無い
+                "code_printed": has_code and not empty,
             }
         )
     variations += sorted(applied)
     if empties:
         variations.append("empty_code")
+    if not has_code:
+        variations.append("no_code_column")
+    if not has_price:
+        variations.append("no_price_column")
     if hand_flag:
         variations.append("hand_quantity")
 
-    if no_year:
-        printed_wanted = rng.choice(
-            (f"{wanted.month}月{wanted.day}日", f"{wanted.month}/{wanted.day}")
-        )
+    printed_wanted = format_date(wanted, style.date_style)
+    if style.date_style.startswith("noyear"):
         variations.append("date_no_year")
-    else:
-        printed_wanted = rng.choice(
-            (
-                f"{wanted.year}年{wanted.month}月{wanted.day}日",
-                f"{wanted.year}/{wanted.month:02d}/{wanted.day:02d}",
-            )
-        )
+    elif style.date_style == "wareki":
+        variations.append("date_wareki")
+    printed_issue = format_date(
+        issue, "kanji" if style.date_style.startswith("noyear") else style.date_style
+    )
 
-    tmpl = template or rng.choice(sorted(templates.TEMPLATES))
+    tmpl = template or style.layout
     if tmpl not in templates.TEMPLATES:
         raise KeyError(f"unknown template: {tmpl}")
     dpi = rng.choice(DPIS)
@@ -212,16 +230,19 @@ def plan_item(
 
     phone = cust["fax"] or f"0{rng.choice((6, 72, 3))}-0000-{rng.randrange(10000):04d}"
     token = f"{zlib.crc32(str(seed).encode()):08X}"[:6]  # 別の seed の注文番号とぶつからないように
-    order_number = f"{cust['code']}-{issue:%Y%m%d}-{token}-{index + 1:03d}"
+    order_number = style.order_number.format(
+        cust=cust["code"], ymd=f"{issue:%Y%m%d}", token=token, n=index + 1
+    )
     order = templates.Order(
         customer_code=cust["code"],
         customer_name=cust["name"],
         phone=phone,
         email=cust["email"],
         order_number=order_number,
-        issue_date=f"{issue.year}年{issue.month}月{issue.day}日",
+        issue_date=printed_issue,
         requested_date=printed_wanted,
         lines=tuple(printed),
+        style=style,
     )
     truth = {
         "customer_code": cust["code"],
@@ -230,6 +251,8 @@ def plan_item(
         "requested_date": wanted.isoformat(),
         "lines": lines,
         "variations": variations,
+        "template": tmpl,
+        "skew_deg": skew,
     }
     return Plan(order, truth, tmpl, dpi, skew, blur, noise, fade)
 
@@ -276,7 +299,10 @@ def generate(
     issue_from: date,
     template: str | None = None,
     masters: Masters | None = None,
+    customers: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
+    """`customers` を渡すと、i 枚目の取引先を `customers[i % len(customers)]` にする
+    （評価の組で取引先ごとの枚数をそろえるため）。省くと乱数で選ぶ。"""
     if template is not None and template not in templates.TEMPLATES:
         raise KeyError(f"unknown template: {template}")
     masters = masters or load_masters()
@@ -290,6 +316,7 @@ def generate(
             issue_from=issue_from,
             hand_available=hand_font is not None,
             template=template,
+            customer_code=customers[i % len(customers)] if customers else None,
         )
         name = f"order-{i + 1:04d}"
         pages = render(plan, font, hand_font, seed, i)

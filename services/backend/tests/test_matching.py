@@ -3,6 +3,7 @@
 
 import json
 import math
+from collections.abc import Callable, Sequence
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -10,10 +11,10 @@ import pytest
 from conftest import MakeTenant, World
 from sqlalchemy import Engine, Row, text
 
+from juhacchu.llm.port import EmbedResult, EmbedTask
 from juhacchu.pipeline.build import build_handlers
 from juhacchu.pipeline.handlers import PASSTHROUGH_HANDLERS
 from juhacchu.pipeline.matching import (
-    MATCH_MARGIN_MIN,
     document_text,
     query_text,
 )
@@ -63,6 +64,7 @@ class M:
         name: str,
         *,
         unit_price: int | None = None,
+        unit: str = "個",
         vector: list[float] | None = None,
         tenant_id: UUID | None = None,
     ) -> UUID:
@@ -73,10 +75,53 @@ class M:
             return c.execute(
                 text(
                     "INSERT INTO products (tenant_id, code, name, unit, unit_price, kind)"
-                    " VALUES (:t, :c, :n, '個', :p, 'stock') RETURNING id"
+                    " VALUES (:t, :c, :n, :u, :p, 'stock') RETURNING id"
                 ),
-                {"t": tenant_id or self.world.tenant_id, "c": code, "n": name, "p": unit_price},
+                {
+                    "t": tenant_id or self.world.tenant_id,
+                    "c": code,
+                    "n": name,
+                    "u": unit,
+                    "p": unit_price,
+                },
             ).scalar_one()
+
+    def criteria(self, **values: float) -> None:
+        """会社の設定の確認の基準を変える（書かない項目は既定値）。"""
+        with self.db.begin() as c:
+            c.execute(
+                text("UPDATE tenants SET settings = CAST(:s AS jsonb) WHERE id = :t"),
+                {"s": json.dumps({"review_criteria": values}), "t": self.world.tenant_id},
+            )
+
+    def during_embed(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        task: EmbedTask,
+        call: int,
+        action: Callable[[], None],
+    ) -> None:
+        """`task` の埋め込みの `call` 回目の呼び出しの間（応答を返す前）に `action` を起こす。"""
+        original = self.llm.embed
+        seen = 0
+
+        def embed(
+            *,
+            model: str,
+            texts: Sequence[str],
+            task: EmbedTask,
+            timeout_seconds: float | None = None,
+        ) -> EmbedResult:
+            nonlocal seen
+            result = original(model=model, texts=texts, task=task, timeout_seconds=timeout_seconds)
+            if task == hooked:
+                seen += 1
+                if seen == call:
+                    action()
+            return result
+
+        hooked = task
+        monkeypatch.setattr(self.llm, "embed", embed)
 
     def embedded(self, product_id: UUID) -> Row[Any]:
         with self.db.connect() as c:
@@ -87,10 +132,14 @@ class M:
 
     # ---- 注文 ----
 
-    def reach_matching(self, *lines: tuple[str | None, str, int | None, int | None]) -> None:
+    def reach_matching(
+        self,
+        *lines: tuple[str | None, str, int | None, int | None],
+        units: Sequence[str | None] | None = None,
+    ) -> None:
         """アップロードし、受付・読取（素通り）を済ませ、明細と取引先を入れて照合の task を待つ。
 
-        明細は (品番, 品名, 数量, 単価)。
+        明細は (品番, 品名, 数量, 単価)。単位は `units`（行ごと。省けばすべて「個」）。
         """
         w = self.world
         w.upload()
@@ -107,7 +156,7 @@ class M:
                     text(
                         "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_code,"
                         " raw_name, quantity, unit, unit_price)"
-                        " VALUES (:t, :o, :n, :c, :name, :q, '個', :p)"
+                        " VALUES (:t, :o, :n, :c, :name, :q, :u, :p)"
                     ),
                     {
                         "t": w.tenant_id,
@@ -116,6 +165,7 @@ class M:
                         "c": code,
                         "name": name,
                         "q": qty,
+                        "u": units[n - 1] if units is not None else "個",
                         "p": price,
                     },
                 )
@@ -263,7 +313,7 @@ def test_vector_match_decides_when_clear(m: M) -> None:
     # 埋め込みのモデルとトークン数（呼び出しの合計）を残す
     assert (run.model, run.input_tokens, run.output_tokens) == (EMBED_MODEL, 30, 0)
     assert run.input["model"] == EMBED_MODEL
-    assert run.input["match_margin_min"] == MATCH_MARGIN_MIN == 0.05
+    assert run.input["match_margin_min"] == 0.05  # 会社の設定の既定値
     assert run.output["lines"][0]["method"] == "vector"
 
 
@@ -287,6 +337,225 @@ def test_close_candidates_need_review(m: M) -> None:
     assert line.product_id is None
     assert _candidates(line) == [("P-1001", 0.8), ("P-1006", 0.78), ("P-1003", 0.5)]
     assert set(line.match_candidates[0]) == {"product_id", "code", "name", "score"}
+
+
+def test_margin_of_exactly_the_minimum_decides(m: M) -> None:
+    """1位と2位の差がちょうど基準（0.05）なら決める（float4 の誤差で 0.0499… になっても）。"""
+    m.criteria(match_margin_min=0.05)
+    bolt = m.product("P-1001", "六角ボルト M8x30", vector=vec(0.85))
+    m.product("P-1006", "六角穴付きボルト M6x25", vector=vec(0.80, -1))
+    m.llm.add_vectors({query_text(None, "ボルト"): QUERY})
+    m.reach_matching((None, "ボルト", 10, None))
+
+    m.world.deliver_next()
+
+    assert m.world.order().review_reasons == []
+    assert m.lines()[0].product_id == bolt
+
+
+def test_decision_uses_unrounded_similarity(m: M) -> None:
+    """判断は丸める前の類似度で行う（保存する候補の類似度だけ小数4桁に丸める）。
+
+    差 0.04996 は丸めると 0.0500、類似度 0.49996 は丸めると 0.5000 になるが、どちらも決めない。"""
+    m.criteria(match_margin_min=0.05, match_similarity_min=0.5)
+    m.product("P-1001", "六角ボルト M8x30", vector=vec(0.85))
+    m.product("P-1006", "六角穴付きボルト M6x25", vector=vec(0.80004, -1))
+    # 2行目は別の向き（軸 3）で比べる: ベアリングだけが 0.49996、ほかは 0
+    bearing = [0.0] * DIM
+    bearing[3], bearing[4] = 0.49996, math.sqrt(1 - 0.49996**2)
+    axis3 = [0.0] * DIM
+    axis3[3] = 1.0
+    m.product("P-2001", "ベアリング 6204ZZ", vector=bearing)
+    m.llm.add_vectors({query_text(None, "ボルト"): QUERY, query_text(None, "軸受"): axis3})
+    m.reach_matching((None, "ボルト", 10, None), (None, "軸受", 10, None))
+
+    m.world.deliver_next()
+
+    assert m.world.order().review_reasons == [
+        UNDECIDED_1,
+        "2行目の品番を決めきれませんでした。候補から選んでください。",
+    ]
+    first, second = m.lines()
+    assert [(c["code"], c["score"]) for c in first.match_candidates[:2]] == [
+        ("P-1001", 0.85),
+        ("P-1006", 0.8),
+    ]
+    assert (second.product_id, second.match_candidates[0]["code"]) == (None, "P-2001")
+    assert second.match_candidates[0]["score"] == 0.5
+
+
+def test_margin_is_a_tenant_setting(m: M) -> None:
+    """1位と2位の差の基準は会社の設定（`review_criteria.match_margin_min`、既定 0.05）。"""
+    m.criteria(match_margin_min=0.01)
+    bolt = m.product("P-1001", "六角ボルト M8x30", vector=vec(0.80))
+    m.product("P-1006", "六角穴付きボルト M6x25", vector=vec(0.78, -1))
+    m.llm.add_vectors({query_text(None, "ボルト"): QUERY})
+    m.reach_matching((None, "ボルト", 10, None))
+
+    m.world.deliver_next()
+
+    assert m.world.order().review_reasons == []
+    assert m.lines()[0].product_id == bolt
+    assert m.runs()[0].input["match_margin_min"] == 0.01
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "line"),
+    [
+        # 正規化した品番が2件と一致（品名はどちらとも違う）
+        (("P-1001", "六角ボルト M8x30"), ("p-1001", "六角ボルト（箱）"), ("P-1001", "ボルト")),
+        # 品名が2件と一致（同じ品名の品番が2つ）
+        (
+            ("P-1001", "六角ボルト M8x30"),
+            ("P-1013", "六角ボルト M8x30"),
+            (None, "六角ボルト M8x30"),
+        ),
+    ],
+    ids=["two_codes", "two_names"],
+)
+def test_two_exact_matches_go_to_vector_search(
+    m: M, first: tuple[str, str], second: tuple[str, str], line: tuple[str | None, str]
+) -> None:
+    chosen = m.product(*first, vector=vec(0.95))
+    m.product(*second, vector=vec(0.70, -1))
+    q = query_text(*line)
+    m.llm.add_vectors({q: QUERY})
+    m.reach_matching((*line, 10, None))
+
+    m.world.deliver_next()
+
+    assert m.query_calls() == [[q]]
+    assert m.lines()[0].product_id == chosen
+    assert m.runs()[0].output["lines"][0]["method"] == "vector"
+
+
+# ---- 同じ品名の品番が2つ（評価の原因3） ----
+
+BOLT = "六角ボルト M8x30"
+
+
+def _same_name_pair(m: M) -> tuple[UUID, UUID]:
+    """同じ品名で単位・単価の違う品番2つ（本 12円・箱 1100円）。埋め込みは箱が少し上。"""
+    piece = m.product("P-1001", BOLT, unit="本", unit_price=12, vector=vec(0.802))
+    box = m.product("P-1013", BOLT, unit="箱", unit_price=1100, vector=vec(0.807, -1))
+    m.product("P-1008", "六角ボルト M10x30", unit="本", unit_price=20, vector=vec(0.765, 1, 2))
+    return piece, box
+
+
+@pytest.mark.parametrize(
+    ("unit", "price", "chosen", "other"),
+    [("本", 12, "P-1001", "P-1013"), ("箱", 1100, "P-1013", "P-1001")],
+)
+def test_same_name_products_are_told_apart_by_unit_and_price(
+    m: M, unit: str, price: int, chosen: str, other: str
+) -> None:
+    """単位と単価の両方が合う品番が1件だけなら決める。もう1つの品番も候補に残す（人が見比べる）。"""
+    piece, box = _same_name_pair(m)
+    m.reach_matching((None, f" {BOLT} ", 10, price), units=[f"{unit} "])
+
+    assert m.world.deliver_next() == "committed"
+
+    assert m.world.order().review_reasons == []
+    [line] = m.lines()
+    assert line.product_id == {"P-1001": piece, "P-1013": box}[chosen]
+    assert _candidates(line) == [(chosen, 1.0), (other, 1.0)]
+    assert m.runs()[0].output["lines"][0]["method"] == "name"
+    assert m.llm.embed_calls == []
+
+
+def test_same_name_products_are_not_told_apart_by_unit_alone(m: M) -> None:
+    """単価の無い明細は、単位が1つの品番にだけ合っても決めない（単位だけで黙って決めない）。
+    ベクトル検索に回し、上位3件に入らなかった同じ品名の品番も候補に足す（類似度の高い順の後ろに）。"""
+    piece = m.product("P-1001", BOLT, unit="本", unit_price=12, vector=vec(0.70))
+    m.product("P-1013", BOLT, unit="箱", unit_price=1100, vector=vec(0.807, -1))
+    m.product("P-1008", "六角ボルト M10x30", unit="本", unit_price=20, vector=vec(0.765, 1, 2))
+    m.product("P-1009", "六角ボルト M8x35", unit="本", unit_price=14, vector=vec(0.75, 1, 3))
+    q = query_text(None, BOLT)
+    m.llm.add_vectors({q: QUERY})
+    m.reach_matching((None, BOLT, 10, None), units=["本"])
+
+    assert m.world.deliver_next() == "committed"
+
+    assert m.query_calls() == [[q]]
+    assert m.world.order().review_reasons == [UNDECIDED_1]
+    [line] = m.lines()
+    assert line.product_id is None
+    assert _candidates(line) == [
+        ("P-1013", 0.807),
+        ("P-1008", 0.765),
+        ("P-1009", 0.75),
+        ("P-1001", 0.7),
+    ]
+    assert line.match_candidates[3]["product_id"] == str(piece)
+    out = m.runs()[0].output["lines"][0]
+    assert out["method"] == "undecided"
+    assert [c["code"] for c in out["candidates"]] == ["P-1013", "P-1008", "P-1009", "P-1001"]
+
+
+def test_vector_decision_keeps_same_name_products_in_candidates(m: M) -> None:
+    """ベクトル検索で決めても、上位3件に入らなかった同じ品名の品番を候補に足す。"""
+    m.product("P-1001", BOLT, unit="本", unit_price=12, vector=vec(0.60))
+    box = m.product("P-1013", BOLT, unit="箱", unit_price=1100, vector=vec(0.95, -1))
+    m.product("P-1008", "六角ボルト M10x30", unit="本", unit_price=20, vector=vec(0.70, 1, 2))
+    m.product("P-1009", "六角ボルト M8x35", unit="本", unit_price=14, vector=vec(0.65, 1, 3))
+    m.llm.add_vectors({query_text(None, BOLT): QUERY})
+    m.reach_matching((None, BOLT, 10, None), units=[None])
+
+    assert m.world.deliver_next() == "committed"
+
+    [line] = m.lines()
+    assert line.product_id == box
+    assert [c for c, _ in _candidates(line)] == ["P-1013", "P-1008", "P-1009", "P-1001"]
+    assert m.runs()[0].output["lines"][0]["method"] == "vector"
+
+
+@pytest.mark.parametrize(
+    ("unit", "price"),
+    [
+        (None, None),  # 単位が読めていない
+        ("ケース", None),  # どちらの単位とも違う
+        ("本", None),  # 単位は1つに合うが、単価が無い（単位だけでは決めない）
+        ("箱", None),
+        ("本", 15),  # 単位は1つに合うが、単価がその品番と違う
+        ("本", 1100),  # 単価は箱に合うが、単位は本
+    ],
+    ids=[
+        "no_unit",
+        "other_unit",
+        "unit_alone_piece",
+        "unit_alone_box",
+        "price_differs",
+        "price_of_the_other",
+    ],
+)
+def test_same_name_products_not_told_apart_still_need_review(
+    m: M, unit: str | None, price: int | None
+) -> None:
+    _same_name_pair(m)
+    m.llm.add_vectors({query_text(None, BOLT): QUERY})
+    m.reach_matching((None, BOLT, 10, price), units=[unit])
+
+    assert m.world.deliver_next() == "committed"
+
+    order = m.world.order()
+    assert (order.stage, order.status) == ("matching", "needs_review")
+    assert order.review_reasons == [UNDECIDED_1]
+    [line] = m.lines()
+    assert line.product_id is None
+    assert _candidates(line) == [("P-1013", 0.807), ("P-1001", 0.802), ("P-1008", 0.765)]
+    assert m.runs()[0].output["lines"][0]["method"] == "undecided"
+
+
+def test_same_unit_on_both_same_name_products_still_needs_review(m: M) -> None:
+    m.product("P-1001", BOLT, unit="本", unit_price=12, vector=vec(0.802))
+    m.product("P-1013", BOLT, unit="本", unit_price=1100, vector=vec(0.807, -1))
+    m.llm.add_vectors({query_text(None, BOLT): QUERY})
+    m.reach_matching((None, BOLT, 10, None), units=["本"])
+
+    m.world.deliver_next()
+
+    assert m.world.order().review_reasons == [UNDECIDED_1]
+    assert m.lines()[0].product_id is None
 
 
 def test_low_similarity_needs_review(m: M) -> None:
@@ -373,6 +642,31 @@ def test_matching_keeps_human_chosen_product(m: M, operator_engine: Engine) -> N
     assert m.runs()[-1].output["lines"] == [
         {"line_no": 1, "method": "locked", "product_id": str(chosen), "candidates": []}
     ]
+
+
+def test_human_chosen_line_still_gets_quantity_and_price_checks(m: M) -> None:
+    """人が選んだ品番（`product_locked`）の明細も、数量と単価を確かめる。"""
+    bolt = m.product("P-1001", "六角ボルト M8x30", unit_price=12)
+    m.past_order(m.customer_id, "confirmed", (bolt, 10))
+    m.reach_matching((None, "知らない品名", 50, 15))
+    with m.db.begin() as c:
+        c.execute(
+            text(
+                "UPDATE order_lines SET product_id = :p, product_locked = true WHERE order_id = :o"
+            ),
+            {"p": bolt, "o": m.world.order_id},
+        )
+
+    m.world.deliver_next()
+
+    assert m.world.order().review_reasons == [
+        "1行目の数量が、この取引先のいつもの量（平均 10）より"
+        "大きく外れています。確かめてください。",
+        "1行目の単価が品番マスタ（12円）と違います。確かめてください。",
+    ]
+    assert m.llm.embed_calls == []
+    [line] = m.lines()
+    assert (line.product_id, line.product_locked) == (bolt, True)
 
 
 # ---- 異常 ----
@@ -541,6 +835,101 @@ def test_embedding_failure_retries_then_fails(m: M) -> None:
     assert last.outcome == "failed"
     assert "embedding API unavailable" in last.error
     assert m.lines()[0].product_id is None
+
+
+def test_embedding_batch_saving_nothing_retries_the_stage(
+    m: M, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1回の埋め込みの保存が0件（呼び出しの間に品名が変わった）なら、一部だけ埋め込まれた品番で
+    探さずに、段階を再試行にする。次の配信で、変わった品番を埋め込み直してから探す。"""
+    w = m.world
+    w.deps.settings = w.deps.settings.model_copy(update={"embedding_batch_size": 1})
+    m.product("P-1001", "六角ボルト M8x30", vector=vec(0.60))
+    washer = m.product("P-1002", "ステンレスワッシャー M8", vector=vec(0.70, -1))
+    m.llm.add_vectors(
+        {"P-1002 平ワッシャー M8": vec(0.95, -1), query_text(None, "ワッシャー"): QUERY}
+    )
+
+    def rename() -> None:
+        with m.db.begin() as c:
+            c.execute(
+                text("UPDATE products SET name = '平ワッシャー M8' WHERE id = :p"), {"p": washer}
+            )
+
+    m.during_embed(monkeypatch, "document", 2, rename)
+    m.reach_matching((None, "ワッシャー", 10, None))
+
+    assert w.deliver_next() == "retry"
+    assert m.query_calls() == []  # 一部だけ埋め込まれた品番では探さない
+    assert m.lines()[0].product_id is None
+    w.clock.advance(1)
+    assert w.deliver_next() == "committed"
+
+    assert m.document_calls() == [
+        ["P-1001 六角ボルト M8x30"],
+        ["P-1002 ステンレスワッシャー M8"],
+        ["P-1002 平ワッシャー M8"],
+    ]
+    assert m.embedded(washer).embedded_text == "P-1002 平ワッシャー M8"
+    assert m.lines()[0].product_id == washer
+
+
+def test_candidate_added_after_reading_the_master_is_kept(
+    m: M, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """読んだ時点の品番の一覧に無い品番がベクトル検索で見つかっても、候補から落とさない
+    （品番・品名・単価は検索の問い合わせで取る）。単価の確かめもその品番で行う。"""
+    m.product("P-1001", "六角ボルト M8x30", vector=vec(0.60))
+    added: list[UUID] = []
+
+    def add_product() -> None:
+        with m.db.begin() as c:
+            added.append(
+                c.execute(
+                    text(
+                        "INSERT INTO products (tenant_id, code, name, unit, unit_price, kind,"
+                        " embedding, embedded_text) VALUES (:t, 'P-1099', '新しいボルト', '個',"
+                        " 30, 'stock', CAST(:e AS vector), 'P-1099 新しいボルト') RETURNING id"
+                    ),
+                    {"t": m.world.tenant_id, "e": json.dumps(vec(0.95, -1))},
+                ).scalar_one()
+            )
+
+    m.during_embed(monkeypatch, "query", 1, add_product)
+    m.llm.add_vectors({query_text(None, "ボルト"): QUERY})
+    m.reach_matching((None, "ボルト", 10, 25))
+
+    m.world.deliver_next()
+
+    [line] = m.lines()
+    assert line.product_id == added[0]
+    assert line.match_candidates[0] == {
+        "product_id": str(added[0]),
+        "code": "P-1099",
+        "name": "新しいボルト",
+        "score": 0.95,
+    }
+    assert m.world.order().review_reasons == [
+        "1行目の単価が品番マスタ（30円）と違います。確かめてください。"
+    ]
+
+
+def test_embedding_tokens_unknown_are_recorded_as_null(m: M) -> None:
+    """埋め込みの応答にトークン数が無ければ、0 ではなく null を残す（費用は「不明」）。"""
+    llm = ScriptedLlm(embed_tokens_per_text=None)
+    m.world.deps.handlers = {
+        **PASSTHROUGH_HANDLERS,
+        Stage.matching: build_handlers(m.world.deps, llm)[Stage.matching],
+    }
+    m.llm = llm
+    m.product("P-1001", "六角ボルト M8x30", vector=vec(0.95))
+    m.llm.add_vectors({query_text(None, "ボルト"): QUERY})
+    m.reach_matching((None, "ボルト", 10, None))
+
+    m.world.deliver_next()
+
+    [run] = m.runs()
+    assert (run.model, run.input_tokens, run.output_tokens) == (EMBED_MODEL, None, 0)
 
 
 # ---- 会社の分離 ----

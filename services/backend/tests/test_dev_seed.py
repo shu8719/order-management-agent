@@ -48,9 +48,9 @@ def test_seed_dev_is_idempotent(operator_engine: Engine, monkeypatch: pytest.Mon
         "suzuki@example.com": "admin",
         "takahashi@example.com": "viewer",
     }
-    assert customers == 5
-    assert products == 20
-    assert inventory == 14
+    assert customers == 10
+    assert products == 40
+    assert inventory == 28
     assert inbound == 5
     assert set(identity.passwords.values()) == {DEV_PASSWORD}
     assert len(identity.passwords) == 3

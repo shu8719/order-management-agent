@@ -11,30 +11,69 @@ describe('確認の基準のフォーム', () => {
   const criteria = {
     extraction_confidence_min: 0.85,
     match_similarity_min: 0.5,
+    match_margin_min: 0.05,
     quantity_ratio_max: 5,
   };
 
   it('割合を % にして入力欄に出す', () => {
-    expect(criteriaFieldsOf(criteria)).toEqual({ confidence: '85', similarity: '50', ratio: '5' });
+    expect(criteriaFieldsOf(criteria)).toEqual({
+      confidence: '85',
+      similarity: '50',
+      margin: '5',
+      ratio: '5',
+    });
+  });
+
+  it('1位と2位の差は小数1桁の % まで出す (0.035 は 3.5)', () => {
+    expect(criteriaFieldsOf({ ...criteria, match_margin_min: 0.035 }).margin).toBe('3.5');
+    expect(criteriaFieldsOf({ ...criteria, match_margin_min: 0.004 }).margin).toBe('0.4');
   });
 
   it('入力欄の値を割合に戻す', () => {
-    expect(criteriaOf({ confidence: '90', similarity: '45', ratio: '3.5' })).toEqual({
+    expect(
+      criteriaOf({ confidence: '90', similarity: '45', margin: '3', ratio: '3.5' }, criteria),
+    ).toEqual({
       extraction_confidence_min: 0.9,
       match_similarity_min: 0.45,
+      match_margin_min: 0.03,
       quantity_ratio_max: 3.5,
+    });
+    expect(
+      criteriaOf({ confidence: '85', similarity: '50', margin: '0.7', ratio: '5' }, criteria)
+        ?.match_margin_min,
+    ).toBe(0.007);
+  });
+
+  it('変えていない欄は、元の値をそのまま残す (表示で丸めた分を書き戻さない)', () => {
+    const precise = {
+      extraction_confidence_min: 0.855,
+      match_similarity_min: 0.505,
+      match_margin_min: 0.0355,
+      quantity_ratio_max: 5,
+    };
+    const fields = criteriaFieldsOf(precise);
+    expect(fields).toEqual({ confidence: '86', similarity: '51', margin: '3.6', ratio: '5' });
+    expect(criteriaOf(fields, precise)).toEqual(precise);
+    expect(criteriaOf({ ...fields, confidence: '90' }, precise)).toEqual({
+      ...precise,
+      extraction_confidence_min: 0.9,
     });
   });
 
   it.each([
-    { confidence: '', similarity: '50', ratio: '5' },
-    { confidence: '101', similarity: '50', ratio: '5' },
-    { confidence: '85', similarity: '-1', ratio: '5' },
-    { confidence: '85.5', similarity: '50', ratio: '5' },
-    { confidence: '85', similarity: '50', ratio: '1' },
-    { confidence: '85', similarity: '50', ratio: '101' },
+    { confidence: '', similarity: '50', margin: '5', ratio: '5' },
+    { confidence: '101', similarity: '50', margin: '5', ratio: '5' },
+    { confidence: '85', similarity: '-1', margin: '5', ratio: '5' },
+    { confidence: '85.5', similarity: '50', margin: '5', ratio: '5' },
+    { confidence: '85', similarity: '50', margin: '', ratio: '5' },
+    { confidence: '85', similarity: '50', margin: '101', ratio: '5' },
+    { confidence: '85', similarity: '50', margin: '3.55', ratio: '5' },
+    { confidence: '85', similarity: '50', margin: '-0.1', ratio: '5' },
+    { confidence: '85', similarity: '50.5', margin: '5', ratio: '5' },
+    { confidence: '85', similarity: '50', margin: '5', ratio: '1' },
+    { confidence: '85', similarity: '50', margin: '5', ratio: '101' },
   ])('範囲の外や空なら null (%o)', (fields) => {
-    expect(criteriaOf(fields)).toBeNull();
+    expect(criteriaOf(fields, criteria)).toBeNull();
   });
 });
 

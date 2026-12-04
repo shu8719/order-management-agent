@@ -8,6 +8,7 @@ import { criteriaFieldsOf, criteriaOf, type CriteriaFields } from './settings-fo
 const labels = {
   confidence: '読み取りの確信度がこれより低ければ止める（%）',
   similarity: '品名の似ている度合いがこれより低ければ止める（%）',
+  margin: '照合の1位と2位の差がこれより小さければ止める（%）',
   ratio: '数量がいつもの何倍を超えたら止める',
 } as const;
 
@@ -53,7 +54,7 @@ function CriteriaForm({ initial }: { initial: TenantSettings }) {
   const dataSource = useDataSource();
   const [fields, setFields] = useState(criteriaFieldsOf(initial.review_criteria));
   const { saving, saved, error, save, edited } = useSaving();
-  const criteria = criteriaOf(fields);
+  const criteria = criteriaOf(fields, initial.review_criteria);
 
   function change(key: keyof CriteriaFields) {
     return (value: string) => {
@@ -91,6 +92,14 @@ function CriteriaForm({ initial }: { initial: TenantSettings }) {
         onChange={change('similarity')}
       />
       <NumberField
+        label={labels.margin}
+        value={fields.margin}
+        min={0}
+        max={100}
+        step={0.1}
+        onChange={change('margin')}
+      />
+      <NumberField
         label={labels.ratio}
         value={fields.ratio}
         min={1}
@@ -121,6 +130,7 @@ export function CriteriaSection({
           items={[
             [labels.confidence, `${fields.confidence}%`],
             [labels.similarity, `${fields.similarity}%`],
+            [labels.margin, `${fields.margin}%`],
             [labels.ratio, `${fields.ratio}倍`],
           ]}
         />

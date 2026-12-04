@@ -1,0 +1,53 @@
+{
+  "file": "C001-grid.pdf",
+  "customer_code": "C001",
+  "order_number": "C001-20270110-83DCEF-006",
+  "issue_date": "2027-01-10",
+  "requested_date": "2027-02-02",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-1006",
+      "raw_name": "六角穴付BT M6x25",
+      "quantity": 20,
+      "unit": "本",
+      "unit_price": 15,
+      "code_printed": true
+    },
+    {
+      "line_no": 2,
+      "product_code": "P-2010",
+      "raw_name": "BRG 6204LLU",
+      "quantity": 500,
+      "unit": "個",
+      "unit_price": 540,
+      "code_printed": true
+    },
+    {
+      "line_no": 3,
+      "product_code": "P-3001",
+      "raw_name": "アルミ固定ブラケット A型",
+      "quantity": 2,
+      "unit": "個",
+      "unit_price": 1250,
+      "code_printed": true
+    },
+    {
+      "line_no": 4,
+      "product_code": "P-3009",
+      "raw_name": "SUS取付板 t3 100x250",
+      "quantity": 1000,
+      "unit": "枚",
+      "unit_price": 2600,
+      "code_printed": true
+    }
+  ],
+  "variations": [
+    "name_abbrev",
+    "template:grid",
+    "dpi:250",
+    "skew:+2.1"
+  ],
+  "template": "grid",
+  "skew_deg": 2.1
+}

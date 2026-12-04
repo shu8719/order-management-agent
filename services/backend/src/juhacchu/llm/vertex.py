@@ -130,15 +130,20 @@ def parse_embed_response(
     if len(embeddings) != expected:
         raise LlmOutputError(f"expected {expected} embeddings, got {len(embeddings)}")
     vectors: list[list[float]] = []
-    tokens = 0
+    counts: list[int | None] = []
     for e in embeddings:
         values = e.values or []
         if len(values) != EMBED_DIM:
             raise LlmOutputError(f"embedding has {len(values)} dimensions, expected {EMBED_DIM}")
         vectors.append(list(values))
-        if e.statistics is not None and e.statistics.token_count is not None:
-            tokens += int(e.statistics.token_count)
-    usage = response.usage_metadata
-    if tokens == 0 and usage is not None and usage.prompt_token_count is not None:
+        stats = e.statistics
+        counts.append(
+            int(stats.token_count) if stats is not None and stats.token_count is not None else None
+        )
+    # 文ごとの数がそろっていればその合計、無ければ応答全体の数、どちらも無ければ不明（None）
+    tokens: int | None = None
+    if all(c is not None for c in counts):
+        tokens = sum(c for c in counts if c is not None)
+    elif (usage := response.usage_metadata) is not None and usage.prompt_token_count is not None:
         tokens = usage.prompt_token_count
     return EmbedResult(vectors, model, tokens)

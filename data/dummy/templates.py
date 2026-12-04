@@ -9,6 +9,8 @@
 - `order.lines` は印字する内容（`PrintedLine`）。正解は生成側が持つので、ここでは描くだけ。
 - 明細が多いときは `paginate(order.lines, 行数)` で1〜3ページに分ける（12行まで）。
 - 傾き・ノイズ・解像度は生成側が後から掛けるので、書式の関数は気にしなくてよい。
+- 取引先ごとの書き癖は `CUSTOMER_STYLES`（`Style`）。列の順・単価や品番の欄の有無・ラベル・
+  タイトルの位置は `order.style` から読む（1社足すときは `CUSTOMER_STYLES` に1行）。
 """
 
 from collections.abc import Callable, Sequence
@@ -18,6 +20,55 @@ from PIL import Image, ImageDraw, ImageFont
 
 Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
 BUYER = "見本受注株式会社"  # 受け取る側（架空）
+
+
+COLUMN_LABELS = {
+    "no": "No.",
+    "code": "品番",
+    "name": "品名",
+    "qty": "数量",
+    "unit": "単位",
+    "price": "単価",
+    "amount": "金額",
+}
+COLUMN_WEIGHTS = {"no": 8, "code": 28, "name": 56, "qty": 18, "unit": 12, "price": 18, "amount": 22}
+COLUMN_ALIGN = {
+    "no": "c",
+    "code": "l",
+    "name": "l",
+    "qty": "r",
+    "unit": "c",
+    "price": "r",
+    "amount": "r",
+}
+
+
+@dataclass(frozen=True)
+class Style:
+    """取引先ごとに決まった書式と書き癖。同じ取引先の注文書は、いつもこの Style で出る。"""
+
+    layout: str  # TEMPLATES の名前
+    columns: tuple[str, ...] = ("no", "code", "name", "qty", "unit", "price", "amount")
+    labels: tuple[tuple[str, str], ...] = ()  # 列見出しの言い換え（例 ("qty", "発注数")）
+    date_style: str = "kanji"  # kanji 2026年12月18日 / slash 2026/12/18 / wareki 令和8年12月18日
+    # / noyear 12月18日 / noyear_slash 12/18
+    order_number: str = "{cust}-{ymd}-{token}-{n:03d}"  # cust, ymd, token, n が使える
+    order_label: str = "注文番号"
+    issue_label: str = "発行日"
+    wanted_label: str = "希望納期"
+    title: str = "注 文 書"
+    title_align: str = "center"  # center / left
+    p_fullwidth: float = 0.2  # 品名の書き癖: その注文で全角にする確率
+    p_abbrev: float = 0.2
+    p_separator: float = 0.2
+    sep_style: int = 0  # 型番の区切りの癖（change_separator の style）
+    code_rate: float = 1.0  # 品番の欄に品番を書く行の割合（品番の欄が無い書式では無関係）
+
+    def label(self, key: str) -> str:
+        return dict(self.labels).get(key, COLUMN_LABELS[key])
+
+
+DEFAULT_STYLE = Style(layout="grid")
 
 
 @dataclass(frozen=True)
@@ -43,6 +94,7 @@ class Order:
     issue_date: str  # 例 "2026年12月3日"
     requested_date: str  # 紙に印字される形（年が無いこともある）
     lines: Sequence[PrintedLine] = field(default_factory=tuple)
+    style: Style = DEFAULT_STYLE
 
 
 @dataclass(frozen=True)
@@ -94,11 +146,18 @@ def _new_page(ctx: Ctx) -> tuple[Image.Image, ImageDraw.ImageDraw]:
 def _header(
     ctx: Ctx, d: ImageDraw.ImageDraw, order: Order, page: int, pages: int, left: int = 18
 ) -> None:
-    m, w = ctx.mm, ctx.width
-    d.text((w // 2, m(22)), "注 文 書", font=ctx.font(22), fill=0, anchor="mt")
+    m, w, st = ctx.mm, ctx.width, order.style
+    if st.title_align == "left":
+        d.text((m(left), m(22)), st.title, font=ctx.font(22), fill=0, anchor="lt")
+    else:
+        d.text((w // 2, m(22)), st.title, font=ctx.font(22), fill=0, anchor="mt")
     body = ctx.font(11)
-    d.text((w - m(18), m(36)), f"発行日 {order.issue_date}", font=body, fill=0, anchor="ra")
-    d.text((w - m(18), m(43)), f"注文番号 {order.order_number}", font=body, fill=0, anchor="ra")
+    d.text(
+        (w - m(18), m(36)), f"{st.issue_label} {order.issue_date}", font=body, fill=0, anchor="ra"
+    )
+    d.text(
+        (w - m(18), m(43)), f"{st.order_label} {order.order_number}", font=body, fill=0, anchor="ra"
+    )
     if pages > 1:
         d.text((w - m(18), m(29)), f"{page} / {pages}", font=ctx.font(9), fill=0, anchor="ra")
     d.text((m(left), m(40)), f"{BUYER} 御中", font=ctx.font(14), fill=0)
@@ -113,7 +172,7 @@ def _header(
         d.text((w - m(18), y), text, font=body, fill=0, anchor="ra")
         y += m(6.5)
     d.text((m(left), m(66)), "下記のとおり注文いたします。", font=body, fill=0)
-    d.text((m(left), m(76)), f"希望納期 {order.requested_date}", font=ctx.font(12), fill=0)
+    d.text((m(left), m(76)), f"{st.wanted_label} {order.requested_date}", font=ctx.font(12), fill=0)
 
 
 def _footer(ctx: Ctx, d: ImageDraw.ImageDraw) -> None:
@@ -129,87 +188,149 @@ def _qty_font(ctx: Ctx, ln: PrintedLine) -> Font:
     return ctx.font(13 if ln.hand else 11, hand=ln.hand)
 
 
-@register("grid")
-def grid(ctx: Ctx, order: Order) -> list[Image.Image]:
-    """表の罫線あり（見本と同じ。1ページ8行まで）。"""
-    m = ctx.mm
-    chunks = paginate(order.lines, 8)
-    cols = [m(18), m(30), m(58), m(114), m(134), m(148), m(166), m(192)]
-    heads = ["No.", "品番", "品名", "数量", "単位", "単価", "金額"]
+def _cell_text(key: str, ln: PrintedLine) -> str:
+    return {
+        "no": str(ln.line_no),
+        "code": ln.code,
+        "name": ln.name,
+        "qty": f"{ln.quantity:,}",
+        "unit": ln.unit,
+        "price": f"{ln.unit_price:,}",
+        "amount": f"{ln.quantity * ln.unit_price:,}",
+    }[key]
+
+
+def _table(
+    ctx: Ctx,
+    d: ImageDraw.ImageDraw,
+    order: Order,
+    chunk: Sequence[PrintedLine],
+    top: int,
+    mode: str,
+) -> None:
+    """列の順・有無は `order.style.columns` どおり。mode: grid（全罫線）/ plain（見出し下の線だけ）
+    / zebra（見出しと1行おきに網掛け、縦線なし）。"""
+    m, st = ctx.mm, order.style
+    keys = st.columns
+    total = sum(COLUMN_WEIGHTS[k] for k in keys)
+    xs = [m(18)]
+    for k in keys:
+        xs.append(xs[-1] + round(m(174) * COLUMN_WEIGHTS[k] / total))
+    xs[-1] = m(192)
+    row_h = m(10 if mode != "plain" else 11)
+    rows = len(chunk) + 1
+    body = ctx.font(11)
+    if mode == "grid":
+        for i in range(rows + 1):
+            d.line((xs[0], top + i * row_h, xs[-1], top + i * row_h), fill=0, width=2)
+        for x in xs:
+            d.line((x, top, x, top + rows * row_h), fill=0, width=2)
+    elif mode == "plain":
+        d.line((xs[0], top + row_h, xs[-1], top + row_h), fill=0, width=2)
+    else:
+        d.rectangle((xs[0], top, xs[-1], top + row_h), fill=205)
+        for r in range(2, rows, 2):
+            d.rectangle((xs[0], top + r * row_h, xs[-1], top + (r + 1) * row_h), fill=238)
+        d.line((xs[0], top + rows * row_h, xs[-1], top + rows * row_h), fill=0, width=2)
+
+    def put(c: int, row: int, text: str, align: str, font: Font) -> None:
+        cy = top + row * row_h + row_h // 2
+        if align == "r":
+            d.text((xs[c + 1] - m(2), cy), text, font=font, fill=0, anchor="rm")
+        elif align == "c":
+            d.text(((xs[c] + xs[c + 1]) // 2, cy), text, font=font, fill=0, anchor="mm")
+        else:
+            d.text((xs[c] + m(2), cy), text, font=font, fill=0, anchor="lm")
+
+    for c, k in enumerate(keys):
+        put(c, 0, st.label(k), "c" if mode != "plain" else COLUMN_ALIGN[k], body)
+    for r, ln in enumerate(chunk, start=1):
+        for c, k in enumerate(keys):
+            put(
+                c, r, _cell_text(k, ln), COLUMN_ALIGN[k], _qty_font(ctx, ln) if k == "qty" else body
+            )
+
+
+def _table_layout(per_page: int, mode: str) -> TemplateFn:
+    def layout(ctx: Ctx, order: Order) -> list[Image.Image]:
+        chunks = paginate(order.lines, per_page)
+        pages: list[Image.Image] = []
+        for p, chunk in enumerate(chunks, start=1):
+            img, d = _new_page(ctx)
+            _header(ctx, d, order, p, len(chunks))
+            _table(ctx, d, order, chunk, ctx.mm(92), mode)
+            _footer(ctx, d)
+            pages.append(img)
+        return pages
+
+    return layout
+
+
+register("grid")(_table_layout(8, "grid"))  # 表の罫線あり（1ページ8行まで）
+register("plain")(_table_layout(10, "plain"))  # 罫線なし。見出しの下に1本だけ線（10行まで）
+register("ledger")(_table_layout(9, "zebra"))  # 見出しと1行おきの網掛け、縦線なし（9行まで）
+
+
+@register("slip")
+def slip(ctx: Ctx, order: Order) -> list[Image.Image]:
+    """伝票風。上に枠の表（番号・日付・取引先）、下に全罫線の明細（1ページ7行まで）。"""
+    m, w, st = ctx.mm, ctx.width, order.style
+    chunks = paginate(order.lines, 7)
     pages: list[Image.Image] = []
     for p, chunk in enumerate(chunks, start=1):
         img, d = _new_page(ctx)
-        _header(ctx, d, order, p, len(chunks))
-        top, row_h = m(92), m(10)
-        rows = len(chunk) + 1
-        for i in range(rows + 1):
-            d.line((cols[0], top + i * row_h, cols[-1], top + i * row_h), fill=0, width=2)
-        for x in cols:
-            d.line((x, top, x, top + rows * row_h), fill=0, width=2)
-        body = ctx.font(11)
-
-        def cell(
-            col: int,
-            row: int,
-            text: str,
-            align: str = "l",
-            font: Font = body,
-            d: ImageDraw.ImageDraw = d,
-            top: int = top,
-            row_h: int = row_h,
-        ) -> None:
-            f = font
-            cy = top + row * row_h + row_h // 2
-            if align == "r":
-                d.text((cols[col + 1] - m(2), cy), text, font=f, fill=0, anchor="rm")
-            elif align == "c":
-                d.text(((cols[col] + cols[col + 1]) // 2, cy), text, font=f, fill=0, anchor="mm")
-            else:
-                d.text((cols[col] + m(2), cy), text, font=f, fill=0, anchor="lm")
-
-        for c, h in enumerate(heads):
-            cell(c, 0, h, "c")
-        for r, ln in enumerate(chunk, start=1):
-            cell(0, r, str(ln.line_no), "c")
-            cell(1, r, ln.code)
-            cell(2, r, ln.name)
-            cell(3, r, f"{ln.quantity:,}", "r", _qty_font(ctx, ln))
-            cell(4, r, ln.unit, "c")
-            cell(5, r, f"{ln.unit_price:,}", "r")
-            cell(6, r, f"{ln.quantity * ln.unit_price:,}", "r")
+        d.text((m(18), m(18)), st.title, font=ctx.font(20), fill=0, anchor="lt")
+        if len(chunks) > 1:
+            d.text(
+                (w - m(18), m(20)), f"{p} / {len(chunks)}", font=ctx.font(9), fill=0, anchor="ra"
+            )
+        body = ctx.font(10.5)
+        cells = [
+            (st.order_label, order.order_number),
+            (st.issue_label, order.issue_date),
+            (st.wanted_label, order.requested_date),
+            ("発注元", f"{order.customer_name}（{order.customer_code}）"),
+            ("連絡先", f"{order.phone} / {order.email}"),
+            ("宛先", f"{BUYER} 御中"),
+        ]
+        top, rh = m(32), m(9)
+        d.rectangle((m(18), top, m(192), top + 6 * rh), outline=0, width=2)
+        for i, (label, value) in enumerate(cells):
+            y = top + i * rh
+            if i:
+                d.line((m(18), y, m(192), y), fill=0, width=1)
+            d.text((m(21), y + rh // 2), label, font=body, fill=0, anchor="lm")
+            d.text((m(58), y + rh // 2), value, font=body, fill=0, anchor="lm")
+        d.line((m(54), top, m(54), top + 6 * rh), fill=0, width=1)
+        d.text((m(18), m(92)), "下記のとおり発注します。", font=body, fill=0)
+        _table(ctx, d, order, chunk, m(100), "grid")
         _footer(ctx, d)
         pages.append(img)
     return pages
 
 
-@register("plain")
-def plain(ctx: Ctx, order: Order) -> list[Image.Image]:
-    """罫線なし。見出しの下に1本だけ線を引き、列は空白で揃える（1ページ10行まで）。"""
-    m = ctx.mm
+@register("memo")
+def memo(ctx: Ctx, order: Order) -> list[Image.Image]:
+    """表を使わない箇条書き。「品名 [品番]」の左に番号、右に数量・単位（と単価）。
+
+    1ページ10行まで。
+    """
+    m, w, st = ctx.mm, ctx.width, order.style
     chunks = paginate(order.lines, 10)
-    xs = {"no": m(20), "code": m(30), "name": m(62), "qty": m(140), "unit": m(144), "price": m(186)}
     pages: list[Image.Image] = []
     for p, chunk in enumerate(chunks, start=1):
         img, d = _new_page(ctx)
         _header(ctx, d, order, p, len(chunks))
-        body = ctx.font(11)
+        body = ctx.font(11.5)
         y = m(94)
-        d.text((xs["no"], y), "No.", font=body, fill=0)
-        d.text((xs["code"], y), "品番", font=body, fill=0)
-        d.text((xs["name"], y), "品名", font=body, fill=0)
-        d.text((xs["qty"], y), "数量", font=body, fill=0, anchor="ra")
-        d.text((xs["unit"], y), "単位", font=body, fill=0)
-        d.text((xs["price"], y), "単価", font=body, fill=0, anchor="ra")
-        d.line((m(18), y + m(7), m(192), y + m(7)), fill=0, width=2)
-        y += m(13)
         for ln in chunk:
-            d.text((xs["no"], y), str(ln.line_no), font=body, fill=0)
-            d.text((xs["code"], y), ln.code, font=body, fill=0)
-            d.text((xs["name"], y), ln.name, font=body, fill=0)
-            d.text((xs["qty"], y), f"{ln.quantity:,}", font=_qty_font(ctx, ln), fill=0, anchor="ra")
-            d.text((xs["unit"], y), ln.unit, font=body, fill=0)
-            d.text((xs["price"], y), f"{ln.unit_price:,}", font=body, fill=0, anchor="ra")
-            y += m(11)
+            tail = f"  [{ln.code}]" if "code" in st.columns and ln.code else ""
+            d.text((m(18), y), f"{ln.line_no}. {ln.name}{tail}", font=body, fill=0)
+            d.text((w - m(40), y), f"{ln.quantity:,}", font=_qty_font(ctx, ln), fill=0, anchor="ra")
+            d.text((w - m(38), y), ln.unit, font=body, fill=0)
+            if "price" in st.columns:
+                d.text((w - m(18), y), f"@{ln.unit_price:,}", font=body, fill=0, anchor="ra")
+            y += m(12)
         _footer(ctx, d)
         pages.append(img)
     return pages
@@ -229,7 +350,8 @@ def right(ctx: Ctx, order: Order) -> list[Image.Image]:
         for ln in chunk:
             d.text((m(18), y), f"{ln.line_no})", font=body, fill=0)
             d.text((m(28), y), ln.name, font=ctx.font(12), fill=0)
-            d.text((ctx.width - m(18), y), f"品番 {ln.code}", font=small, fill=0, anchor="ra")
+            if "code" in order.style.columns:
+                d.text((ctx.width - m(18), y), f"品番 {ln.code}", font=small, fill=0, anchor="ra")
             d.text(
                 (ctx.width - m(60), y + m(9)),
                 f"{ln.quantity:,}",
@@ -238,15 +360,127 @@ def right(ctx: Ctx, order: Order) -> list[Image.Image]:
                 anchor="ra",
             )
             d.text((ctx.width - m(58), y + m(9)), ln.unit, font=body, fill=0)
-            d.text(
-                (ctx.width - m(18), y + m(9)),
-                f"@{ln.unit_price:,}",
-                font=body,
-                fill=0,
-                anchor="ra",
-            )
+            if "price" in order.style.columns:
+                d.text(
+                    (ctx.width - m(18), y + m(9)),
+                    f"@{ln.unit_price:,}",
+                    font=body,
+                    fill=0,
+                    anchor="ra",
+                )
             d.line((m(28), y + m(17), ctx.width - m(18), y + m(17)), fill=0, width=1)
             y += m(36)
         _footer(ctx, d)
         pages.append(img)
     return pages
+
+
+# ---- 取引先ごとの書式（実際の取引先と同じく、同じ会社はいつも同じ書式）----
+# 書式を足す: ここに1行（`customers.csv` に足した取引先コードで）。必要なら上に書式の関数を1つ。
+CUSTOMER_STYLES: dict[str, Style] = {
+    "C001": Style(layout="grid"),
+    "C002": Style(
+        layout="plain",
+        columns=("no", "code", "name", "qty", "unit", "price"),
+        date_style="slash",
+        order_number="PO{ymd}-{token}-{n:03d}",
+        order_label="発注No.",
+        issue_label="発注日",
+        wanted_label="納期",
+        title="発 注 書",
+        p_abbrev=0.5,
+        p_separator=0.3,
+        sep_style=0,
+        code_rate=0.8,
+    ),
+    "C003": Style(
+        layout="right",
+        columns=("name", "code", "qty", "unit", "price"),
+        date_style="wareki",
+        order_number="{cust}/{token}/{n:03d}",
+        p_fullwidth=0.5,
+        code_rate=0.6,
+    ),
+    "C004": Style(
+        layout="slip",
+        columns=("no", "name", "qty", "unit", "price", "amount"),
+        date_style="noyear",
+        order_number="{token}-{n:04d}",
+        order_label="注文No.",
+        title="発 注 伝 票",
+        p_abbrev=0.6,
+        sep_style=3,
+    ),
+    "C005": Style(
+        layout="memo",
+        columns=("name", "code", "qty", "unit"),
+        date_style="slash",
+        order_number="M{ymd}{token}{n:02d}",
+        order_label="受付番号",
+        title="ご 注 文",
+        title_align="left",
+        p_fullwidth=0.3,
+        code_rate=0.5,
+    ),
+    "C006": Style(
+        layout="ledger",
+        columns=("code", "name", "qty", "unit", "price", "amount"),
+        labels=(("name", "品名・規格"), ("qty", "発注数")),
+        date_style="noyear_slash",
+        order_number="{cust}-{token}-{n:03d}",
+        order_label="発注番号",
+        wanted_label="納品希望日",
+        p_separator=0.4,
+        sep_style=1,
+        code_rate=0.9,
+    ),
+    "C007": Style(
+        layout="grid",
+        columns=("name", "code", "qty", "unit"),
+        labels=(("name", "品目"), ("qty", "数")),
+        date_style="wareki",
+        order_number="{ymd}-{cust}-{token}-{n:02d}",
+        title="注文書",
+        title_align="left",
+        p_fullwidth=0.1,
+        p_abbrev=0.1,
+        p_separator=0.1,
+        sep_style=2,
+        code_rate=0.7,
+    ),
+    "C008": Style(
+        layout="plain",
+        columns=("no", "name", "code", "qty", "unit", "price"),
+        date_style="noyear",
+        order_number="No.{token}{n:03d}",
+        order_label="注文No.",
+        issue_label="日付",
+        p_fullwidth=0.6,
+        sep_style=0,
+        code_rate=0.4,
+    ),
+    "C009": Style(
+        layout="slip",
+        columns=("code", "name", "qty", "unit", "price", "amount"),
+        labels=(("code", "型番"),),
+        date_style="kanji",
+        order_number="{cust}{ymd}{token}{n:02d}",
+        order_label="発注番号",
+        title="発 注 書",
+        p_abbrev=0.4,
+        sep_style=2,
+        code_rate=0.75,
+    ),
+    "C010": Style(
+        layout="ledger",
+        columns=("no", "name", "qty", "unit", "price"),
+        labels=(("qty", "注文数"),),
+        date_style="slash",
+        order_number="{cust}.{token}.{n:03d}",
+        order_label="注文ID",
+        title="注文書",
+        title_align="left",
+        p_fullwidth=0.3,
+        sep_style=1,
+    ),
+}

@@ -1,0 +1,62 @@
+{
+  "file": "C002-plain.pdf",
+  "customer_code": "C002",
+  "order_number": "PO20261228-83DCEF-003",
+  "issue_date": "2026-12-28",
+  "requested_date": "2027-01-21",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-1014",
+      "raw_name": "スプリングワッシャー M10",
+      "quantity": 5,
+      "unit": "枚",
+      "unit_price": 5,
+      "code_printed": false
+    },
+    {
+      "line_no": 2,
+      "product_code": "P-2015",
+      "raw_name": "リニアブッシュ LM16UU",
+      "quantity": 2,
+      "unit": "個",
+      "unit_price": 1480,
+      "code_printed": true
+    },
+    {
+      "line_no": 3,
+      "product_code": "P-2002",
+      "raw_name": "ベアリング 6205ZZ",
+      "quantity": 1,
+      "unit": "個",
+      "unit_price": 560,
+      "code_printed": true
+    },
+    {
+      "line_no": 4,
+      "product_code": "P-2004",
+      "raw_name": "オイルシール TC 25x40x7",
+      "quantity": 30,
+      "unit": "個",
+      "unit_price": 210,
+      "code_printed": true
+    },
+    {
+      "line_no": 5,
+      "product_code": "P-3001",
+      "raw_name": "アルミ固定ブラケット A型",
+      "quantity": 10,
+      "unit": "個",
+      "unit_price": 1250,
+      "code_printed": true
+    }
+  ],
+  "variations": [
+    "empty_code",
+    "template:plain",
+    "dpi:250",
+    "skew:+2.6"
+  ],
+  "template": "plain",
+  "skew_deg": 2.6
+}

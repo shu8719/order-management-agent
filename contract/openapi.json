@@ -1585,6 +1585,13 @@
             "title": "Extraction Confidence Min",
             "type": "number"
           },
+          "match_margin_min": {
+            "default": 0.05,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Match Margin Min",
+            "type": "number"
+          },
           "match_similarity_min": {
             "default": 0.5,
             "maximum": 1.0,
@@ -1741,6 +1748,7 @@
             "$ref": "#/components/schemas/ReviewCriteria",
             "default": {
               "extraction_confidence_min": 0.85,
+              "match_margin_min": 0.05,
               "match_similarity_min": 0.5,
               "quantity_ratio_max": 5.0
             }

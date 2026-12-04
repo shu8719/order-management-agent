@@ -1,0 +1,45 @@
+{
+  "file": "C004-slip.pdf",
+  "customer_code": "C004",
+  "order_number": "83DCEF-0016",
+  "issue_date": "2026-12-07",
+  "requested_date": "2026-12-24",
+  "lines": [
+    {
+      "line_no": 1,
+      "product_code": "P-3011",
+      "raw_name": "真鍮ブッシュ 内径16",
+      "quantity": 200,
+      "unit": "個",
+      "unit_price": 1550,
+      "code_printed": false
+    },
+    {
+      "line_no": 2,
+      "product_code": "P-3012",
+      "raw_name": "アルミ放熱フィン 150角",
+      "quantity": 30,
+      "unit": "個",
+      "unit_price": 3600,
+      "code_printed": false
+    },
+    {
+      "line_no": 3,
+      "product_code": "P-3001",
+      "raw_name": "アルミ固定ブラケット A型",
+      "quantity": 3,
+      "unit": "個",
+      "unit_price": 1250,
+      "code_printed": false
+    }
+  ],
+  "variations": [
+    "no_code_column",
+    "date_no_year",
+    "template:slip",
+    "dpi:250",
+    "skew:-2.0"
+  ],
+  "template": "slip",
+  "skew_deg": -2.0
+}

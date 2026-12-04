@@ -365,6 +365,9 @@ class ReviewCriteria(BaseModel):
     extraction_confidence_min: float = Field(default=0.85, ge=0, le=1, allow_inf_nan=False)
     quantity_ratio_max: float = Field(default=5.0, ge=1, allow_inf_nan=False)
     match_similarity_min: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
+    # 照合の1位と2位の類似度の差がこれ未満なら決めない。段4の測り直しで 0.05 のままと決めた。
+    # 0.03 は、評価の組を増やしたときに数え直す候補（17章）
+    match_margin_min: float = Field(default=0.05, ge=0, le=1, allow_inf_nan=False)
 
 
 class TenantSettings(BaseModel):

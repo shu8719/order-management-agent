@@ -20,6 +20,7 @@ def _valid_body(**override: Any) -> dict[str, Any]:
             "extraction_confidence_min": 0.9,
             "quantity_ratio_max": 3.0,
             "match_similarity_min": 0.6,
+            "match_margin_min": 0.04,
         },
         "csv_columns": ["受注番号", "品番", "数量"],
         "csv_encoding": "utf-8-sig",
@@ -56,6 +57,7 @@ def test_viewer_can_read_settings(api_client: httpx.Client, auth_headers: AuthHe
     assert body["csv_columns"] == DEFAULT_CSV_COLUMNS
     assert body["csv_encoding"] == "shift_jis"
     assert body["review_criteria"]["extraction_confidence_min"] == 0.85
+    assert body["review_criteria"]["match_margin_min"] == 0.05
 
 
 def test_approver_cannot_put_settings(api_client: httpx.Client, auth_headers: AuthHeaders) -> None:
@@ -90,6 +92,8 @@ def test_put_settings_rejects_unknown_or_duplicate_columns(
         {"extraction_confidence_min": -0.1},
         {"match_similarity_min": 1.5},
         {"match_similarity_min": -0.5},
+        {"match_margin_min": 1.5},
+        {"match_margin_min": -0.01},
         {"quantity_ratio_max": 0.9},
     ],
 )

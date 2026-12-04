@@ -13,7 +13,7 @@ from sqlalchemy import Engine, Row, text
 
 from juhacchu.llm.port import LlmOutputError
 from juhacchu.pipeline.build import build_handlers
-from juhacchu.pipeline.extraction import PROMPT, PROMPT_VERSION, ExtractionOutput
+from juhacchu.pipeline.extraction import PROMPT, PROMPT_VERSION, Clean, ExtractionOutput, clean
 from juhacchu.pipeline.stages import Stage
 from juhacchu.testing.fakes import ScriptedLlm, SimulatedCrash
 
@@ -310,3 +310,155 @@ def test_every_page_is_sent_preprocessed(ex: Ex) -> None:
     [call] = ex.llm.calls
     assert len(call.images) == 3
     assert all(Image.open(io.BytesIO(i)).mode == "L" for i in call.images)
+
+
+def _extraction_output(ex: Ex) -> dict[str, Any]:
+    with ex.db.connect() as c:
+        return c.execute(
+            text(
+                "SELECT output FROM stage_runs"
+                " WHERE order_id = :o AND stage = 'extraction' AND outcome = 'committed'"
+            ),
+            {"o": ex.world.order_id},
+        ).scalar_one()
+
+
+def test_raw_llm_output_kept_in_stage_run(ex: Ex) -> None:
+    """評価の誤りの分析用に、AI の答え（clean の前）を stage_runs.output の `llm` に残す。
+
+    clean が空にした値（読めない日付・範囲外の数量）も、AI が答えたままの値で残る。画像は残さない。
+    """
+    data = _clean_json()
+    data["requested_date"]["value"] = "2026-02-30"
+    data["lines"][0]["quantity"]["value"] = 0
+    ex.script(json.dumps(data))
+    ex.start()
+    assert ex.world.deliver_next() == "committed"
+    output = _extraction_output(ex)
+    assert set(output) == {"line_count", "threshold", "llm"}
+    assert output["line_count"] == 2
+    assert output["llm"] == ExtractionOutput.model_validate(data).model_dump(mode="json")
+    assert output["llm"]["requested_date"] == {"value": "2026-02-30", "confidence": 0.96}
+    assert output["llm"]["lines"][0]["quantity"]["value"] == 0
+    assert ex.lines()[0].quantity is None  # 業務テーブルは clean の後の値のまま
+
+
+# ---- 紙に印字の無い品番・単価（評価の原因1） ----
+
+
+def _cleaned(data: dict[str, Any], threshold: float = 0.85) -> Clean:
+    return clean(ExtractionOutput.model_validate(data), threshold)
+
+
+def _blank(value: object = None, confidence: float = 0.0) -> dict[str, object]:
+    return {"value": value, "confidence": confidence}
+
+
+def test_unprinted_code_and_price_are_not_flagged() -> None:
+    """品番の欄が空の行・単価の欄が無い注文（どの行にも単価が無い）で、AI が value null・
+    確信度 0 を返しても止めない（品番は品名で照合し、単価の確かめは単価があるときだけ）。"""
+    data = _clean_json()
+    data["lines"][0]["raw_code"] = _blank()
+    data["lines"][0]["unit_price"] = _blank()
+    data["lines"][1]["raw_code"] = _blank(confidence=0.3)
+    data["lines"][1]["unit_price"] = _blank(confidence=0.4)
+    cleaned = _cleaned(data)
+    assert cleaned.reasons == []
+    first, second = cleaned.lines
+    assert (first.raw_code, first.unit_price) == (None, None)
+    assert (second.raw_code, second.unit_price) == (None, None)
+    # 値の無い品番・単価の確信度は残さない（画面が「確信度が低め」と出さないように）
+    assert first.confidence == {"raw_name": 0.95, "quantity": 0.95, "unit": 0.95}
+    assert set(second.confidence) == {"raw_name", "quantity", "unit"}
+
+
+@pytest.mark.parametrize("confidence", [0.0, 0.99])
+def test_missing_price_is_flagged_when_another_line_has_a_price(confidence: float) -> None:
+    """単価のある行がほかにある注文（単価の欄がある）で、単価が空の行は止める（確信度に依らず）。
+    品番は今のまま: 空の品番は止めない。"""
+    data = _clean_json()
+    data["lines"][0]["unit_price"] = _blank(confidence=confidence)
+    data["lines"][0]["raw_code"] = _blank()
+    cleaned = _cleaned(data)
+    assert cleaned.reasons == ["1行目の単価が読み取りにくいため、確かめてください。"]
+    first, second = cleaned.lines
+    assert (first.unit_price, second.unit_price) == (None, data["lines"][1]["unit_price"]["value"])
+    assert first.confidence["unit_price"] == confidence
+    assert "raw_code" not in first.confidence
+
+
+def test_printed_code_and_price_with_low_confidence_are_still_flagged() -> None:
+    data = _clean_json()
+    data["lines"][0]["raw_code"] = _blank("BLT-M8-30", 0.3)
+    data["lines"][1]["unit_price"] = _blank(8, 0.2)
+    assert _cleaned(data).reasons == [
+        "1行目の品番が読み取りにくいため、確かめてください。",
+        "2行目の単価が読み取りにくいため、確かめてください。",
+    ]
+
+
+def test_other_empty_fields_are_still_flagged() -> None:
+    """値の無い品番・単価のほかは今のまま: 数量・品名・単位・見出しは、空でも確信度が低ければ
+    止める。"""
+    data = _clean_json()
+    data["order_number"] = _blank()
+    data["requested_date"] = _blank()
+    data["lines"][0]["quantity"] = _blank()
+    data["lines"][0]["unit"] = _blank()
+    data["lines"][1]["raw_name"] = _blank()
+    assert _cleaned(data).reasons == [
+        "注文番号が読み取りにくいため、確かめてください。",
+        "希望納期が読み取りにくいため、確かめてください。",
+        "1行目の数量が読み取れませんでした。数量を入れてください。",
+        "1行目の単位が読み取りにくいため、確かめてください。",
+        "2行目の品名が読み取りにくいため、確かめてください。",
+    ]
+
+
+def test_order_without_code_and_price_columns_goes_on_to_matching(ex: Ex) -> None:
+    w = ex.world
+    data = _clean_json()
+    for line in data["lines"]:
+        line["raw_code"] = _blank()
+        line["unit_price"] = _blank()
+    ex.script(json.dumps(data))
+    ex.start()
+    assert w.deliver_next() == "committed"
+    order = w.order()
+    assert (order.stage, order.status) == ("matching", "queued")
+    assert order.review_reasons == []
+    assert [(r.raw_code, r.unit_price, set(r.confidence)) for r in ex.lines()] == [
+        (None, None, {"raw_name", "quantity", "unit"})
+    ] * 2
+
+
+# ---- 品名と品番の境目（評価の原因2） ----
+
+
+def test_prompt_takes_the_code_only_from_a_code_column_or_a_marked_code() -> None:
+    assert "品番（raw_code）は" in PROMPT
+    assert "品番の欄に書かれた値か、品名とは別に品番と分かる形で書かれた値" in PROMPT
+    assert "品名の中の型番・寸法・規格" in PROMPT
+    assert "印字された品名を省かずにそのまま" in PROMPT
+    assert "品名とは別に書かれた品番（括弧で囲んだ品番など）は、品名に含めない" in PROMPT
+    assert PROMPT_VERSION != "extraction-2026-12-05"  # 文を変えたので版を上げる
+
+
+@pytest.mark.parametrize(
+    ("name", "code", "expected"),
+    [
+        ("Oリング P-20 [P-2008]", "P-2008", "Oリング P-20"),
+        ("六角ボルト M8x35（Ｐ－１００７）", "P-1007", "六角ボルト M8x35"),
+        ("特注シャフト φ20 L150 【p-3002】 ", "P-3002", "特注シャフト φ20 L150"),
+        # 括弧の中が読んだ品番と違う・品番が無いなら、品名の一部として残す
+        ("六角ボルト M8x35 [P-1001]", "P-1007", "六角ボルト M8x35 [P-1001]"),
+        ("ゴムブッシュ (φ12)", None, "ゴムブッシュ (φ12)"),
+        ("[P-2008]", "P-2008", "[P-2008]"),  # 品名が空になるなら除かない
+    ],
+)
+def test_bracketed_code_is_kept_out_of_the_name(name: str, code: str | None, expected: str) -> None:
+    data = _clean_json()
+    data["lines"][0]["raw_name"] = _blank(name, 0.95)
+    data["lines"][0]["raw_code"] = _blank(code, 0.95)
+    [first, _] = _cleaned(data).lines
+    assert (first.raw_name, first.raw_code) == (expected, code)

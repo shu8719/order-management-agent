@@ -40,6 +40,11 @@ OWNER_EMAIL=<admin のメール> infra/deploy/smoke.sh --prepare   # 2回目以�
 `deploy.sh` は段階を選べる: `deploy.sh build migrate worker api scheduler web` のうち必要なもの。
 build を飛ばすと Artifact Registry の最新のイメージを使う。
 
+**デプロイの順: backend（migrate・worker・api）を先に、web を後に**。段階を分けて配るときも、web だけを
+先に配らない。新しい web を古い backend に向けると、画面が古い API に無い項目を読む（例: 段4の web を
+段3の api に向けると、設定の画面の「照合の1位と2位の差」の欄が NaN になる。段3の api は
+`review_criteria.match_margin_min` を返さないため）。`deploy.sh` を段階を省かずに流すと、この順になる。
+
 モデル ID を変える・確かめるとき（Vertex AI API を有効にした後）:
 
 ```bash

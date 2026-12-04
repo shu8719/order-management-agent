@@ -217,10 +217,10 @@ def test_sample_csvs_in_the_repository_load(
         inventory_csv=(samples / "inventory.csv").read_text(encoding="utf-8"),
         inbound_csv=(samples / "inbound.csv").read_text(encoding="utf-8"),
     )
-    assert (result.customers.inserted, result.products.inserted) == (5, 20)
-    assert (result.inventory.inserted, result.inbound.inserted) == (14, 5)
+    assert (result.customers.inserted, result.products.inserted) == (10, 40)
+    assert (result.inventory.inserted, result.inbound.inserted) == (28, 5)
     kinds = [r[4] for r in products(operator_engine, tenant)]
-    assert (kinds.count("stock"), kinds.count("make_to_order")) == (14, 6)
+    assert (kinds.count("stock"), kinds.count("make_to_order")) == (28, 12)
     # 在庫があるのは在庫品だけ（受注生産品は持たない）
     stocked = {r[0] for r in inventory(operator_engine, tenant)}
     assert stocked == {r[0] for r in products(operator_engine, tenant) if r[4] == "stock"}
