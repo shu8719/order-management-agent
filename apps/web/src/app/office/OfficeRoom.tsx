@@ -1,10 +1,17 @@
+import { AnimatePresence, useReducedMotion } from 'motion/react';
 import type { CSSProperties } from 'react';
+import type { OrderSummary } from '../shared/data/data-source';
+import { deskIds } from '../shared/domain/paper';
 import type { AgentState } from '../shared/domain/agent-state';
 import { CrewBubble } from './CrewBubble';
 import type { DeskView } from './office-view';
 import { workerDesk } from './office-view';
 import './OfficeRoom.css';
-import { alertSize, crewLayout, roomArt, roomSize } from './room-layout';
+import { visiblePapers } from './paper-plan';
+import { RoomPaper } from './RoomPaper';
+import { alertSize, crewLayout, paperSpot, roomArt, roomSize } from './room-layout';
+import { useMotionPaused } from './use-motion-paused';
+import { usePaperPlacements } from './use-paper-placements';
 
 interface OfficeRoomProps {
   /** 5 つの係の状態 (受付係から回答係の順) */
@@ -16,8 +23,8 @@ interface OfficeRoomProps {
   onSelectManager: () => void;
   /** 夜の絵にするか (実際に効いている配色が Dark か) */
   dark: boolean;
-  /** 繰り返しの動き (タイピング・「!」の弾み) を止める */
-  paused?: boolean;
+  /** 紙の置き場所を決める注文の一覧 */
+  summaries: readonly OrderSummary[];
 }
 
 function artPosition(left: number, top: number): CSSProperties {
@@ -35,8 +42,12 @@ export function OfficeRoom({
   onSelectAgent,
   onSelectManager,
   dark,
-  paused = false,
+  summaries,
 }: OfficeRoomProps) {
+  const [pausedByUser, togglePaused] = useMotionPaused();
+  const reducedMotion = useReducedMotion() ?? false;
+  const paused = pausedByUser || reducedMotion;
+  const placements = usePaperPlacements(summaries, paused);
   const views = crewLayout.map((layout) => {
     const state = agents.find((agent) => agent.agent === layout.id);
     return { layout, state, view: state ? workerDesk(state) : manager };
@@ -89,6 +100,20 @@ export function OfficeRoom({
               </span>
             ) : null,
           )}
+          <div className="room-papers" aria-hidden="true">
+            <AnimatePresence initial={false}>
+              {deskIds
+                .flatMap((desk) =>
+                  visiblePapers(placements, desk, summaries).map((placement, index) => ({
+                    placement,
+                    spot: paperSpot(desk, index),
+                  })),
+                )
+                .map(({ placement, spot }) => (
+                  <RoomPaper key={placement.id} placement={placement} spot={spot} still={paused} />
+                ))}
+            </AnimatePresence>
+          </div>
           <ul className="crew-list" aria-label="係の状態">
             {views.map(({ layout, state, view }) => (
               <CrewBubble
@@ -99,6 +124,26 @@ export function OfficeRoom({
               />
             ))}
           </ul>
+          {/* 吹き出しのリストが部屋いっぱいに重なるので、押せるよう DOM の後ろ (手前) に置く */}
+          <button
+            type="button"
+            className="room-art room-pause"
+            aria-pressed={pausedByUser}
+            onClick={togglePaused}
+          >
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+            >
+              <path d="M5 3v10M11 3v10" />
+            </svg>
+            <span>動きを止める</span>
+          </button>
         </div>
       </div>
     </div>

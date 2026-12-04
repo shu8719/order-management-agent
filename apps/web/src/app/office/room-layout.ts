@@ -79,15 +79,24 @@ export const crewLayout: readonly CrewLayout[] = [
   },
 ];
 
-/** 紙 (注文書) を置く場所。モックにある分だけ (Task 3 で、紙を机から机へ動かすときに足す) */
-export const paperSpots = {
-  /** 在庫係の机の前と、回答係の机の前 (モックでは 1.2 秒かけて前者から後者へ移る) */
-  allocation: { left: 204, top: 510 },
-  reply: { left: 453, top: 510 },
-  /** 課長の机の「確認待ちの箱」に重ねる紙の山 (手前から奥へ) */
-  managerStack: [
-    { left: 690, top: 512 },
-    { left: 694, top: 507 },
-    { left: 698, top: 502 },
-  ],
-} as const;
+/** 紙 (注文書) を机の上に置く基準の位置。モックの在庫係と回答係の机の前と、課長の「確認待ちの箱」の値に、同じ並びで上段の机を足した */
+export const paperSpots: Readonly<Record<CrewId, { readonly left: number; readonly top: number }>> =
+  {
+    intake: { left: 204, top: 324 },
+    extraction: { left: 453, top: 324 },
+    matching: { left: 636, top: 324 },
+    allocation: { left: 204, top: 510 },
+    reply: { left: 453, top: 510 },
+    manager: { left: 690, top: 512 },
+  };
+
+/** 同じ机に何枚もあるときは、モックの課長の机の紙の山のように、1 枚ごとに右上へ少しずらして重ねる */
+export const paperStackOffset = { left: 4, top: -5 } as const;
+
+export function paperSpot(desk: CrewId, index: number) {
+  const base = paperSpots[desk];
+  return {
+    left: base.left + paperStackOffset.left * index,
+    top: base.top + paperStackOffset.top * index,
+  };
+}

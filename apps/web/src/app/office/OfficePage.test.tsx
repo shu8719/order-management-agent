@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { orderSummary } from '../../test/order-summary';
 import { renderApp } from '../../test/render-app';
@@ -369,5 +369,107 @@ describe('AIオフィス: 更新', () => {
     expect(list.getByText('確認待ち').nextElementSibling).toHaveTextContent('1件');
     const log = within(screen.getByRole('region', { name: '活動ログ' }));
     expect(log.getAllByRole('listitem')[0]).toHaveTextContent('#1042 を在庫係へ渡しました');
+  });
+});
+
+describe('AIオフィス: 部屋の上の紙', () => {
+  const originalMatchMedia = window.matchMedia;
+
+  function paper(receiptNo: number) {
+    return document.querySelector<HTMLElement>(`[data-paper="${receiptNo}"]`);
+  }
+
+  function moveTo(
+    dataSource: ReturnType<typeof createFixtureDataSource>,
+    id: string,
+    stage: OrderSummary['stage'],
+  ) {
+    act(() => {
+      dataSource.setOrderSummaries(
+        summaries.map((s) => (s.id === id ? { ...s, stage, updatedAt: now } : s)),
+      );
+    });
+  }
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    localStorage.clear();
+  });
+
+  it('papers show the receipt number and are hidden from assistive technology', async () => {
+    renderOffice();
+    await office();
+    expect(paper(1042)).toHaveTextContent('#1042');
+    expect(paper(1042)?.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(paper(1039)).toHaveAttribute('data-desk', 'manager');
+  });
+
+  it('papers move only on real stage changes in the room: 開いた直後・同じ内容の再購読では動かない', async () => {
+    const { dataSource } = renderOffice();
+    await office();
+    expect(paper(1042)).toHaveAttribute('data-desk', 'matching');
+    expect(paper(1042)).toHaveAttribute('data-travel', '0');
+    act(() => dataSource.setOrderSummaries(summaries.map((s) => ({ ...s }))));
+    expect(paper(1042)).toHaveAttribute('data-desk', 'matching');
+    expect(paper(1042)).toHaveAttribute('data-travel', '0');
+  });
+
+  it('受け渡しで 1 回だけ、隣の机へ移る', async () => {
+    const { dataSource } = renderOffice();
+    await office();
+    moveTo(dataSource, 'o1042', 'allocation');
+    expect(paper(1042)).toHaveAttribute('data-desk', 'allocation');
+    expect(paper(1042)).toHaveAttribute('data-travel', '0.75');
+    expect(paper(1043)).toHaveAttribute('data-travel', '0');
+  });
+
+  it('段階を飛ぶと、飛ばした机を経由して着く', async () => {
+    const { dataSource } = renderOffice();
+    await office();
+    moveTo(dataSource, 'o1042', 'reply');
+    expect(paper(1042)).toHaveAttribute('data-desk', 'allocation');
+    expect(paper(1042)).toHaveAttribute('data-travel', '0.3');
+    await waitFor(() => expect(paper(1042)).toHaveAttribute('data-desk', 'reply'));
+    expect(paper(1042)).toHaveAttribute('data-travel', '0.75');
+  });
+
+  it('pause stops paper travel and loops, and is remembered next time', async () => {
+    const user = userEvent.setup();
+    const first = renderOffice();
+    await office();
+    const pause = screen.getByRole('button', { name: '動きを止める' });
+    expect(pause).toHaveAttribute('aria-pressed', 'false');
+    expect(document.querySelector('[data-typing]')).not.toBeNull();
+    await user.click(pause);
+    expect(pause).toHaveAttribute('aria-pressed', 'true');
+    expect(document.querySelector('[data-typing]')).toBeNull();
+    moveTo(first.dataSource, 'o1042', 'reply');
+    expect(paper(1042)).toHaveAttribute('data-desk', 'reply');
+    expect(paper(1042)).toHaveAttribute('data-travel', '0');
+    first.unmount();
+    renderOffice();
+    await office();
+    expect(screen.getByRole('button', { name: '動きを止める' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(document.querySelector('[data-typing]')).toBeNull();
+  });
+
+  it('動きを減らす設定でも、紙は途中を見せずに置かれ、ループも止まる', async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    const { dataSource } = renderOffice();
+    await office();
+    expect(document.querySelector('[data-typing]')).toBeNull();
+    moveTo(dataSource, 'o1042', 'reply');
+    expect(paper(1042)).toHaveAttribute('data-desk', 'reply');
+    expect(paper(1042)).toHaveAttribute('data-travel', '0');
   });
 });

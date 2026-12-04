@@ -63,6 +63,7 @@ export function OfficePage() {
             onSelectAgent={selectAgent}
             onSelectManager={() => void navigate('/reviews')}
             dark={dark}
+            summaries={summaries}
           />
         </section>
         <div className="office-page-side">

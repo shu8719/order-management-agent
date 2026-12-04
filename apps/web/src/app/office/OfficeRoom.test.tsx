@@ -51,6 +51,7 @@ function renderRoom(props: Partial<Parameters<typeof OfficeRoom>[0]> = {}) {
       manager={manager}
       onSelectAgent={onSelectAgent}
       onSelectManager={onSelectManager}
+      summaries={[]}
       dark={false}
       {...props}
     />,
@@ -59,6 +60,8 @@ function renderRoom(props: Partial<Parameters<typeof OfficeRoom>[0]> = {}) {
 }
 
 describe('OfficeRoom', () => {
+  beforeEach(() => localStorage.clear());
+
   it('係の状態のリストに、6 人を 受付係・読取係・照合係・在庫係・回答係・課長 の順に並べる', () => {
     renderRoom();
     const items = within(screen.getByRole('list', { name: '係の状態' })).getAllByRole('listitem');
@@ -116,6 +119,7 @@ describe('OfficeRoom', () => {
         manager={manager}
         onSelectAgent={vi.fn()}
         onSelectManager={vi.fn()}
+        summaries={[]}
         dark
       />,
     );
@@ -130,19 +134,23 @@ describe('OfficeRoom', () => {
     expect(day.some((src) => src?.includes('room-day'))).toBe(true);
   });
 
-  it('作業中のキャラだけがタイピングし、確認待ちの係に「!」が出る。paused で止まる', () => {
+  it('作業中のキャラだけがタイピングし、確認待ちの係に「!」が出る。「動きを止める」でループが止まる', async () => {
+    const user = userEvent.setup();
     const states: AgentStatus[] = ['working', 'idle', 'waiting', 'done', 'idle'];
-    const props = {
-      agents: agentIds.map((agent, index) => agentState(agent, states[index]!)),
-      manager,
-      onSelectAgent: vi.fn(),
-      onSelectManager: vi.fn(),
-      dark: false,
-    };
-    const { container, rerender } = render(<OfficeRoom {...props} />);
+    const { container } = render(
+      <OfficeRoom
+        agents={agentIds.map((agent, index) => agentState(agent, states[index]!))}
+        manager={manager}
+        onSelectAgent={vi.fn()}
+        onSelectManager={vi.fn()}
+        summaries={[]}
+        dark={false}
+      />,
+    );
     expect(container.querySelectorAll('[data-typing]')).toHaveLength(1);
     expect(container.querySelectorAll('[data-alert]')).toHaveLength(1);
-    rerender(<OfficeRoom {...props} paused />);
+    expect(container.querySelector('[data-paused="true"]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '動きを止める' }));
     expect(container.querySelectorAll('[data-typing]')).toHaveLength(0);
     expect(container.querySelectorAll('[data-alert]')).toHaveLength(1);
     expect(container.querySelector('[data-paused="true"]')).not.toBeNull();

@@ -1,4 +1,3 @@
-import { useReducedMotion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import type { OrderSummary } from '../shared/data/data-source';
 import {
@@ -13,8 +12,11 @@ import {
  * orderSummaries が変わるたびに紙の配置を計画し、時間をおいた置き直し (飛ばした机の経由、
  * 失敗した紙を外す) をタイマーで行う。新しい更新が来たら、残りの置き直しは計画し直す。
  */
-export function usePaperPlacements(summaries: readonly OrderSummary[]): Placements {
-  const reducedMotion = useReducedMotion() ?? false;
+export function usePaperPlacements(
+  summaries: readonly OrderSummary[],
+  /** 「動きを止める」か、動きを減らす設定。紙は途中を見せずに置く */
+  reducedMotion = false,
+): Placements {
   const [tracked, setTracked] = useState(summaries);
   const [placements, setPlacements] = useState(() => initialPlacements(summaries));
   const [steps, setSteps] = useState<readonly PaperStep[]>([]);

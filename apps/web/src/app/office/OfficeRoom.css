@@ -60,6 +60,67 @@
     animation: none;
   }
 
+  /* 紙。位置は Motion (transform) が決める。ここは見た目だけ */
+  .room-papers {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .room-paper {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--s-border-width-thin);
+  }
+
+  .room-paper-image {
+    image-rendering: pixelated;
+  }
+
+  .room-paper-tag {
+    padding-inline: var(--s-space-layout-xs);
+    border-radius: var(--s-radius-xs);
+    background-color: var(--s-color-outline);
+    color: var(--s-color-text-inverse);
+    font-size: var(--s-font-size-xs);
+    font-weight: var(--s-font-weight-bold);
+    line-height: var(--s-line-height-none);
+    padding-block: var(--s-border-width-thin);
+  }
+
+  .room-paper[data-failed='true'] .room-paper-tag {
+    background-color: var(--s-color-danger);
+  }
+
+  /* 「動きを止める」(部屋の右上) */
+  .room-pause {
+    position: absolute;
+    inset-block-start: var(--s-space-layout-xs);
+    inset-inline-end: var(--s-space-layout-xs);
+    display: flex;
+    align-items: center;
+    gap: var(--s-space-layout-xs);
+    min-block-size: 44px;
+    padding-inline: var(--s-space-layout-sm);
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
+    border-radius: var(--s-radius-sm);
+    background-color: var(--s-color-surface-base);
+    color: var(--s-color-text-primary);
+    font: inherit;
+    font-size: var(--s-font-size-sm);
+    font-weight: var(--s-font-weight-bold);
+    box-shadow: var(--s-shadow-hard-sm);
+    cursor: pointer;
+  }
+
+  .room-pause[aria-pressed='true'] {
+    background-color: var(--s-color-text-primary);
+    color: var(--s-color-surface-base);
+  }
+
   /* 吹き出しは絶対配置なので、リスト自体は部屋いっぱいに広げて大きさを持たせる */
   .crew-list {
     position: absolute;
