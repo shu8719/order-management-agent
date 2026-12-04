@@ -95,6 +95,114 @@ test.describe('tokens @contract', () => {
     });
   }
 
+  // SWEETIE 16 (primitives.css の --p-color-sweetie-*)
+  const sweetie16 = [
+    '#1a1c2c', '#5d275d', '#b13e53', '#ef7d57', '#ffcd75', '#a7f070', '#38b764', '#257179',
+    '#29366f', '#3b5dc9', '#41a6f6', '#73eff7', '#f4f4f4', '#94b0c2', '#566c86', '#333c57',
+  ]; // prettier-ignore
+  const yellowAndOrange = ['#ffcd75', '#ef7d57'];
+
+  /** 全 --s-color-* を、Light / Dark それぞれの画素 (sRGB と不透明度) として読む。 */
+  async function resolveColorTokens(page: Page) {
+    return page.evaluate(() => {
+      const probe = document.createElement('div');
+      document.body.append(probe);
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new Error('canvas が使えない');
+      const style = getComputedStyle(document.documentElement);
+      const names = [...style].filter((name) => name.startsWith('--s-color-'));
+      const result = names.map((name) => {
+        probe.style.color = `var(${name})`;
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = getComputedStyle(probe).color;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+        return { name: name.slice('--s-color-'.length), rgb: [r!, g!, b!], alpha: a! / 255 };
+      });
+      probe.remove();
+      return result;
+    });
+  }
+
+  const hex = (rgb: readonly number[]) =>
+    `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  const near = (rgb: readonly number[], target: string, tolerance: number) =>
+    [1, 3, 5].every(
+      (i, channel) => Math.abs(rgb[channel]! - parseInt(target.slice(i, i + 2), 16)) <= tolerance,
+    );
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`--s-color-* は SWEETIE 16 の 16 色 (か、その透明度違い) だけ (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.goto('/login');
+      const tokens = await resolveColorTokens(page);
+      expect(tokens.length, '読めた --s-color-* の数').toBeGreaterThan(40);
+      const outside = tokens
+        // office-*: 旧 SVG のキャラクター・机の色。SVG のキャラクターを消すとき (Task 5) にこの除外も消す
+        .filter(({ name }) => !name.startsWith('office-'))
+        .filter(({ rgb, alpha }) => {
+          // 透明度違いは、不透明度で丸めた画素なので少しの誤差を許す
+          const tolerance = alpha < 1 ? 4 : 0;
+          return !sweetie16.some((color) => near(rgb, color, tolerance));
+        })
+        .map(({ name, rgb }) => `${name}: ${hex(rgb)}`);
+      expect(outside, '16 色の外の色').toEqual([]);
+    });
+
+    test(`黄色とオレンジは、確認待ちの token (state-waiting*・warning*・highlight*) だけが使う (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.goto('/login');
+      const tokens = await resolveColorTokens(page);
+      const misuse = tokens
+        .filter(({ rgb }) => yellowAndOrange.some((color) => near(rgb, color, 4)))
+        .map(({ name }) => name)
+        .filter((name) => !/^(state-waiting|warning|highlight)/.test(name));
+      expect(misuse, '確認待ち以外で黄色・オレンジを使っている token').toEqual([]);
+    });
+  }
+
+  test('角は 2〜4px、影は硬く、カード・パネルの枠は 2px', async ({ page }) => {
+    await page.goto('/login');
+    const values = await page.evaluate(() => {
+      const probe = document.createElement('div');
+      document.body.append(probe);
+      const read = (property: string, token: string) => {
+        probe.style.cssText = `${property}: var(${token})`;
+        return getComputedStyle(probe).getPropertyValue(property);
+      };
+      const out = {
+        radius: ['xs', 'sm', 'md', 'lg'].map((size) =>
+          Number.parseFloat(read('border-top-left-radius', `--s-radius-${size}`)),
+        ),
+        shadows: ['sm', 'md', 'soft', 'lg', 'hard-sm', 'hard-md'].map((size) =>
+          read('box-shadow', `--s-shadow-${size}`),
+        ),
+        thickPx: (() => {
+          probe.style.cssText = 'border-top: var(--s-border-width-thick) solid';
+          return getComputedStyle(probe).borderTopWidth;
+        })(),
+      };
+      probe.remove();
+      return out;
+    });
+    for (const radius of values.radius) {
+      expect(radius).toBeGreaterThanOrEqual(2);
+      expect(radius).toBeLessThanOrEqual(4);
+    }
+    // 影は「色 0 y 0 0」: ぼかし・広がりが 0 で、下に 3px か 4px ずらすだけ
+    for (const shadow of values.shadows) {
+      expect(shadow).toMatch(/^rgb\(\d+, \d+, \d+\) 0px [34]px 0px 0px$/);
+    }
+    expect(values.thickPx).toBe('2px');
+  });
+
   test('状態の色と係の色の Semantic token がある', async ({ page }) => {
     await page.goto('/login');
     const missing = await page.evaluate(() => {
@@ -117,31 +225,34 @@ test.describe('tokens @contract', () => {
     expect(missing).toEqual([]);
   });
 
-  test('係の色は、状態の色 (作業中=青・確認待ち=橙・完了=緑) と色相が 20° 以上離れている', async ({
-    page,
-  }) => {
-    await page.goto('/login');
-    const tooClose = await page.evaluate(() => {
-      const probe = document.createElement('div');
-      document.body.append(probe);
-      function hue(token: string): number {
-        probe.style.color = `oklch(from var(--s-color-${token}) l c h)`;
-        const match = /oklch\(\S+ \S+ (\S+)\)/.exec(getComputedStyle(probe).color);
-        if (!match) throw new Error(`--s-color-${token} の色相が読めない`);
-        return Number(match[1]);
-      }
-      const agents = ['intake', 'extraction', 'matching', 'allocation', 'reply', 'manager'];
-      const states = ['working', 'waiting', 'done'];
-      const result = agents.flatMap((agent) =>
-        states.flatMap((state) => {
-          const diff = Math.abs(hue(`agent-${agent}`) - hue(`state-${state}`)) % 360;
-          const distance = Math.min(diff, 360 - diff);
-          return distance < 20 ? [`${agent} / ${state}: ${Math.round(distance)}°`] : [];
-        }),
-      );
-      probe.remove();
-      return result;
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`係の色は、状態の色 (作業中=青・確認待ち=橙・完了=緑) と色相が 20° 以上離れている (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.goto('/login');
+      const tooClose = await page.evaluate(() => {
+        const probe = document.createElement('div');
+        document.body.append(probe);
+        function hue(token: string): number {
+          probe.style.color = `oklch(from var(--s-color-${token}) l c h)`;
+          const match = /oklch\(\S+ \S+ (\S+)\)/.exec(getComputedStyle(probe).color);
+          if (!match) throw new Error(`--s-color-${token} の色相が読めない`);
+          return Number(match[1]);
+        }
+        const agents = ['intake', 'extraction', 'matching', 'allocation', 'reply', 'manager'];
+        const states = ['working', 'waiting', 'done'];
+        const result = agents.flatMap((agent) =>
+          states.flatMap((state) => {
+            const diff = Math.abs(hue(`agent-${agent}`) - hue(`state-${state}`)) % 360;
+            const distance = Math.min(diff, 360 - diff);
+            return distance < 20 ? [`${agent} / ${state}: ${Math.round(distance)}°`] : [];
+          }),
+        );
+        probe.remove();
+        return result;
+      });
+      expect(tooClose).toEqual([]);
     });
-    expect(tooClose).toEqual([]);
-  });
+  }
 });

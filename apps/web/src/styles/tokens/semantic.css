@@ -2,118 +2,174 @@
 
 @layer base.tokens {
   :where(html) {
-    /* Surfaces */
-    --s-color-surface-base: light-dark(var(--p-color-neutral-50), var(--p-color-neutral-900));
-    --s-color-surface-raised: light-dark(var(--p-color-white), var(--p-color-neutral-850));
-    --s-color-surface-sunken: light-dark(var(--p-color-neutral-100), var(--p-color-neutral-800));
-    --s-color-surface-overlay: light-dark(var(--p-color-white), var(--p-color-neutral-850));
-    --s-color-surface-inverse: light-dark(var(--p-color-neutral-800), var(--p-color-neutral-100));
+    /* Surfaces (Light は white の上に night の太い枠、Dark は night の上に ink の面) */
+    --s-color-surface-base: light-dark(var(--p-color-sweetie-white), var(--p-color-sweetie-night));
+    --s-color-surface-raised: light-dark(var(--p-color-sweetie-white), var(--p-color-sweetie-ink));
+    --s-color-surface-sunken: light-dark(
+      var(--p-color-sweetie-white),
+      var(--p-color-sweetie-night)
+    );
+    --s-color-surface-overlay: light-dark(var(--p-color-sweetie-white), var(--p-color-sweetie-ink));
+    --s-color-surface-inverse: var(--p-color-sweetie-night);
 
-    /* 本文の領域の縦の階調 (A1: #f4f6fa → #e7ecf3) の下端 */
-    --s-color-surface-page-end: light-dark(var(--p-color-neutral-100), var(--p-color-neutral-900));
+    /* 本文の領域の縦の階調の下端 (SWEETIE 16 では階調を付けず、上端と同じ) */
+    --s-color-surface-page-end: light-dark(
+      var(--p-color-sweetie-white),
+      var(--p-color-sweetie-night)
+    );
 
     /* モーダルの <dialog> の後ろの幕 (Light / Dark のどちらでも暗くする) */
-    --s-color-scrim: color-mix(in oklab, var(--p-color-black) 45%, transparent);
+    --s-color-scrim: color-mix(in oklab, var(--p-color-sweetie-night) 60%, transparent);
 
-    /* Text (WCAG 1.4.3 >= 4.5:1) */
-    --s-color-text-primary: light-dark(var(--p-color-neutral-800), var(--p-color-neutral-100));
-    --s-color-text-secondary: light-dark(var(--p-color-neutral-700), var(--p-color-neutral-300));
-    --s-color-text-tertiary: light-dark(var(--p-color-neutral-600), var(--p-color-neutral-400));
-    --s-color-text-inverse: light-dark(var(--p-color-white), var(--p-color-neutral-900));
+    /* 硬い影の色 */
+    --s-color-shadow: var(--p-color-sweetie-night);
 
-    /* Primary & Interactive */
-    --s-color-primary: light-dark(var(--p-color-blue-600), var(--p-color-blue-300));
-    --s-color-primary-strong: light-dark(var(--p-color-blue-700), var(--p-color-blue-200));
-    --s-color-primary-contrast: light-dark(var(--p-color-white), var(--p-color-neutral-900));
-    --s-color-primary-soft: light-dark(var(--p-color-blue-100), var(--p-color-blue-800));
-    --s-color-primary-subtle: light-dark(var(--p-color-blue-50), var(--p-color-blue-900));
+    /* Text (WCAG 1.4.3 >= 4.5:1)。text-inverse は色のついた塗り (赤・青) の上に置く白で、Light / Dark で変えない */
+    --s-color-text-primary: light-dark(var(--p-color-sweetie-night), var(--p-color-sweetie-white));
+    --s-color-text-secondary: light-dark(
+      var(--p-color-sweetie-slate),
+      var(--p-color-sweetie-silver)
+    );
+    --s-color-text-tertiary: light-dark(
+      var(--p-color-sweetie-slate),
+      var(--p-color-sweetie-silver)
+    );
+    --s-color-text-inverse: var(--p-color-sweetie-white);
 
-    /* Navigation (A1: 左のナビは紺) */
-    --s-color-nav-bg: light-dark(var(--p-color-navy-700), var(--p-color-navy-900));
-    --s-color-nav-text: light-dark(var(--p-color-white), var(--p-color-neutral-100));
-    --s-color-nav-text-muted: light-dark(var(--p-color-navy-200), var(--p-color-neutral-300));
-    --s-color-nav-active-bg: light-dark(var(--p-color-navy-600), var(--p-color-navy-700));
-    --s-color-nav-border: light-dark(var(--p-color-navy-600), var(--p-color-navy-700));
-    --s-color-nav-focus: var(--p-color-blue-300);
+    /* Primary & Interactive (Dark の青は ink の上で 4.5:1 に届かないので、cyan にする) */
+    --s-color-primary: light-dark(var(--p-color-sweetie-blue), var(--p-color-sweetie-cyan));
+    --s-color-primary-strong: light-dark(var(--p-color-sweetie-navy), var(--p-color-sweetie-white));
+    --s-color-primary-contrast: light-dark(
+      var(--p-color-sweetie-white),
+      var(--p-color-sweetie-night)
+    );
+    --s-color-primary-soft: light-dark(var(--p-color-sweetie-silver), var(--p-color-sweetie-navy));
+    --s-color-primary-subtle: light-dark(
+      var(--p-color-sweetie-silver),
+      var(--p-color-sweetie-navy)
+    );
 
-    /* Borders & Focus (WCAG 1.4.11 >= 3:1) */
-    --s-color-border-subtle: light-dark(var(--p-color-neutral-200), var(--p-color-neutral-700));
-    --s-color-border-default: light-dark(var(--p-color-neutral-300), var(--p-color-neutral-600));
-    --s-color-border-control: light-dark(var(--p-color-neutral-500), var(--p-color-neutral-400));
-    --s-color-border-primary: light-dark(var(--p-color-blue-500), var(--p-color-blue-300));
+    /* Navigation (Light は ink、Dark は navy。選んだ項目は blue の面) */
+    --s-color-nav-bg: light-dark(var(--p-color-sweetie-ink), var(--p-color-sweetie-navy));
+    --s-color-nav-text: var(--p-color-sweetie-white);
+    --s-color-nav-text-muted: var(--p-color-sweetie-silver);
+    --s-color-nav-active-bg: var(--p-color-sweetie-blue);
+    --s-color-nav-border: light-dark(var(--p-color-sweetie-night), var(--p-color-sweetie-slate));
+    --s-color-nav-focus: var(--p-color-sweetie-cyan);
 
-    /* キャラクター・机・吹き出しの輪郭線 (A1: 紺に近い墨色。Dark でも明るく反転させない) */
-    --s-color-outline: var(--p-color-neutral-800);
+    /* Borders & Focus (WCAG 1.4.11 >= 3:1)。カード・パネルの枠は border-default の太い線 */
+    --s-color-border-subtle: light-dark(
+      var(--p-color-sweetie-silver),
+      var(--p-color-sweetie-slate)
+    );
+    --s-color-border-default: light-dark(
+      var(--p-color-sweetie-night),
+      var(--p-color-sweetie-silver)
+    );
+    --s-color-border-control: light-dark(
+      var(--p-color-sweetie-night),
+      var(--p-color-sweetie-silver)
+    );
+    --s-color-border-primary: light-dark(var(--p-color-sweetie-blue), var(--p-color-sweetie-cyan));
+
+    /* キャラクター・机・吹き出しの輪郭線 (Dark でも明るく反転させない) */
+    --s-color-outline: var(--p-color-sweetie-night);
     --s-color-focus: var(--s-color-primary);
 
-    /* Status & Feedback */
-    --s-color-success: light-dark(var(--p-color-green-600), var(--p-color-green-300));
-    --s-color-success-bg: light-dark(var(--p-color-green-100), var(--p-color-green-900));
-    --s-color-success-text: light-dark(var(--p-color-green-700), var(--p-color-green-100));
+    /* Status & Feedback。-text は面の上にも、-bg の上にも置く文字 */
+    --s-color-success: var(--p-color-sweetie-green);
+    --s-color-success-bg: light-dark(var(--p-color-sweetie-white), var(--p-color-sweetie-night));
+    --s-color-success-text: light-dark(var(--p-color-sweetie-teal), var(--p-color-sweetie-lime));
 
-    --s-color-warning: light-dark(var(--p-color-amber-700), var(--p-color-amber-300));
-    --s-color-warning-bg: light-dark(var(--p-color-amber-100), var(--p-color-amber-900));
-    --s-color-warning-text: light-dark(var(--p-color-amber-700), var(--p-color-amber-100));
+    /* 黄色・オレンジは「確認待ち」の意味だけ (warning・state-waiting・highlight とナビの件数バッジ) */
+    --s-color-warning: var(--p-color-sweetie-orange);
+    --s-color-warning-bg: light-dark(var(--p-color-sweetie-yellow), var(--p-color-sweetie-navy));
+    --s-color-warning-text: light-dark(var(--p-color-sweetie-night), var(--p-color-sweetie-yellow));
 
-    --s-color-danger: light-dark(var(--p-color-red-600), var(--p-color-red-300));
-    --s-color-danger-bg: light-dark(var(--p-color-red-100), var(--p-color-red-900));
-    --s-color-danger-text: light-dark(var(--p-color-red-700), var(--p-color-red-100));
+    --s-color-danger: var(--p-color-sweetie-red);
+    --s-color-danger-bg: light-dark(var(--p-color-sweetie-white), var(--p-color-sweetie-plum));
+    --s-color-danger-text: light-dark(var(--p-color-sweetie-red), var(--p-color-sweetie-white));
 
-    --s-color-info: light-dark(var(--p-color-blue-700), var(--p-color-blue-300));
-    --s-color-info-bg: light-dark(var(--p-color-blue-100), var(--p-color-blue-900));
-    --s-color-info-text: light-dark(var(--p-color-blue-700), var(--p-color-blue-100));
+    --s-color-info: light-dark(var(--p-color-sweetie-navy), var(--p-color-sweetie-cyan));
+    --s-color-info-bg: light-dark(var(--p-color-sweetie-cyan), var(--p-color-sweetie-navy));
+    --s-color-info-text: light-dark(var(--p-color-sweetie-navy), var(--p-color-sweetie-cyan));
 
     /* 係の状態 (作業中=青、確認待ち=橙、完了=緑、待機=灰)。必ず文字のラベルと一緒に使う。
-       線・印 (無印)、淡い背景 (-bg)、淡い背景の上の文字 (-text) */
-    --s-color-state-working: light-dark(var(--p-color-blue-600), var(--p-color-blue-300));
-    --s-color-state-working-bg: light-dark(var(--p-color-blue-100), var(--p-color-blue-900));
-    --s-color-state-working-text: light-dark(var(--p-color-blue-700), var(--p-color-blue-100));
-    --s-color-state-waiting: light-dark(var(--p-color-amber-400), var(--p-color-amber-300));
-    --s-color-state-waiting-bg: light-dark(var(--p-color-amber-100), var(--p-color-amber-900));
-    --s-color-state-waiting-text: light-dark(var(--p-color-amber-700), var(--p-color-amber-100));
+       線・印 (無印)、面 (-bg)、面の上の文字 (-text) */
+    --s-color-state-working: light-dark(var(--p-color-sweetie-blue), var(--p-color-sweetie-sky));
+    --s-color-state-working-bg: var(--p-color-sweetie-blue);
+    --s-color-state-working-text: var(--p-color-sweetie-white);
+    --s-color-state-waiting: var(--p-color-sweetie-orange);
+    --s-color-state-waiting-bg: light-dark(
+      var(--p-color-sweetie-yellow),
+      var(--p-color-sweetie-navy)
+    );
+    --s-color-state-waiting-text: light-dark(
+      var(--p-color-sweetie-night),
+      var(--p-color-sweetie-yellow)
+    );
     --s-color-state-waiting-glow: color-mix(
       in oklab,
-      var(--s-color-state-waiting) 30%,
+      var(--p-color-sweetie-orange) 30%,
       transparent
     );
-    --s-color-state-done: light-dark(var(--p-color-green-600), var(--p-color-green-300));
-    --s-color-state-done-bg: light-dark(var(--p-color-green-100), var(--p-color-green-900));
-    --s-color-state-done-text: light-dark(var(--p-color-green-700), var(--p-color-green-100));
-    --s-color-state-idle: light-dark(var(--p-color-neutral-600), var(--p-color-neutral-400));
-    --s-color-state-idle-bg: light-dark(var(--p-color-neutral-100), var(--p-color-neutral-800));
-    --s-color-state-idle-text: light-dark(var(--p-color-neutral-700), var(--p-color-neutral-200));
+    --s-color-state-done: var(--p-color-sweetie-green);
+    --s-color-state-done-bg: var(--p-color-sweetie-green);
+    --s-color-state-done-text: var(--p-color-sweetie-night);
+    --s-color-state-idle: light-dark(var(--p-color-sweetie-slate), var(--p-color-sweetie-silver));
+    --s-color-state-idle-bg: light-dark(
+      var(--p-color-sweetie-silver),
+      var(--p-color-sweetie-slate)
+    );
+    --s-color-state-idle-text: light-dark(
+      var(--p-color-sweetie-night),
+      var(--p-color-sweetie-white)
+    );
 
-    /* 確認が必要な箇所 (原本の印・明細の行)。淡い黄色の面と、黄色の線 */
-    --s-color-highlight: light-dark(var(--p-color-yellow-400), var(--p-color-yellow-400));
-    --s-color-highlight-bg: light-dark(var(--p-color-yellow-100), var(--p-color-yellow-900));
-    --s-color-highlight-text: light-dark(var(--p-color-yellow-800), var(--p-color-yellow-100));
+    /* 確認が必要な箇所 (原本の印・明細の行)。黄色の面と、黄色の線 */
+    --s-color-highlight: var(--p-color-sweetie-yellow);
+    --s-color-highlight-bg: light-dark(var(--p-color-sweetie-yellow), var(--p-color-sweetie-navy));
+    --s-color-highlight-text: light-dark(
+      var(--p-color-sweetie-night),
+      var(--p-color-sweetie-yellow)
+    );
 
-    /* 係の色 (ネクタイ・社員証の帯・モニターの線だけに使う) */
-    --s-color-agent-intake: light-dark(var(--p-color-indigo-600), var(--p-color-indigo-300));
-    --s-color-agent-extraction: light-dark(var(--p-color-cyan-600), var(--p-color-cyan-300));
-    --s-color-agent-matching: light-dark(var(--p-color-purple-600), var(--p-color-purple-300));
-    --s-color-agent-allocation: light-dark(var(--p-color-ochre-600), var(--p-color-ochre-300));
-    --s-color-agent-reply: light-dark(var(--p-color-pink-600), var(--p-color-pink-300));
-    --s-color-agent-manager: light-dark(var(--p-color-crimson-600), var(--p-color-crimson-300));
+    /* 係の色 (ネクタイ・社員証の帯・モニターの線だけに使う)。状態の色 (青・橙・緑) と色相が 20° 以上離れた
+       16 色は plum・red・teal・cyan・silver だけなので、6 係のうち 2 係は色を分け合う */
+    --s-color-agent-intake: var(--p-color-sweetie-teal);
+    --s-color-agent-extraction: var(--p-color-sweetie-cyan);
+    --s-color-agent-matching: var(--p-color-sweetie-plum);
+    --s-color-agent-allocation: light-dark(
+      var(--p-color-sweetie-silver),
+      var(--p-color-sweetie-cyan)
+    );
+    --s-color-agent-reply: var(--p-color-sweetie-red);
+    --s-color-agent-manager: var(--p-color-sweetie-plum);
 
-    /* オフィスの絵。キャラクターの色は Light / Dark で変えず、輪郭線も反転させない */
-    --s-color-office-floor: light-dark(var(--p-color-neutral-50), var(--p-color-navy-900));
-    --s-color-office-floor-end: light-dark(var(--p-color-neutral-100), var(--p-color-neutral-900));
+    /* オフィスの絵 (旧 SVG)。16 色の検査の対象外。SVG のキャラクターを消すとき (Task 5) に消す */
+    --s-color-office-floor: light-dark(var(--p-color-sweetie-white), var(--p-color-sweetie-navy));
+    --s-color-office-floor-end: light-dark(
+      var(--p-color-sweetie-white),
+      var(--p-color-sweetie-night)
+    );
     --s-color-office-skin: var(--p-color-skin);
     --s-color-office-hair: var(--p-color-hair);
     --s-color-office-cheek: var(--p-color-cheek);
-    --s-color-office-shirt: var(--p-color-white);
-    --s-color-office-suit: var(--p-color-navy-700);
+    --s-color-office-shirt: var(--p-color-sweetie-white);
+    --s-color-office-suit: var(--p-color-sweetie-navy);
     --s-color-office-desk-top: var(--p-color-desk-top);
     --s-color-office-desk-edge: var(--p-color-desk-edge);
-    --s-color-office-monitor: var(--p-color-navy-700);
+    --s-color-office-monitor: var(--p-color-sweetie-navy);
     --s-color-office-screen: light-dark(var(--p-color-screen), var(--p-color-screen-dark));
     --s-color-office-plant: var(--p-color-plant);
-    --s-color-office-paper: var(--p-color-white);
+    --s-color-office-paper: var(--p-color-sweetie-white);
     --s-color-office-paper-fold: var(--p-color-paper-fold);
     --s-color-office-paper-line: var(--p-color-paper-line);
-    --s-color-office-paper-text: var(--p-color-neutral-800);
-    --s-color-bubble-border: light-dark(var(--p-color-neutral-800), var(--p-color-neutral-400));
+    --s-color-office-paper-text: var(--p-color-sweetie-night);
+    --s-color-bubble-border: light-dark(
+      var(--p-color-sweetie-night),
+      var(--p-color-sweetie-silver)
+    );
 
     /* Typography */
     --s-font-family-display: var(--p-font-rounded);
@@ -191,10 +247,13 @@
     --s-ease-out: var(--p-ease-out);
     --s-ease-in-out: var(--p-ease-in-out);
 
-    --s-shadow-sm: var(--p-shadow-sm);
-    --s-shadow-soft: var(--p-shadow-soft);
-    --s-shadow-md: var(--p-shadow-md);
-    --s-shadow-lg: var(--p-shadow-lg);
+    /* 硬い影。ぼかさず下にずらすだけ。旧名 (sm / soft / md / lg) も硬い影に寄せてある */
+    --s-shadow-hard-sm: 0 var(--p-shadow-offset-sm) 0 0 var(--s-color-shadow);
+    --s-shadow-hard-md: 0 var(--p-shadow-offset-md) 0 0 var(--s-color-shadow);
+    --s-shadow-sm: var(--s-shadow-hard-sm);
+    --s-shadow-soft: var(--s-shadow-hard-md);
+    --s-shadow-md: var(--s-shadow-hard-md);
+    --s-shadow-lg: var(--s-shadow-hard-md);
 
     --s-focus-ring-width: var(--p-border-2);
     --s-focus-ring-offset: 2px;

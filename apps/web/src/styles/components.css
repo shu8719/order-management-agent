@@ -10,7 +10,7 @@
     min-block-size: var(--s-size-control-min);
     padding-block: var(--s-space-layout-3xs);
     padding-inline: var(--s-space-layout-sm);
-    border: var(--s-border-width-thin) solid transparent;
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-md);
     font-weight: var(--s-font-weight-bold);
     line-height: var(--s-line-height-tight);
@@ -21,7 +21,7 @@
   .button-primary {
     background-color: var(--s-color-primary);
     color: var(--s-color-primary-contrast);
-    box-shadow: var(--s-shadow-soft);
+    box-shadow: var(--s-shadow-hard-sm);
 
     &:hover {
       background-color: var(--s-color-primary-strong);
@@ -32,6 +32,7 @@
     border-color: var(--s-color-border-control);
     background-color: var(--s-color-surface-raised);
     color: var(--s-color-text-primary);
+    box-shadow: var(--s-shadow-hard-sm);
 
     &:hover {
       background-color: var(--s-color-primary-subtle);
@@ -52,7 +53,7 @@
     min-block-size: var(--s-size-control-min);
     padding-block: var(--s-space-layout-3xs);
     padding-inline: var(--s-space-layout-xs);
-    border: var(--s-border-width-thin) solid var(--s-color-border-control);
+    border: var(--s-border-width-thick) solid var(--s-color-border-control);
     border-radius: var(--s-radius-md);
     background-color: var(--s-color-surface-raised);
     color: var(--s-color-text-primary);
@@ -74,7 +75,7 @@
     inline-size: min(100% - 2rem, var(--modal-inline-size, 28rem));
     max-block-size: min(100% - 2rem, 48rem);
     padding: 0;
-    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-lg);
     background-color: var(--s-color-surface-overlay);
     color: var(--s-color-text-primary);

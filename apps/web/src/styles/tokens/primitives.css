@@ -1,182 +1,28 @@
 /* Primitive tokens (--p-*): semantic.css 以外からは直接参照しない */
 
-@property --l-50 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.985;
-}
-
-@property --l-100 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.96;
-}
-
-@property --l-200 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.91;
-}
-
-@property --l-300 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.84;
-}
-
-@property --l-400 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.72;
-}
-
-@property --l-500 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.56;
-}
-
-@property --l-600 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.48;
-}
-
-@property --l-700 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.38;
-}
-
-@property --l-800 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.27;
-}
-
-@property --l-850 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.21;
-}
-
-@property --l-900 {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0.16;
-}
-
-@property --p-color-neutral-hue {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 262;
-}
-
-@property --p-color-green-hue {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 155;
-}
-
-@property --p-color-amber-hue {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 70;
-}
-
-@property --p-color-red-hue {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 26;
-}
-
-@property --p-color-blue-hue {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 260;
-}
-
 @layer base.tokens {
   :where(html) {
-    --p-color-white: oklch(100% 0 0deg);
-    --p-color-black: oklch(0% 0 0deg);
+    /* SWEETIE 16 (GrafxKid)。アプリの色はこの 16 色だけから取る。
+       名前は色の役割ではなく色名。役割は semantic.css で割り当てる */
+    --p-color-sweetie-night: #1a1c2c;
+    --p-color-sweetie-plum: #5d275d;
+    --p-color-sweetie-red: #b13e53;
+    --p-color-sweetie-orange: #ef7d57;
+    --p-color-sweetie-yellow: #ffcd75;
+    --p-color-sweetie-lime: #a7f070;
+    --p-color-sweetie-green: #38b764;
+    --p-color-sweetie-teal: #257179;
+    --p-color-sweetie-navy: #29366f;
+    --p-color-sweetie-blue: #3b5dc9;
+    --p-color-sweetie-sky: #41a6f6;
+    --p-color-sweetie-cyan: #73eff7;
+    --p-color-sweetie-white: #f4f4f4;
+    --p-color-sweetie-silver: #94b0c2;
+    --p-color-sweetie-slate: #566c86;
+    --p-color-sweetie-ink: #333c57;
 
-    /* Neutral (A1: 紺みの灰。文字と輪郭線の墨色は 800) */
-    --p-color-neutral-500: oklch(var(--l-500) 0.03 var(--p-color-neutral-hue));
-    --p-color-neutral-50: oklch(from var(--p-color-neutral-500) 97.5% 0.006 h);
-    --p-color-neutral-100: oklch(from var(--p-color-neutral-500) 94.5% 0.012 h);
-    --p-color-neutral-200: oklch(from var(--p-color-neutral-500) var(--l-200) 0.016 h);
-    --p-color-neutral-300: oklch(from var(--p-color-neutral-500) var(--l-300) 0.02 h);
-    --p-color-neutral-400: oklch(from var(--p-color-neutral-500) var(--l-400) 0.025 h);
-    --p-color-neutral-600: oklch(from var(--p-color-neutral-500) var(--l-600) 0.035 h);
-    --p-color-neutral-700: oklch(from var(--p-color-neutral-500) var(--l-700) 0.04 h);
-    --p-color-neutral-800: oklch(from var(--p-color-neutral-500) 28.5% 0.04 h);
-    --p-color-neutral-850: oklch(from var(--p-color-neutral-500) var(--l-850) 0.035 h);
-    --p-color-neutral-900: oklch(from var(--p-color-neutral-500) var(--l-900) 0.03 h);
-
-    /* Navy (A1: 左のナビ・スーツの紺) */
-    --p-color-navy-200: oklch(from var(--p-color-neutral-500) 84% 0.035 h);
-    --p-color-navy-600: oklch(from var(--p-color-neutral-500) 45% 0.06 h);
-    --p-color-navy-700: oklch(from var(--p-color-neutral-500) 37% 0.055 h);
-    --p-color-navy-800: oklch(from var(--p-color-neutral-500) 30% 0.05 h);
-    --p-color-navy-900: oklch(from var(--p-color-neutral-500) 23% 0.04 h);
-
-    /* Green (Success) */
-    --p-color-green-500: oklch(var(--l-500) 0.13 var(--p-color-green-hue));
-    --p-color-green-100: oklch(from var(--p-color-green-500) var(--l-100) 0.03 h);
-    --p-color-green-300: oklch(from var(--p-color-green-500) 80% 0.11 h);
-    --p-color-green-600: oklch(from var(--p-color-green-500) 49% 0.11 h);
-    --p-color-green-700: oklch(from var(--p-color-green-500) 42% 0.1 h);
-    --p-color-green-900: oklch(from var(--p-color-green-500) 25% 0.045 h);
-
-    /* Amber (Warning、係の状態の「確認待ち」の橙) */
-    --p-color-amber-500: oklch(var(--l-500) 0.14 var(--p-color-amber-hue));
-    --p-color-amber-100: oklch(from var(--p-color-amber-500) var(--l-100) 0.04 h);
-    --p-color-amber-300: oklch(from var(--p-color-amber-500) 82% 0.13 h);
-    --p-color-amber-400: oklch(from var(--p-color-amber-500) 77% 0.15 h);
-    --p-color-amber-700: oklch(from var(--p-color-amber-500) 44% 0.11 h);
-    --p-color-amber-900: oklch(from var(--p-color-amber-500) 26% 0.05 h);
-
-    /* Red (Danger) */
-    --p-color-red-500: oklch(var(--l-500) 0.19 var(--p-color-red-hue));
-    --p-color-red-100: oklch(from var(--p-color-red-500) var(--l-100) 0.035 h);
-    --p-color-red-300: oklch(from var(--p-color-red-500) 80% 0.12 h);
-    --p-color-red-600: oklch(from var(--p-color-red-500) 50% 0.2 h);
-    --p-color-red-700: oklch(from var(--p-color-red-500) 43% 0.17 h);
-    --p-color-red-900: oklch(from var(--p-color-red-500) 25% 0.06 h);
-
-    /* Blue (Brand・Info。A1 の主ボタンの青は 600) */
-    --p-color-blue-500: oklch(var(--l-500) 0.17 var(--p-color-blue-hue));
-    --p-color-blue-50: oklch(from var(--p-color-blue-500) 97% 0.015 h);
-    --p-color-blue-100: oklch(from var(--p-color-blue-500) var(--l-100) 0.03 h);
-    --p-color-blue-200: oklch(from var(--p-color-blue-500) 88% 0.06 h);
-    --p-color-blue-300: oklch(from var(--p-color-blue-500) 80% 0.11 h);
-    --p-color-blue-600: oklch(from var(--p-color-blue-500) 52% 0.18 h);
-    --p-color-blue-700: oklch(from var(--p-color-blue-500) 44% 0.16 h);
-    --p-color-blue-800: oklch(from var(--p-color-blue-500) 34% 0.1 h);
-    --p-color-blue-900: oklch(from var(--p-color-blue-500) 25% 0.05 h);
-
-    /* Yellow (確認が必要な箇所の印) */
-    --p-color-yellow-100: oklch(96% 0.06 100deg);
-    --p-color-yellow-400: oklch(85% 0.15 98deg);
-    --p-color-yellow-800: oklch(40% 0.08 95deg);
-    --p-color-yellow-900: oklch(30% 0.05 95deg);
-
-    /* 係の色 (ネクタイ・社員証・モニターの線)。状態の色 (青・橙・緑・灰) と取り違えない色相 */
-    --p-color-indigo-600: oklch(45% 0.14 285deg);
-    --p-color-indigo-300: oklch(74% 0.1 285deg);
-    --p-color-cyan-600: oklch(54% 0.09 195deg);
-    --p-color-cyan-300: oklch(78% 0.09 195deg);
-    --p-color-purple-600: oklch(50% 0.17 318deg);
-    --p-color-purple-300: oklch(75% 0.12 318deg);
-    --p-color-ochre-600: oklch(60% 0.12 95deg);
-    --p-color-ochre-300: oklch(80% 0.11 95deg);
-    --p-color-pink-600: oklch(60% 0.16 355deg);
-    --p-color-pink-300: oklch(79% 0.1 355deg);
-    --p-color-crimson-600: oklch(45% 0.15 18deg);
-    --p-color-crimson-300: oklch(72% 0.12 18deg);
-
-    /* オフィスの絵 (キャラクター・机・紙)。モック A1 の色を oklch にしたもの */
+    /* オフィスの絵 (旧 SVG のキャラクター・机・紙) だけの色。16 色の外。
+       SVG のキャラクターを消すとき (Task 5) に、これらと --s-color-office-* も消す */
     --p-color-skin: oklch(90% 0.045 65deg);
     --p-color-hair: oklch(30% 0.015 262deg);
     --p-color-cheek: oklch(78% 0.09 15deg);
@@ -255,10 +101,11 @@
     --p-divider-1: 1px;
     --p-divider-2: 2px;
 
-    --p-radius-xs: 4px;
-    --p-radius-s: 6px;
-    --p-radius-m: 8px;
-    --p-radius-l: 12px;
+    /* 角ばった見た目: 角丸は 2〜4px。full は円 (点・丸い印) だけに使う */
+    --p-radius-xs: 2px;
+    --p-radius-s: 2px;
+    --p-radius-m: 4px;
+    --p-radius-l: 4px;
     --p-radius-full: 9999px;
 
     /* Motion, Shadows & Z-index */
@@ -269,14 +116,9 @@
     --p-ease-out: cubic-bezier(0.2, 0, 0, 1);
     --p-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
-    --p-shadow-sm: 0 1px 2px 0 color-mix(in oklab, var(--p-color-black) 8%, transparent);
-    --p-shadow-md:
-      0 6px 16px -4px color-mix(in oklab, var(--p-color-black) 12%, transparent),
-      0 2px 6px -2px color-mix(in oklab, var(--p-color-black) 8%, transparent);
-    --p-shadow-soft: 0 4px 12px -6px color-mix(in oklab, var(--p-color-navy-900) 35%, transparent);
-    --p-shadow-lg:
-      0 14px 28px -6px color-mix(in oklab, var(--p-color-black) 16%, transparent),
-      0 4px 10px -4px color-mix(in oklab, var(--p-color-black) 10%, transparent);
+    /* 硬い影 (ぼかさず、下にずらすだけ)。色は semantic.css の --s-color-shadow */
+    --p-shadow-offset-sm: 3px;
+    --p-shadow-offset-md: 4px;
 
     --p-z-base: 0;
     --p-z-raised: 1;

@@ -18,7 +18,7 @@
     min-block-size: var(--s-size-control-min);
     padding-inline: var(--s-space-layout-sm);
     border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
-    border-radius: var(--s-radius-full);
+    border-radius: var(--s-radius-xs);
     background-color: var(--s-color-surface-raised);
     color: var(--s-color-text-primary);
     font-family: var(--s-font-family-display);
