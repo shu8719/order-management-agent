@@ -210,6 +210,29 @@ class Export(Base):
     rows: Mapped[list[dict[str, Any]]] = mapped_column(server_default=text("'[]'::jsonb"))
 
 
+class InventoryImport(Base):
+    __tablename__ = "inventory_imports"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    file_name: Mapped[str]
+    content_type: Mapped[str]
+    storage_path: Mapped[str]
+    status: Mapped[str] = mapped_column(server_default="draft")  # draft | applied | discarded
+    version: Mapped[int] = mapped_column(server_default="1")
+    as_of: Mapped[datetime | None]
+    rows: Mapped[list[dict[str, Any]]] = mapped_column(server_default=text("'[]'::jsonb"))
+    unreadable_rows: Mapped[list[dict[str, Any]]] = mapped_column(
+        server_default=text("'[]'::jsonb")
+    )
+    unknown_codes: Mapped[list[str]] = mapped_column(server_default=text("'[]'::jsonb"))
+    reflected_export_ids: Mapped[list[str]] = mapped_column(server_default=text("'[]'::jsonb"))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=_NOW)
+    applied_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    applied_at: Mapped[datetime | None]
+
+
 class Inventory(Base):
     __tablename__ = "inventory"
 

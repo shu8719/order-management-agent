@@ -14,7 +14,8 @@ MakeOrder = Callable[[UUID], UUID]
 TABLES = ("tenants", "users", "documents", "orders", "stage_runs", "outbox")
 NEW_TABLES = ("customers", "products", "order_lines", "reviews", "reply_drafts", "exports")
 STAGE3_TABLES = ("inventory", "allocations", "inbound_schedules")
-ALL_TABLES = TABLES + NEW_TABLES + STAGE3_TABLES
+STAGE5_TABLES = ("inventory_imports",)
+ALL_TABLES = TABLES + NEW_TABLES + STAGE3_TABLES + STAGE5_TABLES
 
 
 def test_tenant_sees_only_own_rows(
@@ -659,3 +660,84 @@ def test_outbox_unsent_partial_index_exists(migrator_engine: Engine) -> None:
             .all()
         )
     assert any("(tenant_id, created_at)" in d and "sent_at IS NULL" in d for d in defs)
+
+
+# ---- 段5: 在庫表の取り込み ----
+
+
+def _make_import(operator_engine: Engine, tenant: UUID, user_id: str) -> UUID:
+    with operator_engine.begin() as c:
+        return c.execute(
+            text(
+                "INSERT INTO inventory_imports"
+                " (tenant_id, file_name, content_type, storage_path, created_by)"
+                " VALUES (:t, 'zaiko.csv', 'text/csv', 'p', :u) RETURNING id"
+            ),
+            {"t": tenant, "u": user_id},
+        ).scalar_one()
+
+
+def test_inventory_imports_force_rls_and_other_tenant_invisible(
+    app_engine: Engine,
+    migrator_engine: Engine,
+    operator_engine: Engine,
+    make_tenant: MakeTenant,
+    make_user: Callable[..., str],
+) -> None:
+    a, b = make_tenant("A"), make_tenant("B")
+    _make_import(operator_engine, a, make_user(a, "admin"))
+    _make_import(operator_engine, b, make_user(b, "admin"))
+    with migrator_engine.begin() as c:
+        row = c.execute(
+            text(
+                "select relrowsecurity, relforcerowsecurity, pg_get_userbyid(relowner)"
+                " from pg_class where relname = 'inventory_imports'"
+            )
+        ).one()
+    assert tuple(row) == (True, True, "juhacchu_migrator")
+    with tenant_session(app_engine, a) as s:
+        assert set(s.execute(text("select tenant_id from inventory_imports")).scalars()) == {a}
+    with app_engine.begin() as c:
+        assert c.execute(text("select count(*) from inventory_imports")).scalar() == 0
+
+
+def test_inventory_imports_defaults_status_check_and_no_delete(
+    app_engine: Engine,
+    operator_engine: Engine,
+    make_tenant: MakeTenant,
+    make_user: Callable[..., str],
+) -> None:
+    a = make_tenant("A")
+    _make_import(operator_engine, a, make_user(a, "admin"))
+    with tenant_session(app_engine, a) as s:
+        status, version, rows = s.execute(
+            text("select status, version, rows from inventory_imports")
+        ).one()
+        assert (status, version, rows) == ("draft", 1, [])
+    with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, a) as s:
+        s.execute(text("update inventory_imports set status = 'bogus'"))
+    assert getattr(exc.value.orig, "sqlstate", None) == "23514"
+    with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, a) as s:
+        s.execute(text("delete from inventory_imports"))
+    assert getattr(exc.value.orig, "sqlstate", None) == "42501"
+
+
+def test_exports_reflected_in_import_composite_fk(
+    app_engine: Engine,
+    operator_engine: Engine,
+    make_tenant: MakeTenant,
+    make_user: Callable[..., str],
+) -> None:
+    a, b = make_tenant("A"), make_tenant("B")
+    user_a, user_b = make_user(a, "admin"), make_user(b, "admin")
+    import_a = _make_import(operator_engine, a, user_a)
+    insert_export = text(
+        "INSERT INTO exports (tenant_id, created_by, encoding, columns, order_count,"
+        " reflected_in_import_id) VALUES (:t, :u, 'shift_jis', '[]'::jsonb, 1, :i)"
+    )
+    with tenant_session(app_engine, a) as s:
+        s.execute(insert_export, {"t": a, "u": user_a, "i": import_a})
+    # 他社の取り込みは参照できない（複合外部キー）
+    with pytest.raises(DBAPIError) as exc, tenant_session(app_engine, b) as s:
+        s.execute(insert_export, {"t": b, "u": user_b, "i": import_a})
+    assert getattr(exc.value.orig, "sqlstate", None) == "23503"
