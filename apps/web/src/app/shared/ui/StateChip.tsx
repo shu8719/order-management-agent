@@ -26,12 +26,14 @@ const icons: Record<AgentStatus, React.ReactNode> = {
 
 interface StateChipProps {
   status: AgentStatus;
+  /** aria-describedby から指すための id */
+  id?: string;
 }
 
 /** 係の状態の札。作業中=点 3 つ、確認待ち=「!」、完了=チェック、待機=横線のアイコンと、状態の文字。 */
-export function StateChip({ status }: StateChipProps) {
+export function StateChip({ status, id }: StateChipProps) {
   return (
-    <span className="state-chip" data-status={status}>
+    <span id={id} className="state-chip" data-status={status}>
       <svg
         className="state-chip-icon"
         viewBox="0 0 12 12"

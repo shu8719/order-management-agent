@@ -53,7 +53,7 @@ export function OfficePage() {
     <div className="office-page">
       <TodayStats items={statItems(stats, queue)} />
       <div className="office-page-main">
-        <section className="office-floor" aria-labelledby="office-floor-title">
+        <section className="office-page-room" aria-labelledby="office-floor-title">
           <h2 id="office-floor-title" className="visually-hidden">
             オフィス
           </h2>

@@ -80,6 +80,13 @@ describe('OfficeRoom', () => {
     expect(reception).toHaveTextContent('次の注文を待っています');
   });
 
+  it('係名のボタンは、状態の文字とひとことを説明として持つ (Tab で読み上げられる)', () => {
+    renderRoom();
+    expect(screen.getByRole('button', { name: '照合係' })).toHaveAccessibleDescription(
+      '確認待ち #1042 品番の候補が2件',
+    );
+  });
+
   it('複数の注文を持つ係に「ほかN件」を出す', () => {
     renderRoom({
       agents: agentIds.map((agent) =>

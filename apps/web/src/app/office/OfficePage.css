@@ -1,28 +1,29 @@
 @layer components {
-  /* 画面の幅で、オフィスと右のパネルの 2 列から 1 列へ (Container Queries) */
   .office-page {
-    container: office-page / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-md);
   }
 
+  /* 部屋はドット絵の幅 (768px + 枠) のまま。並べて収まらないときは、右のパネルが部屋の下へ折り返す。
+     部屋が絵の幅より狭くなる (部屋の列そのものが 768px 未満の) ときだけ、部屋はカードのリストになる */
   .office-page-main {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 18rem);
-    align-items: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
     gap: var(--s-space-layout-md);
+  }
+
+  .office-page-room {
+    flex: 0 1 calc(768px + 2 * var(--s-border-width-thick));
+    min-inline-size: 0;
   }
 
   .office-page-side {
+    flex: 1 1 18.75rem;
+    min-inline-size: 0;
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-md);
-  }
-
-  @container office-page (width < 62rem) {
-    .office-page-main {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 }

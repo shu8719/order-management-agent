@@ -77,6 +77,19 @@
     }
   }
 
+  /* 部屋の中では 2 行まで (長い一文がキャラの絵に被らないように)。カードでは全文を出す */
+  .crew-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+
+    @supports (line-clamp: 2) {
+      display: block;
+      line-clamp: 2;
+    }
+  }
+
   .crew-text,
   .crew-others {
     margin-block: var(--s-space-layout-3xs) 0;
@@ -127,6 +140,16 @@
 
     .crew-avatar {
       display: block;
+    }
+
+    .crew-text {
+      display: block;
+      overflow: visible;
+      -webkit-line-clamp: unset;
+
+      @supports (line-clamp: 2) {
+        line-clamp: initial;
+      }
     }
   }
 }

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 import { StateChip } from '../shared/ui/StateChip';
 import './CrewBubble.css';
 import type { CrewLayout } from './room-layout';
@@ -27,6 +27,8 @@ function placement({ bubble }: CrewLayout): CSSProperties {
  */
 export function CrewBubble({ layout, view, onSelect }: CrewBubbleProps) {
   const { sprite } = layout;
+  const chipId = useId();
+  const textId = useId();
   return (
     <li className="crew-bubble" data-status={view.status} style={placement(layout)}>
       <img
@@ -38,12 +40,19 @@ export function CrewBubble({ layout, view, onSelect }: CrewBubbleProps) {
       />
       <div className="crew-body">
         <div className="crew-head">
-          <button type="button" className="crew-name" onClick={onSelect}>
+          <button
+            type="button"
+            className="crew-name"
+            aria-describedby={`${chipId} ${textId}`}
+            onClick={onSelect}
+          >
             {view.name}
           </button>
-          <StateChip status={view.status} />
+          <StateChip id={chipId} status={view.status} />
         </div>
-        <p className="crew-text">{view.text}</p>
+        <p id={textId} className="crew-text">
+          {view.text}
+        </p>
         {view.others > 0 && <p className="crew-others">ほか{view.others}件</p>}
       </div>
       <span className="crew-tail room-art" aria-hidden="true" />

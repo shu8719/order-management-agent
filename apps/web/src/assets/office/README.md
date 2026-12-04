@@ -5,7 +5,7 @@
 2dPig「Pixel Office」(CC0 1.0 Public Domain Dedication) をもとにしている。
 https://creativecommons.org/publicdomain/zero/1.0/ (表示の義務はないが、感謝を込めて記す)
 
-元の素材 (`PixelOffice.png`・`PixelOfficeAssets.png`、同梱の README・LICENSE) はワークスペース直下の `PixelOffice/` にある。
+元の素材は、2dPig の「Pixel Office」のアセットパック (`PixelOffice.png`・`PixelOfficeAssets.png`、同梱の README・LICENSE は CC0 と明記)。
 
 ## ファイル
 
