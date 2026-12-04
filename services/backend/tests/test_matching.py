@@ -480,16 +480,17 @@ def test_same_name_products_are_not_told_apart_by_unit_alone(m: M) -> None:
     assert m.world.order().review_reasons == [UNDECIDED_1]
     [line] = m.lines()
     assert line.product_id is None
+    # 同じ品名の品番は、画面のカード（先頭の3件）に出るよう、3件目より前に置く
     assert _candidates(line) == [
         ("P-1013", 0.807),
+        ("P-1001", 0.7),
         ("P-1008", 0.765),
         ("P-1009", 0.75),
-        ("P-1001", 0.7),
     ]
-    assert line.match_candidates[3]["product_id"] == str(piece)
+    assert line.match_candidates[1]["product_id"] == str(piece)
     out = m.runs()[0].output["lines"][0]
     assert out["method"] == "undecided"
-    assert [c["code"] for c in out["candidates"]] == ["P-1013", "P-1008", "P-1009", "P-1001"]
+    assert [c["code"] for c in out["candidates"]] == ["P-1013", "P-1001", "P-1008", "P-1009"]
 
 
 def test_vector_decision_keeps_same_name_products_in_candidates(m: M) -> None:
@@ -505,8 +506,28 @@ def test_vector_decision_keeps_same_name_products_in_candidates(m: M) -> None:
 
     [line] = m.lines()
     assert line.product_id == box
-    assert [c for c, _ in _candidates(line)] == ["P-1013", "P-1008", "P-1009", "P-1001"]
+    assert [c for c, _ in _candidates(line)] == ["P-1013", "P-1001", "P-1008", "P-1009"]
     assert m.runs()[0].output["lines"][0]["method"] == "vector"
+
+
+def test_same_name_sibling_within_first_three(m: M) -> None:
+    """類似度で4番目以降になる同じ品名の品番も、先頭の3件に入れる（画面は3件しか出さない）。
+    1位（決める品番）は先頭のまま、同じ品名の品番が続き、残りは類似度の順。"""
+    m.product("P-2001", "六角ナット M8", vector=vec(0.90))  # 1位は別の品名
+    m.product("P-2002", "六角ナット M10", vector=vec(0.85, 1))
+    m.product("P-2003", "六角ナット M6", vector=vec(0.84, 2))
+    m.product("P-1001", BOLT, unit="本", unit_price=12, vector=vec(0.60, 3))
+    m.product("P-1013", BOLT, unit="箱", unit_price=1100, vector=vec(0.55, 4))
+    m.llm.add_vectors({query_text(None, BOLT): QUERY})
+    m.reach_matching((None, BOLT, 10, None), units=["本"])
+
+    assert m.world.deliver_next() == "committed"
+
+    [line] = m.lines()
+    codes = [c for c, _ in _candidates(line)]
+    assert codes[0] == "P-2001"
+    assert set(codes[:3]) >= {"P-1001", "P-1013"}
+    assert codes == ["P-2001", "P-1001", "P-1013", "P-2002", "P-2003"]
 
 
 @pytest.mark.parametrize(

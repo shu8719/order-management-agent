@@ -53,7 +53,15 @@ def _req(
     [
         pytest.param({"customer_id": OTHER}, [], Stage.matching, id="customer"),
         pytest.param(None, [{"line_no": 1, "quantity": 12}], Stage.allocation, id="quantity"),
-        pytest.param(None, [{"line_no": 1, "unit": "箱"}], Stage.allocation, id="unit"),
+        # 単位を直したら、品番も照合からやり直す（単位が品番の選び分けに効くため。人が選んだ
+        # 品番は変えない: test_unit_edit_restarts_matching_unless_locked）
+        pytest.param(None, [{"line_no": 1, "unit": "箱"}], Stage.matching, id="unit"),
+        pytest.param(
+            None,
+            [{"line_no": 1, "unit": "箱", "quantity": 12}],
+            Stage.matching,
+            id="unit_and_quantity",
+        ),
         pytest.param({"requested_date": "2026-12-25"}, [], Stage.allocation, id="requested_date"),
         # 品番が決まっていなかった行で品番を選ぶ: まだ引き当てていないので在庫から（照合で止まって
         # いた注文は、止まった段階の次（在庫）からの再開で変わらない）
@@ -87,6 +95,27 @@ def test_restart_stage(
     header: dict[str, Any] | None, lines: list[dict[str, Any]], expected: Stage | None
 ) -> None:
     assert restart_stage(_order(), _lines(), _req(header=header, lines=lines)) == expected
+
+
+def test_unit_edit_restarts_matching_unless_locked() -> None:
+    """人が選んだ品番（product_locked）の明細は、単位を直しても在庫から。同じ承認で品番も選ぶ
+    なら、その品番は人が決めたものなので、これも在庫から。品番が未決定の明細は照合から。"""
+    unit = {"line_no": 1, "unit": "箱"}
+    rows = _lines()
+    assert restart_stage(_order(), rows, _req(lines=[unit])) == Stage.matching
+
+    rows[0].product_locked = True
+    assert restart_stage(_order(), rows, _req(lines=[unit])) == Stage.allocation
+
+    rows[0].product_locked = False
+    chosen = {**unit, "product_id": OTHER}
+    assert restart_stage(_order(), rows, _req(lines=[chosen])) == Stage.allocation
+
+    undecided = {"line_no": 2, "unit": "箱"}  # 品番が決まっていない行
+    assert restart_stage(_order(), _lines(), _req(lines=[undecided])) == Stage.matching
+
+    same = {"line_no": 1, "unit": "個"}  # 今と同じ単位は修正ではない
+    assert restart_stage(_order(), _lines(), _req(lines=[same])) is None
 
 
 @pytest.mark.parametrize("stage", [Stage.reply, Stage.done])

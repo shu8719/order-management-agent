@@ -861,6 +861,8 @@ export interface components {
             product_code: string | null;
             /** Product Id */
             product_id: string | null;
+            /** Product Locked */
+            product_locked: boolean;
             /** Product Name */
             product_name: string | null;
             /** Quantity */

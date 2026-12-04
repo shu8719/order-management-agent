@@ -350,6 +350,7 @@ def test_detail_has_lines_pages_history_and_version(env: Env) -> None:
     assert [ln["line_no"] for ln in d["lines"]] == [1, 2]
     first = d["lines"][0]
     assert first["product_code"] == "P-1" and first["product_name"] == "部品A"
+    assert [ln["product_locked"] for ln in d["lines"]] == [False, False]  # 人が選んだ品番か
     assert first["confidence"] == {"name": 0.9}
     assert first["candidates"][0]["score"] == 0.8
     assert [p["page_no"] for p in d["pages"]] == [1, 2]

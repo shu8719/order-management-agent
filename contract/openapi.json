@@ -1306,6 +1306,10 @@
             ],
             "title": "Product Id"
           },
+          "product_locked": {
+            "title": "Product Locked",
+            "type": "boolean"
+          },
           "product_name": {
             "anyOf": [
               {
@@ -1386,6 +1390,7 @@
           "product_id",
           "product_code",
           "product_name",
+          "product_locked",
           "candidates",
           "confidence",
           "allocated_quantity",

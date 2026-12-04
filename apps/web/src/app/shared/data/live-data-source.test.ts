@@ -391,6 +391,7 @@ describe('本物版の入口: 注文の API', () => {
       product_id: null,
       product_code: null,
       product_name: null,
+      product_locked: false,
       candidates: [candidate('p1', 1200, true), candidate('p2', null, false)],
       confidence: {},
       allocated_quantity: null,

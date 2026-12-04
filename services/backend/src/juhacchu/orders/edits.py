@@ -55,7 +55,10 @@ def restart_stage(order: Order, lines: Sequence[OrderLine], edits: ApproveReques
     """修正からやり直す段階。やり直しの要らない修正だけ（または修正なし）なら None。
 
     - 取引先 → 照合（取引先ごとの別名・過去平均が変わる）
-    - 数量・単位・希望納期・品番（決まっていなかった行で選ぶのも。まだ引き当てていないため）→ 在庫
+    - 単位（人が選んだ品番 `product_locked` の明細・同じ承認で品番も選ぶ明細を除く）→ 照合
+      （単位が品番の選び分けに効くため。人が選んだ品番は照合が変えない）
+    - 数量・単位（上の除いたもの）・希望納期・品番（決まっていなかった行で選ぶのも。まだ引き当てて
+      いないため）→ 在庫
     - 回答納期（消すのも）・注文番号 → 注文の段階が回答か完了（回答の下書きがある）なら回答。
       下書きを確定するデータに合わせるため。それより前の段階なら、やり直さない（回答係がこれから
       直した値で作る）
@@ -75,7 +78,13 @@ def restart_stage(order: Order, lines: Sequence[OrderLine], edits: ApproveReques
             found.append(Stage.reply)
     for e in edits.line_edits:
         line = by_no[e.line_no]
-        if (
+        if _changed(e.unit, line.unit) and not (
+            line.product_locked or _changed(e.product_id, line.product_id)
+        ):
+            # 単位は品番の選び分けに効くので、人が決めていない品番は照合からやり直す。同じ承認で
+            # 品番を選ぶ（変える）なら、その品番は人が決めたもの（`apply_edits` が固定する）
+            found.append(Stage.matching)
+        elif (
             _changed(e.product_id, line.product_id)
             or _changed(e.quantity, line.quantity)
             or _changed(e.unit, line.unit)

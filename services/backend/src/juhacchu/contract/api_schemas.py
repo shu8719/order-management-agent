@@ -126,6 +126,8 @@ class OrderLineOut(BaseModel):
     product_id: UUID | None
     product_code: str | None
     product_name: str | None
+    # 人が選んだ品番か（承認で単位を直したとき、照合からやり直すかの判定に使う。7.2 規則5）
+    product_locked: bool
     candidates: list[MatchCandidate]
     confidence: dict[str, float]
     allocated_quantity: int | None
