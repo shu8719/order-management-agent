@@ -437,6 +437,20 @@ export interface components {
             /** Current Version */
             current_version: number | null;
         };
+        /**
+         * CustomerIn
+         * @description PUT /customers の1行。code で入れるか更新する（id は持たない）。
+         */
+        CustomerIn: {
+            /** Code */
+            code: string;
+            /** Email */
+            email: string | null;
+            /** Fax */
+            fax: string | null;
+            /** Name */
+            name: string;
+        };
         /** CustomerOut */
         CustomerOut: {
             /** Code */
@@ -542,6 +556,16 @@ export interface components {
              */
             requested_date?: string | null;
         };
+        /** IncomingOut */
+        IncomingOut: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Quantity */
+            quantity: number;
+        };
         /** InventoryDiffRow */
         InventoryDiffRow: {
             /** Current */
@@ -552,6 +576,18 @@ export interface components {
             product_code: string;
             /** Product Id */
             product_id: string | null;
+        };
+        /** InventoryEdit */
+        InventoryEdit: {
+            /** As Of */
+            as_of?: string | null;
+            /** On Hand */
+            on_hand: number;
+            /**
+             * Product Id
+             * Format: uuid
+             */
+            product_id: string;
         };
         /** InventoryImportDraft */
         InventoryImportDraft: {
@@ -578,9 +614,11 @@ export interface components {
         InventoryItemOut: {
             /**
              * As Of
-             * Format: date
+             * Format: date-time
              */
             as_of: string;
+            /** Incoming */
+            incoming: components["schemas"]["IncomingOut"][];
             /** On Hand */
             on_hand: number;
             /**
@@ -588,6 +626,8 @@ export interface components {
              * Format: uuid
              */
             product_id: string;
+            /** Provisional */
+            provisional: number;
         };
         /** InviteRequest */
         InviteRequest: {
@@ -634,17 +674,35 @@ export interface components {
              */
             unit?: string | null;
         };
+        /** LineStockOut */
+        LineStockOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Incoming */
+            incoming: components["schemas"]["IncomingOut"][];
+            /** On Hand */
+            on_hand: number;
+            /** Provisional Others */
+            provisional_others: number;
+        };
         /** MatchCandidate */
         MatchCandidate: {
             /** Code */
             code: string;
             /** Name */
             name: string;
+            /** On Hand */
+            on_hand: number | null;
             /**
              * Product Id
              * Format: uuid
              */
             product_id: string;
+            /** Recommended */
+            recommended: boolean;
             /** Score */
             score: number;
         };
@@ -723,6 +781,8 @@ export interface components {
         OrderLineOut: {
             /** Allocated Quantity */
             allocated_quantity: number | null;
+            /** Allocation Outcome */
+            allocation_outcome: ("allocated" | "short" | "no_inventory_info" | "make_to_order" | "too_late" | "no_lead_time" | "no_product") | null;
             /** Candidates */
             candidates: components["schemas"]["MatchCandidate"][];
             /** Confidence */
@@ -745,6 +805,7 @@ export interface components {
             raw_name: string;
             /** Reply Date */
             reply_date: string | null;
+            stock: components["schemas"]["LineStockOut"] | null;
             /** Unit */
             unit: string | null;
         };
@@ -819,6 +880,27 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * ProductIn
+         * @description PUT /products の1行。code で入れるか更新する（id は持たない）。
+         */
+        ProductIn: {
+            /** Code */
+            code: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "stock" | "make_to_order";
+            /** Lead Time Days */
+            lead_time_days: number | null;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+            /** Unit Price */
+            unit_price: number | null;
+        };
         /** ProductOut */
         ProductOut: {
             /** Code */
@@ -866,6 +948,26 @@ export interface components {
              * @default 5
              */
             quantity_ratio_max: number;
+        };
+        /**
+         * RowError
+         * @description PUT /products・/customers・/inventory の 422 の1件。
+         *
+         *     `loc` は ["body", 行の位置(0始まり), 項目名]。`msg` は画面に出すためのものではない
+         *     （開発者向けで、文言は変わりうる）。画面は `loc` と `type` から自分の文言を作る。
+         */
+        RowError: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
+        };
+        /** RowErrorsOut */
+        RowErrorsOut: {
+            /** Detail */
+            detail: components["schemas"]["RowError"][];
         };
         /** StageHistoryItem */
         StageHistoryItem: {
@@ -1002,7 +1104,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CustomerOut"][];
+                "application/json": components["schemas"]["CustomerIn"][];
             };
         };
         responses: {
@@ -1015,13 +1117,13 @@ export interface operations {
                     "application/json": components["schemas"]["CustomerOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["RowErrorsOut"];
                 };
             };
         };
@@ -1208,7 +1310,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InventoryItemOut"][];
+                "application/json": components["schemas"]["InventoryEdit"][];
             };
         };
         responses: {
@@ -1221,13 +1323,13 @@ export interface operations {
                     "application/json": components["schemas"]["InventoryItemOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["RowErrorsOut"];
                 };
             };
         };
@@ -1587,7 +1689,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProductOut"][];
+                "application/json": components["schemas"]["ProductIn"][];
             };
         };
         responses: {
@@ -1600,13 +1702,13 @@ export interface operations {
                     "application/json": components["schemas"]["ProductOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["RowErrorsOut"];
                 };
             };
         };

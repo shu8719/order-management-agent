@@ -1,5 +1,5 @@
 import { orderSummary } from '../../../test/order-summary';
-import { InviteError, LastAdminError } from './data-source';
+import { InvalidRowsError, InviteError, LastAdminError } from './data-source';
 import { createFixtureDataSource } from './fixture-data-source';
 
 function csvFile(text: string, name = 'stock.csv') {
@@ -19,11 +19,9 @@ describe('架空データ版の入口: 品番マスタと在庫', () => {
 
   it('品番マスタを一括で登録し直せる', async () => {
     const source = createFixtureDataSource();
-    const products = await source.listProducts();
+    const before = await source.listProducts();
     await source.putProducts([
-      ...products,
       {
-        id: 'product-CB-100',
         code: 'CB-100',
         name: '特注ブラケット',
         unit: '個',
@@ -33,6 +31,51 @@ describe('架空データ版の入口: 品番マスタと在庫', () => {
       },
     ]);
     expect((await source.listInventory('CB-100'))[0]?.product.name).toBe('特注ブラケット');
+    // 送らなかった品番は残る (backend と同じく消さない)
+    expect(await source.listProducts()).toHaveLength(before.length + 1);
+  });
+
+  it('品番の重なり (前後の空白を除く)・空の品名・負の単価は、行の誤りで断り、何も登録しない', async () => {
+    const source = createFixtureDataSource();
+    const before = await source.listProducts();
+    const row = {
+      code: 'X-1',
+      name: '部品',
+      unit: '個',
+      unit_price: 1,
+      kind: 'stock' as const,
+      lead_time_days: null,
+    };
+    const error = await source
+      .putProducts([
+        row,
+        { ...row, code: ' X-1 ', name: ' ' },
+        { ...row, code: 'x-1', unit_price: -1 },
+      ])
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InvalidRowsError);
+    expect((error as InvalidRowsError).rows).toEqual([
+      { index: 1, field: 'code', type: 'value_error' },
+      { index: 1, field: 'name', type: 'value_error' },
+      { index: 2, field: 'unit_price', type: 'value_error' },
+    ]);
+    expect(await source.listProducts()).toEqual(before);
+  });
+
+  it('在庫数を直すと、今日の時点の在庫数になり、仮引当と入荷予定は変わらない', async () => {
+    const source = createFixtureDataSource({
+      now: () => Temporal.Instant.from('2026-12-02T01:00:00Z'),
+    });
+    const [before] = await source.listInventory('HB-M8-30');
+    await source.putInventory([{ product_id: before!.product.id, on_hand: 30 }]);
+    const [after] = await source.listInventory('HB-M8-30');
+    expect(after).toEqual({ ...before, onHand: 30, asOf: '2026-12-02' });
+    await expect(
+      source.putInventory([{ product_id: before!.product.id, on_hand: -1 }]),
+    ).rejects.toBeInstanceOf(InvalidRowsError);
+    await expect(source.putInventory([{ product_id: 'nope', on_hand: 1 }])).rejects.toBeInstanceOf(
+      InvalidRowsError,
+    );
   });
 });
 
@@ -103,12 +146,11 @@ describe('架空データ版の入口: 設定・取引先・利用者', () => {
 
   it('取引先を登録し直せる', async () => {
     const source = createFixtureDataSource();
-    const customers = await source.listCustomers();
-    await source.putCustomers([
-      ...customers,
-      { id: 'customer-new', code: 'C999', name: '新町商事', email: null, fax: null },
-    ]);
-    expect((await source.listCustomers()).map((c) => c.name)).toContain('新町商事');
+    const before = await source.listCustomers();
+    await source.putCustomers([{ code: 'C999', name: '新町商事', email: null, fax: null }]);
+    const after = await source.listCustomers();
+    expect(after.map((c) => c.name)).toContain('新町商事');
+    expect(after).toHaveLength(before.length + 1);
   });
 
   it('利用者を役割を決めて招待し、停止できる。最後の管理者は停止できない', async () => {

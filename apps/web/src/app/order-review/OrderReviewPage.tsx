@@ -109,8 +109,10 @@ function stoppedAgent(stage: OrderReview['detail']['stage']): AgentId | null {
   return agentIds.find((agent) => agent === stage) ?? null;
 }
 
+// 回答の下書きは、回答係が作り終えた注文 (stage done) でだけ出す。それより前は、やり直しの前の
+// 古い下書きが残っていても出さない (直した回答納期・注文番号と合わない文面を見せない)
 function ReplyDraft({ review }: { review: OrderReview }) {
-  const text = review.detail.reply_draft;
+  const text = review.detail.stage === 'done' ? review.detail.reply_draft : null;
   return (
     <section className="reply-draft" aria-labelledby="reply-draft-title">
       <h3 id="reply-draft-title" className="reply-draft-title">
@@ -170,7 +172,7 @@ function ReviewView({
   const editable = canOperate && editableStatuses.has(detail.status);
   const { rest } = speechOf(detail.review_reasons);
   const issueLines = detail.lines
-    .filter((line) => lineIssue(line) !== null)
+    .filter((line) => lineIssue(line, detail.status) !== null)
     .map((line) => line.line_no);
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
@@ -207,7 +209,7 @@ function ReviewView({
         <ReplyDraft review={review} />
         {hasActions(detail.status, canOperate) && (
           <ReviewActions
-            approval={approvalButton(detail.status, changesOf(original, draft))}
+            approval={approvalButton(detail.status, changesOf(original, draft, detail))}
             blocked={blankFieldsMessage(original, draft)}
             canReject={editable || detail.status === 'failed'}
             canRetry={detail.status === 'failed'}

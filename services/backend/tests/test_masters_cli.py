@@ -3,8 +3,10 @@
 operator（BYPASSRLS）で会社IDを指定して書く。全行を先に確かめ、1行でも誤りがあれば何も書かない。
 """
 
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from conftest import MakeTenant
@@ -12,6 +14,8 @@ from sqlalchemy import Engine, text
 
 from juhacchu.tenants import cli as tenants_cli
 from juhacchu.tenants.masters import MasterCsvError, UnknownTenant, load_masters
+
+JST = ZoneInfo("Asia/Tokyo")
 
 CUSTOMERS = (
     "code,name,fax,email\n"
@@ -204,10 +208,240 @@ def test_sample_csvs_in_the_repository_load(
     operator_engine: Engine, make_tenant: MakeTenant
 ) -> None:
     samples = Path(__file__).resolve().parents[3] / "data" / "samples"
+    tenant = make_tenant("samples")
     result = load_masters(
         operator_engine,
-        make_tenant("samples"),
+        tenant,
         customers_csv=(samples / "customers.csv").read_text(encoding="utf-8"),
         products_csv=(samples / "products.csv").read_text(encoding="utf-8"),
+        inventory_csv=(samples / "inventory.csv").read_text(encoding="utf-8"),
+        inbound_csv=(samples / "inbound.csv").read_text(encoding="utf-8"),
     )
-    assert (result.customers.inserted, result.products.inserted) == (3, 5)
+    assert (result.customers.inserted, result.products.inserted) == (5, 20)
+    assert (result.inventory.inserted, result.inbound.inserted) == (14, 5)
+    kinds = [r[4] for r in products(operator_engine, tenant)]
+    assert (kinds.count("stock"), kinds.count("make_to_order")) == (14, 6)
+    # 在庫があるのは在庫品だけ（受注生産品は持たない）
+    stocked = {r[0] for r in inventory(operator_engine, tenant)}
+    assert stocked == {r[0] for r in products(operator_engine, tenant) if r[4] == "stock"}
+    # 見本の注文書（order-sample-01.pdf）の品番は残っている
+    assert {"P-1001", "P-2001", "P-3001"} <= {r[0] for r in products(operator_engine, tenant)}
+    assert "C001" in {r[0] for r in customers(operator_engine, tenant)}
+
+
+# ---- 在庫・入荷予定 ----
+
+INVENTORY = "code,on_hand,as_of\nP-1,100,2026-12-03T09:00:00+09:00\nP-2,0,2026-12-03\n"
+INBOUND = "code,date,quantity\nP-1,2026-12-10,50\nP-1,2026-12-20,30\nP-3,2026-12-15,5\n"
+
+
+def inventory(engine: Engine, tenant: UUID) -> list[tuple[object, ...]]:
+    with engine.connect() as c:
+        return [
+            tuple(r)
+            for r in c.execute(
+                text(
+                    "SELECT p.code, i.on_hand, i.as_of FROM inventory i"
+                    " JOIN products p ON (p.tenant_id, p.id) = (i.tenant_id, i.product_id)"
+                    " WHERE i.tenant_id = :t ORDER BY p.code"
+                ),
+                {"t": tenant},
+            )
+        ]
+
+
+def inbound(engine: Engine, tenant: UUID) -> list[tuple[object, ...]]:
+    with engine.connect() as c:
+        return [
+            tuple(r)
+            for r in c.execute(
+                text(
+                    "SELECT p.code, s.date::text, s.quantity FROM inbound_schedules s"
+                    " JOIN products p ON (p.tenant_id, p.id) = (s.tenant_id, s.product_id)"
+                    " WHERE s.tenant_id = :t ORDER BY p.code, s.date"
+                ),
+                {"t": tenant},
+            )
+        ]
+
+
+def test_loads_inventory_and_inbound(operator_engine: Engine, make_tenant: MakeTenant) -> None:
+    tenant = make_tenant("masters-inv")
+    result = load_masters(
+        operator_engine,
+        tenant,
+        customers_csv=None,
+        products_csv=PRODUCTS,
+        inventory_csv=INVENTORY,
+        inbound_csv=INBOUND,
+    )
+
+    assert (result.inventory.inserted, result.inventory.updated) == (2, 0)
+    assert (result.inbound.inserted, result.inbound.updated) == (3, 0)
+    rows = inventory(operator_engine, tenant)
+    assert [(r[0], r[1]) for r in rows] == [("P-1", 100), ("P-2", 0)]
+    # 日付だけの as_of は日本時間の0時
+    assert rows[0][2] == datetime(2026, 12, 3, 9, 0, tzinfo=JST)
+    assert rows[1][2] == datetime(2026, 12, 3, 0, 0, tzinfo=JST)
+    assert inbound(operator_engine, tenant) == [
+        ("P-1", "2026-12-10", 50),
+        ("P-1", "2026-12-20", 30),
+        ("P-3", "2026-12-15", 5),
+    ]
+
+
+def test_inventory_upserts_and_inbound_is_replaced_for_the_tenant(
+    operator_engine: Engine, make_tenant: MakeTenant
+) -> None:
+    tenant, other = make_tenant("inv"), make_tenant("inv-other")
+    for t in (tenant, other):
+        load_masters(
+            operator_engine,
+            t,
+            customers_csv=None,
+            products_csv=PRODUCTS,
+            inventory_csv=INVENTORY,
+            inbound_csv=INBOUND,
+        )
+    result = load_masters(
+        operator_engine,
+        tenant,
+        customers_csv=None,
+        products_csv=None,
+        inventory_csv="code,on_hand,as_of\nP-1,7,2026-12-04\nP-3,9,2026-12-04\n",
+        inbound_csv="code,date,quantity\nP-2,2026-12-25,4\n",
+    )
+
+    assert (result.inventory.inserted, result.inventory.updated) == (1, 1)
+    inv = inventory(operator_engine, tenant)
+    assert [(r[0], r[1]) for r in inv] == [("P-1", 7), ("P-2", 0), ("P-3", 9)]
+    # 入荷予定はその会社の分を入れ直す
+    assert inbound(operator_engine, tenant) == [("P-2", "2026-12-25", 4)]
+    assert len(inbound(operator_engine, other)) == 3
+    assert len(inventory(operator_engine, other)) == 2
+
+
+def test_inbound_same_code_and_date_overwrites_quantity(
+    operator_engine: Engine, make_tenant: MakeTenant
+) -> None:
+    tenant = make_tenant("inv-dup")
+    result = load_masters(
+        operator_engine,
+        tenant,
+        customers_csv=None,
+        products_csv=PRODUCTS,
+        inventory_csv=None,
+        inbound_csv="code,date,quantity\nP-1,2026-12-10,50\nP-1,2026-12-10,80\n",
+    )
+    assert result.inbound.inserted + result.inbound.updated == 1
+    assert inbound(operator_engine, tenant) == [("P-1", "2026-12-10", 80)]
+
+
+def test_invalid_inventory_and_inbound_rows_write_nothing(
+    operator_engine: Engine, make_tenant: MakeTenant
+) -> None:
+    tenant = make_tenant("inv-bad")
+    load_masters(operator_engine, tenant, customers_csv=None, products_csv=PRODUCTS)
+    bad_inventory = (
+        "code,on_hand,as_of\n"
+        "P-1,10,2026-12-03\n"
+        "P-404,5,2026-12-03\n"
+        "P-2,-3,2026-12-03\n"
+        "P-3,1,2026-13-45\n"
+        "P-1,2,2026-12-03\n"
+    )
+    bad_inbound = (
+        "code,date,quantity\nP-1,2026-12-10,5\nP-404,2026-12-10,5\nP-2,12/10,5\nP-2,2026-12-11,0\n"
+    )
+    with pytest.raises(MasterCsvError) as e:
+        load_masters(
+            operator_engine,
+            tenant,
+            customers_csv=None,
+            products_csv=None,
+            inventory_csv=bad_inventory,
+            inbound_csv=bad_inbound,
+        )
+
+    assert e.value.errors == [
+        "inventory 3行目: 品番 P-404 はマスタにありません",
+        "inventory 4行目: on_hand は 0 以上の整数にしてください（-3）",
+        "inventory 5行目: as_of は日付か日時にしてください（2026-13-45）",
+        "inventory 6行目: code P-1 が 2行目と重なっています",
+        "inbound 3行目: 品番 P-404 はマスタにありません",
+        "inbound 4行目: date は YYYY-MM-DD の日付にしてください（12/10）",
+        "inbound 5行目: quantity は 1 以上の整数にしてください（0）",
+    ]
+    assert inventory(operator_engine, tenant) == []
+    assert inbound(operator_engine, tenant) == []
+
+
+def test_inventory_may_refer_to_products_in_the_same_load(
+    operator_engine: Engine, make_tenant: MakeTenant
+) -> None:
+    tenant = make_tenant("inv-same")
+    load_masters(
+        operator_engine,
+        tenant,
+        customers_csv=None,
+        products_csv=PRODUCTS,
+        inventory_csv=INVENTORY,
+    )
+    assert len(inventory(operator_engine, tenant)) == 2
+
+
+def test_cli_loads_inventory_and_inbound(
+    operator_engine: Engine,
+    make_tenant: MakeTenant,
+    db_urls: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tenant = make_tenant("masters-cli-inv")
+    monkeypatch.setenv("OPERATOR_DATABASE_URL", db_urls["juhacchu_operator"])
+    p = write(tmp_path, "products.csv", PRODUCTS)
+    i = write(tmp_path, "inventory.csv", INVENTORY)
+    b = write(tmp_path, "inbound.csv", INBOUND, encoding="cp932")
+
+    code = tenants_cli.main(
+        [
+            "load-masters",
+            "--tenant-id",
+            str(tenant),
+            "--products",
+            str(p),
+            "--inventory",
+            str(i),
+            "--inbound",
+            str(b),
+        ]
+    )
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "inventory: 2 (new 2, updated 0)" in out
+    assert "inbound: 3 (new 3, updated 0)" in out
+    assert len(inbound(operator_engine, tenant)) == 3
+
+
+def test_cli_inventory_alone_is_enough(
+    operator_engine: Engine,
+    make_tenant: MakeTenant,
+    db_urls: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tenant = make_tenant("masters-cli-inv-only")
+    monkeypatch.setenv("OPERATOR_DATABASE_URL", db_urls["juhacchu_operator"])
+    load_masters(operator_engine, tenant, customers_csv=None, products_csv=PRODUCTS)
+    i = write(tmp_path, "inventory.csv", INVENTORY)
+
+    code = tenants_cli.main(["load-masters", "--tenant-id", str(tenant), "--inventory", str(i)])
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "inventory: 2 (new 2, updated 0)" in out
+    assert "customers" not in out
+    assert [(r[0], r[1]) for r in inventory(operator_engine, tenant)] == [("P-1", 100), ("P-2", 0)]

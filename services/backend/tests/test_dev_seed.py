@@ -37,13 +37,21 @@ def test_seed_dev_is_idempotent(operator_engine: Engine, monkeypatch: pytest.Mon
         products = c.execute(
             text("SELECT count(*) FROM products WHERE tenant_id = :t"), {"t": t}
         ).scalar_one()
+        inventory = c.execute(
+            text("SELECT count(*) FROM inventory WHERE tenant_id = :t"), {"t": t}
+        ).scalar_one()
+        inbound = c.execute(
+            text("SELECT count(*) FROM inbound_schedules WHERE tenant_id = :t"), {"t": t}
+        ).scalar_one()
     assert users == {
         "sato@example.com": "approver",
         "suzuki@example.com": "admin",
         "takahashi@example.com": "viewer",
     }
-    assert customers == 3
-    assert products == 5
+    assert customers == 5
+    assert products == 20
+    assert inventory == 14
+    assert inbound == 5
     assert set(identity.passwords.values()) == {DEV_PASSWORD}
     assert len(identity.passwords) == 3
     assert {role for _, role in identity.claims.values()} == {"approver", "admin", "viewer"}

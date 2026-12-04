@@ -99,6 +99,17 @@ function useExportStatus(enabled: boolean, summaries: unknown) {
 /** CSV を作れなかったときの文 (断られた理由が分からないとき。ui-spec 2 章) */
 const exportFailedMessage = 'CSVを作れませんでした。しばらくしてからもう一度お試しください';
 
+/** CSV をダウンロードできなかったときの文 (ui-spec 2 章) */
+const downloadFailedMessage =
+  'CSVをダウンロードできませんでした。しばらくしてからもう一度お試しください';
+
+// CSV のダウンロードに失敗したときの文
+function downloadErrorMessage(error: unknown): string {
+  if (error instanceof ForbiddenError) return forbiddenMessage;
+  console.error(error);
+  return downloadFailedMessage;
+}
+
 // CSV の出力を断られたときの文
 function exportErrorMessage(error: unknown): string {
   if (error instanceof NothingToExportError) return '出力する確定の注文はありません';
@@ -143,8 +154,14 @@ export function OrdersPage() {
     }
   }
 
+  // 失敗したら、処理しない拒否にせず、出力の失敗と同じ場所に文を出す
   async function handleDownload(record: ExportRecord) {
-    saveFile(await dataSource.downloadExport(record.id), exportFileName(record.created_at));
+    setExportError('');
+    try {
+      saveFile(await dataSource.downloadExport(record.id), exportFileName(record.created_at));
+    } catch (error) {
+      setExportError(downloadErrorMessage(error));
+    }
   }
 
   return (

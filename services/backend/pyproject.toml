@@ -23,6 +23,8 @@ dependencies = [
   "opencv-python-headless>=5.1.0.95",
   "tzdata>=2026.6",
   "numpy>=2.5.5",
+  "pgvector>=0.5.1",
+  "jpholiday>=1.0.3",
 ]
 
 [dependency-groups]
@@ -53,7 +55,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 include = ["src", "tests", "scripts", "migrations"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
-extraPaths = ["src", "scripts", "tests"]
+extraPaths = ["src", "scripts", "tests", "../../data/dummy"]
 venvPath = "."
 venv = ".venv"
 

@@ -1,3 +1,4 @@
+import { mergeProducts } from '../domain/product-csv';
 import type {
   Customer,
   DataSource,
@@ -7,9 +8,10 @@ import type {
   TenantSettings,
   User,
 } from './data-source';
-import { InviteError, LastAdminError } from './data-source';
+import { InvalidRowsError, InviteError, LastAdminError } from './data-source';
 import {
   applyStock,
+  checkRows,
   draftFromCsv,
   fixtureSettings,
   fixtureStock,
@@ -29,6 +31,7 @@ type MasterMethods = Pick<
   | 'listProducts'
   | 'putProducts'
   | 'listInventory'
+  | 'putInventory'
   | 'createInventoryImport'
   | 'applyInventoryImport'
   | 'getSettings'
@@ -81,10 +84,30 @@ export function createMasterStore(context: MasterContext): MasterMethods {
 
   return {
     listCustomers: async () => customers,
-    putCustomers: async (next) => (customers = [...next]),
+    // backend と同じく、コードで入れるか更新し、送らなかった取引先は残す
+    putCustomers: async (next) => {
+      checkRows(next, { codes: true, text: ['name'], numbers: [] });
+      for (const input of next) {
+        const row = { ...input, code: input.code.trim(), name: input.name.trim() };
+        const known = customers.find((c) => c.code === row.code);
+        customers = known
+          ? customers.map((c) => (c === known ? { id: c.id, ...row } : c))
+          : [...customers, { id: `customer-${row.code}`, ...row }];
+      }
+      return customers;
+    },
     listProducts: async () => products,
+    // backend と同じく、品番で入れるか更新し、送らなかった品番は残す
     putProducts: async (next) => {
-      products = [...next];
+      checkRows(next, {
+        codes: true,
+        text: ['name', 'unit'],
+        numbers: ['unit_price', 'lead_time_days'],
+      });
+      products = mergeProducts(
+        products,
+        next.map((p) => ({ ...p, code: p.code.trim(), name: p.name.trim(), unit: p.unit.trim() })),
+      );
       // 新しい在庫品には、在庫 0 の行を足す (在庫数は在庫の取り込みで入れる)
       const asOf = today(context.now()).toString();
       for (const product of products) {
@@ -94,6 +117,17 @@ export function createMasterStore(context: MasterContext): MasterMethods {
       return products;
     },
     listInventory: async (q) => inventoryRows(products, stock, q),
+    putInventory: async (edits) => {
+      checkRows(edits, { text: [], numbers: ['on_hand'] });
+      const unknown = edits.findIndex((e) => !products.some((p) => p.id === e.product_id));
+      if (unknown >= 0)
+        throw new InvalidRowsError([{ index: unknown, field: 'product_id', type: 'value_error' }]);
+      const asOf = today(context.now()).toString();
+      for (const edit of edits) {
+        const state = stock.get(edit.product_id) ?? { provisional: 0, incoming: [] };
+        stock.set(edit.product_id, { ...state, onHand: edit.on_hand, asOf });
+      }
+    },
     createInventoryImport: async (file) => {
       const id = `import-${drafts.size + 1}`;
       const draft = draftFromCsv(

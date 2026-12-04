@@ -59,6 +59,11 @@ def db_urls() -> Iterator[dict[str, str]]:
             ):
                 c.execute(text(stmt))
         admin.dispose()
+        # vector 拡張は特権ユーザーが先に作る（juhacchu_migrator には作れない）
+        privileged = make_engine(pg.get_connection_url().rsplit("/", 1)[0] + f"/{DB_NAME}")
+        with privileged.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            c.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        privileged.dispose()
         host, port = pg.get_container_host_ip(), pg.get_exposed_port(5432)
         urls = {
             role: f"postgresql+psycopg://{role}:{pw}@{host}:{port}/{DB_NAME}"

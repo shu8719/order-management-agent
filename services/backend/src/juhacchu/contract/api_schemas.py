@@ -79,11 +79,42 @@ class OrderListResponse(BaseModel):
     counts: OrderCounts
 
 
+_Date = date
+
+
+class IncomingOut(BaseModel):
+    date: _Date
+    quantity: int
+
+
 class MatchCandidate(BaseModel):
     product_id: UUID
     code: str
     name: str
     score: float
+    on_hand: int | None  # 在庫の行が無ければ null
+    recommended: bool  # 候補の1位。品番がまだ決まっていない明細だけ true になりうる
+
+
+class LineStockOut(BaseModel):
+    on_hand: int
+    as_of: datetime
+    provisional_others: int  # この注文以外の有効な仮引当の合計
+    incoming: list[IncomingOut]  # 今日（日本時間）以降。日付の順
+
+
+AllocationOutcome = Literal[
+    "allocated",
+    "short",
+    "no_inventory_info",
+    "make_to_order",
+    "too_late",
+    "no_lead_time",
+    "no_product",
+]
+"""在庫係がその明細をどうしたか。allocated: 引き当てた、short: 在庫が足りない、
+no_inventory_info: 在庫情報なし、make_to_order: 受注生産品で間に合う、too_late: 間に合わない、
+no_lead_time: 製作日数なし、no_product: 品番が決まっていない。"""
 
 
 class OrderLineOut(BaseModel):
@@ -98,7 +129,10 @@ class OrderLineOut(BaseModel):
     candidates: list[MatchCandidate]
     confidence: dict[str, float]
     allocated_quantity: int | None
+    stock: LineStockOut | None  # 在庫品で、在庫の行があるとき
     reply_date: date | None
+    # 在庫係の結果。在庫係がまだ・仮引当を戻した明細（差し戻し・再計算）は null
+    allocation_outcome: AllocationOutcome | None
 
 
 class PageImage(BaseModel):
@@ -242,6 +276,26 @@ class ProductOut(BaseModel):
     lead_time_days: int | None
 
 
+class ProductIn(BaseModel):
+    """PUT /products の1行。code で入れるか更新する（id は持たない）。"""
+
+    code: str
+    name: str
+    unit: str
+    unit_price: int | None
+    kind: ProductKind
+    lead_time_days: int | None
+
+
+class CustomerIn(BaseModel):
+    """PUT /customers の1行。code で入れるか更新する（id は持たない）。"""
+
+    code: str
+    name: str
+    fax: str | None
+    email: str | None
+
+
 class CustomerOut(BaseModel):
     id: UUID
     code: str
@@ -253,7 +307,31 @@ class CustomerOut(BaseModel):
 class InventoryItemOut(BaseModel):
     product_id: UUID
     on_hand: int
-    as_of: date
+    as_of: datetime
+    provisional: int  # その品番の有効な仮引当の合計
+    incoming: list[IncomingOut]  # 今日（日本時間）以降の入荷予定。日付の順
+
+
+class InventoryEdit(BaseModel):
+    product_id: UUID
+    on_hand: int
+    as_of: datetime | None = None  # 無ければ今
+
+
+class RowError(BaseModel):
+    """PUT /products・/customers・/inventory の 422 の1件。
+
+    `loc` は ["body", 行の位置(0始まり), 項目名]。`msg` は画面に出すためのものではない
+    （開発者向けで、文言は変わりうる）。画面は `loc` と `type` から自分の文言を作る。
+    """
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class RowErrorsOut(BaseModel):
+    detail: list[RowError]
 
 
 class InventoryDiffRow(BaseModel):

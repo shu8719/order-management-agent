@@ -20,11 +20,13 @@ from juhacchu.auth.principal import Principal
 from juhacchu.contract.api_schemas import ApproveRequest
 from juhacchu.db.engine import tenant_session
 from juhacchu.orders import actions as order_actions
+from juhacchu.pipeline.build import build_handlers
 from juhacchu.pipeline.handlers import StageContext, StageResult, passthrough
+from juhacchu.pipeline.reply import ReplyOutput
 from juhacchu.pipeline.runner import MAX_STAGE_ATTEMPTS, claim, commit_result
 from juhacchu.pipeline.stages import LEASE_SECONDS, Stage
 from juhacchu.pipeline.sweeper import STALE_QUEUED_SECONDS
-from juhacchu.testing.fakes import SimulatedCrash
+from juhacchu.testing.fakes import ScriptedLlm, SimulatedCrash
 
 REASON = "読取の確信度が低い項目があります。"
 
@@ -284,36 +286,132 @@ def test_approve_awaiting_with_name_only_edit_confirms_and_marks_edited(
     world.upload()
     drive(world)
     add_lines(operator_engine, world, add_product(operator_engine, world.tenant_id))
-    product = add_product(operator_engine, world.tenant_id)
 
-    r = approve(
-        world,
-        lines=[
-            {"line_no": 1, "raw_name": "六角ボルト", "reply_date": "2026-12-24"},
-            # 品番が決まっていなかった行で品番を選ぶのは、計算に関わる修正ではない
-            {"line_no": 2, "product_id": str(product)},
-        ],
-        header={"order_number": "PO-9"},
-    )
+    r = approve(world, lines=[{"line_no": 1, "raw_name": "六角ボルト"}])
 
     assert r.status_code == 200, r.text
     assert r.json()["outcome"] == "confirmed"
     o = world.order()
-    assert (o.status, o.human_edited, o.order_number) == ("confirmed", True, "PO-9")
+    assert (o.status, o.human_edited) == ("confirmed", True)
     lines = {ln["line_no"]: ln for ln in r.json()["order"]["lines"]}
-    assert (lines[1]["raw_name"], lines[1]["reply_date"]) == ("六角ボルト", "2026-12-24")
-    assert lines[2]["product_id"] == str(product)
+    assert lines[1]["raw_name"] == "六角ボルト"
     [review] = reviews(operator_engine, o.id)
     assert review.action == "approve"
-    assert review.changes["header"] == {"order_number": {"before": None, "after": "PO-9"}}
-    assert review.changes["lines"] == [
-        {
-            "line_no": 1,
-            "raw_name": {"before": "ボルト", "after": "六角ボルト"},
-            "reply_date": {"before": None, "after": "2026-12-24"},
-        },
-        {"line_no": 2, "product_id": {"before": None, "after": str(product)}},
-    ]
+    assert review.changes == {
+        "lines": [{"line_no": 1, "raw_name": {"before": "ボルト", "after": "六角ボルト"}}]
+    }
+
+
+# ---- 回答の下書きに出る項目（回答納期・注文番号）を直す（設計書17章） ----
+
+REPLY1 = '{"subject": "ご注文の受注確認", "body": "一回目の本文"}'
+REPLY2 = '{"subject": "ご注文の受注確認（訂正）", "body": "二回目の本文"}'
+
+
+def _real_reply(world: World, operator_engine: Engine) -> ScriptedLlm:
+    """回答係を本物にし（応答は REPLY1・REPLY2 の順）、明細2行の注文を最終承認待ちにする。"""
+    llm = ScriptedLlm()
+    llm.add(world.deps.settings.reply_model, ReplyOutput, REPLY1, REPLY2)
+    world.deps = replace(
+        world.deps,
+        handlers={**world.deps.handlers, Stage.reply: build_handlers(world.deps, llm)[Stage.reply]},
+    )
+    world.upload()
+    for _ in range(4):  # 受付・読取・照合・在庫（素通り）
+        world.clock.advance(1)
+        assert world.deliver_next() == "committed"
+    add_lines(operator_engine, world, add_product(operator_engine, world.tenant_id))
+    drive(world)
+    assert world.order().status == "awaiting_approval"
+    assert _draft(operator_engine, world.order_id) == "件名: ご注文の受注確認\n\n一回目の本文"
+    return llm
+
+
+def _draft(operator_engine: Engine, order_id: UUID) -> str | None:
+    with operator_engine.connect() as c:
+        return c.execute(
+            text("SELECT body FROM reply_drafts WHERE order_id = :o"), {"o": order_id}
+        ).scalar_one_or_none()
+
+
+@pytest.mark.parametrize(
+    ("lines", "header", "in_prompt"),
+    [
+        pytest.param(
+            [{"line_no": 1, "reply_date": "2026-12-24"}], None, "2026年12月24日", id="reply_date"
+        ),
+        pytest.param([], {"order_number": "PO-9"}, "注文番号: PO-9", id="order_number"),
+    ],
+)
+def test_reply_field_edit_on_awaiting_reruns_the_reply_clerk(
+    world: World,
+    operator_engine: Engine,
+    lines: list[dict[str, Any]],
+    header: Any,
+    in_prompt: str,
+) -> None:
+    """最終承認待ちで回答納期・注文番号を直すと、古い文面のまま確定させず、回答係からやり直す。"""
+    llm = _real_reply(world, operator_engine)
+
+    r = approve(world, lines=lines, header=header)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["outcome"] == "recomputing"
+    o = world.order()
+    assert (o.stage, o.status, o.human_edited, o.confirmed_at) == ("reply", "queued", True, None)
+    assert task_names(operator_engine, o.id)[-1] == f"{o.id}-reply-2"
+    [review] = reviews(operator_engine, o.id)
+    assert review.changes == (
+        {"header": {"order_number": {"before": None, "after": "PO-9"}}}
+        if header
+        else {"lines": [{"line_no": 1, "reply_date": {"before": None, "after": "2026-12-24"}}]}
+    )
+
+    drive(world)
+
+    o = world.order()
+    assert (o.stage, o.status) == ("done", "awaiting_approval")
+    assert world.committed_count_per_stage()["reply"] == 2
+    assert world.committed_count_per_stage()["allocation"] == 1
+    assert in_prompt in llm.calls[-1].prompt
+    assert _draft(operator_engine, o.id) == "件名: ご注文の受注確認（訂正）\n\n二回目の本文"
+
+
+def test_approve_with_product_choice_locks_the_line(world: World, operator_engine: Engine) -> None:
+    """人が承認で品番を選んだ・変えた明細は `product_locked`（照合係が上書きしない）。"""
+    world.upload()
+    drive(world)
+    first = add_product(operator_engine, world.tenant_id)
+    add_lines(operator_engine, world, first)
+    with operator_engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name, quantity,"
+                " product_id) VALUES (:t, :o, 3, 'ピン', 1, :p)"
+            ),
+            {"t": world.tenant_id, "o": world.order_id, "p": first},
+        )
+    chosen = add_product(operator_engine, world.tenant_id)
+
+    r = approve(
+        world,
+        lines=[
+            {"line_no": 1, "product_id": str(chosen)},  # 変えた
+            {"line_no": 2, "product_id": str(chosen)},  # 選んだ
+            {"line_no": 3, "product_id": str(first), "quantity": 2},  # 品番は同じ
+        ],
+    )
+
+    assert r.status_code == 200, r.text
+    with operator_engine.connect() as c:
+        locked = c.execute(
+            text(
+                "SELECT line_no, product_locked FROM order_lines WHERE order_id = :o"
+                " ORDER BY line_no"
+            ),
+            {"o": world.order_id},
+        ).all()
+    assert [tuple(row) for row in locked] == [(1, True), (2, True), (3, False)]
 
 
 def test_approve_awaiting_with_quantity_edit_recomputes_from_allocation(
@@ -346,6 +444,136 @@ def test_approve_awaiting_with_quantity_edit_recomputes_from_allocation(
     assert world.committed_count_per_stage()["matching"] == 1
 
 
+# ---- 仮引当（設計書7.2 規則5・7、11.5） ----
+
+
+def _allocate_two_lines(world: World, operator_engine: Engine) -> tuple[UUID, UUID]:
+    """在庫係を本物にし、在庫品2行（10個・5個。在庫は各20個）を引き当てて最終承認待ちにする。"""
+    world.deps = replace(
+        world.deps,
+        handlers={
+            **world.deps.handlers,
+            Stage.allocation: build_handlers(world.deps, ScriptedLlm())[Stage.allocation],
+        },
+    )
+    bolt, nut = (
+        add_product(operator_engine, world.tenant_id),
+        add_product(operator_engine, world.tenant_id),
+    )
+    with operator_engine.begin() as c:
+        for p in (bolt, nut):
+            c.execute(
+                text(
+                    "INSERT INTO inventory (tenant_id, product_id, on_hand, as_of)"
+                    " VALUES (:t, :p, 20, now())"
+                ),
+                {"t": world.tenant_id, "p": p},
+            )
+    world.upload()
+    for _ in range(3):  # 受付・読取・照合（素通り）
+        world.clock.advance(1)
+        assert world.deliver_next() == "committed"
+    add_lines(operator_engine, world, bolt)
+    with operator_engine.begin() as c:
+        c.execute(
+            text("UPDATE order_lines SET product_id = :p WHERE order_id = :o AND line_no = 2"),
+            {"p": nut, "o": world.order_id},
+        )
+    drive(world)
+    assert (world.order().status, active_allocations(operator_engine, world.order_id)) == (
+        "awaiting_approval",
+        [(1, 10), (2, 5)],
+    )
+    return bolt, nut
+
+
+def active_allocations(operator_engine: Engine, order_id: UUID) -> list[tuple[int, int]]:
+    """その注文の有効な仮引当（行番号, 数量）。"""
+    with operator_engine.connect() as c:
+        rows = c.execute(
+            text(
+                "SELECT l.line_no, a.quantity FROM allocations a"
+                " JOIN order_lines l ON l.id = a.order_line_id"
+                " WHERE a.order_id = :o AND a.cleared_at IS NULL ORDER BY l.line_no"
+            ),
+            {"o": order_id},
+        ).all()
+    return [(n, q) for n, q in rows]
+
+
+def line_outcomes(operator_engine: Engine, order_id: UUID) -> list[str | None]:
+    """明細ごとの在庫係の結果（行番号の順）。"""
+    with operator_engine.connect() as c:
+        return list(
+            c.execute(
+                text(
+                    "SELECT allocation_outcome FROM order_lines WHERE order_id = :o"
+                    " ORDER BY line_no"
+                ),
+                {"o": order_id},
+            ).scalars()
+        )
+
+
+def cleared_count(operator_engine: Engine, order_id: UUID) -> int:
+    with operator_engine.connect() as c:
+        return c.execute(
+            text("SELECT count(*) FROM allocations WHERE order_id = :o AND cleared_at IS NOT NULL"),
+            {"o": order_id},
+        ).scalar_one()
+
+
+def test_reject_releases_allocations(world: World, operator_engine: Engine) -> None:
+    _allocate_two_lines(world, operator_engine)
+
+    r = world.post(
+        f"/orders/{world.order_id}/reject",
+        {"version": world.order().version, "reason": "取引先から取り消しの連絡"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert active_allocations(operator_engine, world.order_id) == []
+    assert cleared_count(operator_engine, world.order_id) == 2  # 1回ずつだけ戻した
+    with operator_engine.connect() as c:
+        cleared_at = c.execute(
+            text("SELECT DISTINCT cleared_at FROM allocations WHERE order_id = :o"),
+            {"o": world.order_id},
+        ).scalar_one()
+    assert cleared_at == world.clock.now()
+    assert [ln["allocated_quantity"] for ln in r.json()["lines"]] == [None, None]
+    # 戻した明細の在庫係の結果も消す（差し戻した注文を「足りない」と見せない）
+    assert [ln["allocation_outcome"] for ln in r.json()["lines"]] == [None, None]
+    assert line_outcomes(operator_engine, world.order_id) == [None, None]
+
+
+def test_recompute_releases_then_reallocates(world: World, operator_engine: Engine) -> None:
+    _allocate_two_lines(world, operator_engine)
+    detail = world.get(f"/orders/{world.order_id}").json()
+    assert [ln["allocated_quantity"] for ln in detail["lines"]] == [10, 5]
+    assert [ln["allocation_outcome"] for ln in detail["lines"]] == ["allocated", "allocated"]
+
+    r = approve(world, lines=[{"line_no": 1, "quantity": 18}])
+
+    assert r.status_code == 200, r.text
+    assert r.json()["outcome"] == "recomputing"
+    # 直した明細の古い仮引当は、その場で戻す（ほかの注文が引き当てられる数が増える）。
+    # 直していない明細の仮引当は、在庫係が引き当て直すまで持っておく
+    assert active_allocations(operator_engine, world.order_id) == [(2, 5)]
+    assert cleared_count(operator_engine, world.order_id) == 1
+    # 直した明細だけ、在庫係の結果を消す
+    assert line_outcomes(operator_engine, world.order_id) == [None, "allocated"]
+
+    drive(world)
+
+    assert world.order().status == "awaiting_approval"
+    # 古い 10 個を戻してあるので、在庫 20 個から 18 個を引き当て直せる
+    assert active_allocations(operator_engine, world.order_id) == [(1, 18), (2, 5)]
+    assert cleared_count(operator_engine, world.order_id) == 2
+    detail = world.get(f"/orders/{world.order_id}").json()
+    assert [ln["allocated_quantity"] for ln in detail["lines"]] == [18, 5]
+    assert [ln["allocation_outcome"] for ln in detail["lines"]] == ["allocated", "allocated"]
+
+
 def test_approve_customer_edit_recomputes_from_matching(
     world: World, operator_engine: Engine
 ) -> None:
@@ -354,6 +582,28 @@ def test_approve_customer_edit_recomputes_from_matching(
     r = approve(world, header={"customer_id": str(_customer(operator_engine, world.tenant_id))})
     assert r.json()["outcome"] == "recomputing"
     assert world.order().stage == "matching"
+
+
+def test_customer_edit_restarting_at_matching_clears_allocation_state(
+    world: World, operator_engine: Engine
+) -> None:
+    """在庫より前（照合）からやり直すと、仮引当と在庫係の結果をその場ですべて消す。照合で止まった
+    注文に、前の在庫係の「引当済み」や仮引当を残さない。"""
+    _allocate_two_lines(world, operator_engine)
+    stop_at(world, Stage.matching)
+
+    r = approve(world, header={"customer_id": str(_customer(operator_engine, world.tenant_id))})
+
+    assert r.json()["outcome"] == "recomputing"
+    assert active_allocations(operator_engine, world.order_id) == []
+    assert line_outcomes(operator_engine, world.order_id) == [None, None]
+    drive(world)
+    o = world.order()
+    assert (o.stage, o.status) == ("matching", "needs_review")
+    assert active_allocations(operator_engine, world.order_id) == []
+    detail = world.get(f"/orders/{world.order_id}").json()
+    assert [ln["allocation_outcome"] for ln in detail["lines"]] == [None, None]
+    assert [ln["allocated_quantity"] for ln in detail["lines"]] == [None, None]
 
 
 # ---- 版番号・状態・入力の誤り ----
@@ -732,7 +982,7 @@ def test_approve_with_null_reply_date_clears_it(world: World, operator_engine: E
     r = approve(world, lines=[{"line_no": 1, "reply_date": None}])
 
     assert r.status_code == 200, r.text
-    assert r.json()["outcome"] == "confirmed"  # 回答納期は計算に関わらない
+    assert r.json()["outcome"] == "recomputing"  # 回答の下書きを直した回答納期で作り直す
     lines = {ln["line_no"]: ln for ln in r.json()["order"]["lines"]}
     assert (lines[1]["reply_date"], lines[2]["reply_date"]) == (None, "2026-12-24")
     [review] = reviews(operator_engine, world.order_id)

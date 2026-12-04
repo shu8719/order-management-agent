@@ -11,13 +11,13 @@ export interface LineDraft {
   readonly unit: string | null;
   /** 品名の表記 (読取)。計算に関わらない */
   readonly rawName: string;
-  /** 回答納期 (在庫が足りずに止まった明細で人が入れる)。計算に関わらない */
+  /** 回答納期 (在庫が足りずに止まった明細で人が入れる)。最終承認待ちで直すと回答係から作り直す */
   readonly replyDate: string | null;
 }
 
 export interface HeaderDraft {
   readonly customerId: string | null;
-  /** 注文番号。計算に関わらない */
+  /** 注文番号。最終承認待ちで直すと回答係から作り直す */
   readonly orderNumber: string | null;
   readonly requestedDate: string | null;
 }
@@ -27,13 +27,20 @@ export interface OrderDraft {
   readonly lines: readonly LineDraft[];
 }
 
+/** 承認でやり直す段階 (services/backend の orders/edits.py `restart_stage` と同じ判定)。 */
+export type RestartStage = 'matching' | 'allocation' | 'reply';
+
 export interface Changes {
   readonly changed: boolean;
-  /** 計算に関わる項目 (数量・品番・単位・希望納期・取引先) を 1 つでも直したか */
+  /**
+   * 計算に関わる項目 (数量・品番・単位・希望納期・取引先。awaiting_approval では回答の文面に出る
+   * 回答納期・注文番号も) を 1 つでも直したか
+   */
   readonly calc: boolean;
   /** 直した明細の行番号 */
   readonly changedLines: readonly number[];
-  readonly customerChanged: boolean;
+  /** やり直す段階 (計算に関わる修正が無ければ null) */
+  readonly restart: RestartStage | null;
 }
 
 const lineFields = ['productId', 'quantity', 'unit', 'rawName', 'replyDate'] as const;
@@ -44,29 +51,74 @@ function differs<T>(a: T, b: T, fields: readonly (keyof T)[]): boolean {
   return fields.some((field) => a[field] !== b[field]);
 }
 
-// 計算に関わる明細の修正。品番が決まっていなかった行で候補を選ぶのは、止まった理由の解消なので含めない
-function calcLineChange(before: LineDraft, line: LineDraft): boolean {
-  const productChanged = before.productId !== null && before.productId !== line.productId;
+/** 注文が今どこにいるか (承認でどこから再開するかを決める)。 */
+export type OrderPosition = Pick<OrderSummary, 'status' | 'stage'>;
+
+// needs_review でここに止まった注文は、承認すると在庫係かそれより前から再開する
+const resumesUpToAllocation: readonly OrderSummary['stage'][] = [
+  'intake',
+  'extraction',
+  'matching',
+];
+
+// 品番が決まっていなかった行で品番を選ぶのは、まだ引き当てていないので在庫係からやり直す。ただし
+// needs_review で照合以前に止まった注文は、どのみち在庫係より前から再開するので計算に関わる修正に
+// しない (「承認して再開」のまま。services/backend の orders/actions.py `approve` と同じ結果)
+function choosingRestarts(position: OrderPosition): boolean {
+  return !(position.status === 'needs_review' && resumesUpToAllocation.includes(position.stage));
+}
+
+// 計算に関わる明細の修正
+function calcLineChange(before: LineDraft, line: LineDraft, position: OrderPosition): boolean {
+  const productChanged =
+    before.productId !== line.productId &&
+    (before.productId !== null || choosingRestarts(position));
   return productChanged || before.quantity !== line.quantity || before.unit !== line.unit;
 }
 
-/** 元の内容と比べて、直した項目を調べる。 */
-export function changesOf(original: OrderDraft, draft: OrderDraft): Changes {
-  const pairs = draft.lines.map((line) => ({
-    line,
-    before: original.lines.find((l) => l.lineNo === line.lineNo) ?? line,
-  }));
+// 回答の文面に出る項目 (回答納期・注文番号) の修正。最終承認待ちの注文は回答の下書きができて
+// いるので、回答係から作り直す (確定する前に、下書きを直したデータに合わせる)。needs_review では
+// 「承認して再開」のまま (回答係より前で止まった注文は、回答係がこれから直した値で作る)
+function replyChange(original: OrderDraft, draft: OrderDraft, position: OrderPosition): boolean {
+  if (position.status !== 'awaiting_approval') return false;
+  return (
+    original.header.orderNumber !== draft.header.orderNumber ||
+    linePairs(original, draft).some(({ line, before }) => before.replyDate !== line.replyDate)
+  );
+}
+
+// やり直す段階。複数に当たれば、いちばん前の段階
+function restartOf(
+  original: OrderDraft,
+  draft: OrderDraft,
+  position: OrderPosition,
+): RestartStage | null {
+  if (original.header.customerId !== draft.header.customerId) return 'matching';
+  if (
+    linePairs(original, draft).some(({ line, before }) => calcLineChange(before, line, position)) ||
+    differs(original.header, draft.header, calcHeaderFields)
+  ) {
+    return 'allocation';
+  }
+  return replyChange(original, draft, position) ? 'reply' : null;
+}
+
+/** 元の内容と比べて、直した項目を調べる。`position` は注文の今の状態と段階。 */
+export function changesOf(
+  original: OrderDraft,
+  draft: OrderDraft,
+  position: OrderPosition,
+): Changes {
+  const pairs = linePairs(original, draft);
   const changedLines = pairs
     .filter(({ line, before }) => differs(before, line, lineFields))
     .map(({ line }) => line.lineNo);
-  const calc =
-    pairs.some(({ line, before }) => calcLineChange(before, line)) ||
-    differs(original.header, draft.header, calcHeaderFields);
+  const restart = restartOf(original, draft, position);
   return {
     changed: changedLines.length > 0 || differs(original.header, draft.header, headerFields),
-    calc,
+    calc: restart !== null,
     changedLines,
-    customerChanged: original.header.customerId !== draft.header.customerId,
+    restart,
   };
 }
 
@@ -98,9 +150,12 @@ export function approvalButton(
   return { kind: 'approve', label: awaitingLabel(changes) };
 }
 
-/** 修正して再計算で、やり直す段階 (取引先なら照合係から、ほかは在庫係から)。 */
-export function restartStageOf(changes: Changes): 'matching' | 'allocation' {
-  return changes.customerChanged ? 'matching' : 'allocation';
+/**
+ * 修正して再計算で、やり直す段階 (取引先なら照合係から、数量・品番・単位・希望納期なら在庫係から、
+ * 回答納期・注文番号だけなら回答係から)。やり直さない修正なら null。
+ */
+export function restartStageOf(changes: Changes): RestartStage | null {
+  return changes.restart;
 }
 
 type LineEdit = components['schemas']['LineEdit'];
@@ -195,9 +250,18 @@ function blankedKeys<T, K extends keyof T>(before: T, after: T, keys: readonly K
   return keys.filter((key) => !isBlank(before[key]) && isBlank(after[key]));
 }
 
+// 空の項目のうち、承認を止めるもの: 元は値があったのに空にした項目と、品番がある明細の数量
+// (元から空でも。在庫係が引き当てられないため)
+function blankLineKeys(before: LineDraft, line: LineDraft): (keyof typeof lineLabels)[] {
+  const keys = Object.keys(lineLabels) as (keyof typeof lineLabels)[];
+  const blank = new Set(blankedKeys(before, line, keys));
+  if (line.productId !== null && line.quantity === null) blank.add('quantity');
+  return keys.filter((key) => blank.has(key));
+}
+
 /**
- * 元は値があった項目 (回答納期のほか) を空にしていたら、承認を止めて入力を求める文
- * (例: 「注文番号、2行目の数量を入力してください」)。空にしていなければ null。
+ * 元は値があった項目 (回答納期のほか) を空にしていたら、または品番がある明細の数量が空なら、
+ * 承認を止めて入力を求める文 (例: 「注文番号、2行目の数量を入力してください」)。無ければ null。
  */
 export function blankFieldsMessage(original: OrderDraft, draft: OrderDraft): string | null {
   const header = blankedKeys(
@@ -206,9 +270,7 @@ export function blankFieldsMessage(original: OrderDraft, draft: OrderDraft): str
     Object.keys(headerLabels) as (keyof HeaderDraft)[],
   ).map((key) => headerLabels[key]);
   const lines = linePairs(original, draft).flatMap(({ line, before }) =>
-    blankedKeys(before, line, Object.keys(lineLabels) as (keyof typeof lineLabels)[]).map(
-      (key) => `${line.lineNo}行目の${lineLabels[key]}`,
-    ),
+    blankLineKeys(before, line).map((key) => `${line.lineNo}行目の${lineLabels[key]}`),
   );
   const labels = [...header, ...lines];
   return labels.length === 0 ? null : `${labels.join('、')}を入力してください`;

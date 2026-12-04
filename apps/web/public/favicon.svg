@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 受発注AI: 紺（A1）の地に注文書と判子 -->
+  <rect width="64" height="64" rx="14" fill="#22304d"/>
+  <path d="M17 11h22l9 9v33a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3V14a3 3 0 0 1 3-3z" fill="#ffffff"/>
+  <path d="M39 11v7a2 2 0 0 0 2 2h7z" fill="#c9d3e6"/>
+  <rect x="20" y="25" width="20" height="3" rx="1.5" fill="#9aa8c4"/>
+  <rect x="20" y="32" width="16" height="3" rx="1.5" fill="#9aa8c4"/>
+  <rect x="20" y="39" width="12" height="3" rx="1.5" fill="#9aa8c4"/>
+  <circle cx="42" cy="45" r="10" fill="none" stroke="#d6453d" stroke-width="3.5"/>
+  <circle cx="42" cy="45" r="4" fill="#d6453d"/>
+</svg>

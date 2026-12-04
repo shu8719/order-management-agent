@@ -1,4 +1,4 @@
-import { mergeProducts, parseProductCsv } from './product-csv';
+import { mergeProducts, parseProductCsv, productInputOf } from './product-csv';
 
 describe('parseProductCsv (品番マスタの CSV)', () => {
   it('見出しの行に従って、品番・品名・単位・単価・種類・製作日数を読む', () => {
@@ -10,6 +10,7 @@ describe('parseProductCsv (品番マスタの CSV)', () => {
     expect(parseProductCsv(csv)).toEqual({
       products: [
         {
+          rowNo: 2,
           code: 'HB-M8-30',
           name: '六角ボルト M8×30 半ねじ',
           unit: '本',
@@ -18,6 +19,7 @@ describe('parseProductCsv (品番マスタの CSV)', () => {
           leadTimeDays: null,
         },
         {
+          rowNo: 3,
           code: 'CB-100',
           name: '特注ブラケット',
           unit: '個',
@@ -81,45 +83,52 @@ describe('mergeProducts (CSV の行を品番マスタに重ねる)', () => {
     },
   ];
 
-  it('同じ品番は ID を保ったまま上書きし、CSV に無い品番は残し、新しい品番は後ろに足す', () => {
+  it('同じ品番は ID を保ったまま上書きし、送らなかった品番は残し、新しい品番は後ろに足す', () => {
     const rows = [
       {
         code: 'A-1',
         name: '新名',
         unit: '本',
-        unitPrice: 5,
-        kind: 'stock' as const,
-        leadTimeDays: null,
-      },
-      {
-        code: 'C-3',
-        name: '新品',
-        unit: '個',
-        unitPrice: null,
-        kind: 'make_to_order' as const,
-        leadTimeDays: 7,
-      },
-    ];
-    expect(mergeProducts(current, rows)).toEqual([
-      {
-        id: 'p1',
-        code: 'A-1',
-        name: '新名',
-        unit: '本',
         unit_price: 5,
-        kind: 'stock',
+        kind: 'stock' as const,
         lead_time_days: null,
       },
-      current[1],
       {
-        id: 'product-C-3',
         code: 'C-3',
         name: '新品',
         unit: '個',
         unit_price: null,
-        kind: 'make_to_order',
+        kind: 'make_to_order' as const,
         lead_time_days: 7,
       },
+    ];
+    expect(mergeProducts(current, rows)).toEqual([
+      { id: 'p1', ...rows[0] },
+      current[1],
+      { id: 'product-C-3', ...rows[1] },
     ]);
+  });
+});
+
+describe('productInputOf (CSV の行を登録する品番にする)', () => {
+  it('行番号を落とし、API の項目名にする', () => {
+    expect(
+      productInputOf({
+        rowNo: 2,
+        code: 'C-3',
+        name: '新品',
+        unit: '個',
+        unitPrice: null,
+        kind: 'make_to_order',
+        leadTimeDays: 7,
+      }),
+    ).toEqual({
+      code: 'C-3',
+      name: '新品',
+      unit: '個',
+      unit_price: null,
+      kind: 'make_to_order',
+      lead_time_days: 7,
+    });
   });
 });

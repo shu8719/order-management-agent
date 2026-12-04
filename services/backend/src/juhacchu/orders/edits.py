@@ -2,7 +2,8 @@
 
 - `restart_stage`: 修正から、やり直す段階を決める。画面の `apps/web/src/app/shared/domain/
   order-edit.ts`（`changesOf`・`calcLineChange`）の「計算に関わる修正」と同じ判定にする。
-- `apply_edits`: 修正を注文と明細に書き、`reviews.changes` に残す差分を返す。
+- `apply_edits`: 修正を注文と明細に書き、`reviews.changes` に残す差分を返す。品番を選んだ・
+  変えた明細は `product_locked` にする（照合係が上書きしない）。
 
 修正の項目を省略すると「直さない」（null を送れるのは回答納期だけで、消す。ほかの null は
 契約の検証で 422）。今と同じ値を送っても修正ではない。
@@ -20,6 +21,8 @@ from juhacchu.pipeline.stages import Stage
 
 _INT_MAX = 2**31 - 1
 _STAGE_ORDER = list(Stage)
+# 回答係が下書きを作った後の段階（ここで回答納期・注文番号を直すと、下書きが古くなる）
+_DRAFTED = (Stage.reply, Stage.done)
 
 
 class InvalidEdit(ValueError):
@@ -52,11 +55,15 @@ def restart_stage(order: Order, lines: Sequence[OrderLine], edits: ApproveReques
     """修正からやり直す段階。やり直しの要らない修正だけ（または修正なし）なら None。
 
     - 取引先 → 照合（取引先ごとの別名・過去平均が変わる）
-    - 数量・単位・希望納期、すでに決まっていた品番を別の品番に → 在庫
-    - 品番が決まっていなかった行で品番を選ぶ・品名・注文番号・回答納期 → やり直さない
+    - 数量・単位・希望納期・品番（決まっていなかった行で選ぶのも。まだ引き当てていないため）→ 在庫
+    - 回答納期（消すのも）・注文番号 → 注文の段階が回答か完了（回答の下書きがある）なら回答。
+      下書きを確定するデータに合わせるため。それより前の段階なら、やり直さない（回答係がこれから
+      直した値で作る）
+    - 品名 → やり直さない
     - 複数に当たれば、いちばん前の段階
     """
     by_no = _lines_by_no(lines, edits)
+    drafted = order.stage in _DRAFTED
     found: list[Stage] = []
     header = edits.header_edit
     if header is not None:
@@ -64,11 +71,18 @@ def restart_stage(order: Order, lines: Sequence[OrderLine], edits: ApproveReques
             found.append(Stage.matching)
         if _changed(header.requested_date, order.requested_date):
             found.append(Stage.allocation)
+        if drafted and _changed(header.order_number, order.order_number):
+            found.append(Stage.reply)
     for e in edits.line_edits:
         line = by_no[e.line_no]
-        product_changed = line.product_id is not None and _changed(e.product_id, line.product_id)
-        if product_changed or _changed(e.quantity, line.quantity) or _changed(e.unit, line.unit):
+        if (
+            _changed(e.product_id, line.product_id)
+            or _changed(e.quantity, line.quantity)
+            or _changed(e.unit, line.unit)
+        ):
             found.append(Stage.allocation)
+        if drafted and "reply_date" in e.model_fields_set and e.reply_date != line.reply_date:
+            found.append(Stage.reply)
     return earliest(*found)
 
 
@@ -125,6 +139,7 @@ def apply_edits(
         if _changed(e.product_id, line.product_id):
             diff |= _diff("product_id", line.product_id, e.product_id)
             line.product_id = e.product_id
+            line.product_locked = True  # 人が決めた品番は、照合のやり直しで上書きしない
         if _changed(e.quantity, line.quantity):
             diff |= _diff("quantity", line.quantity, e.quantity)
             line.quantity = e.quantity
@@ -138,6 +153,8 @@ def apply_edits(
         if "reply_date" in e.model_fields_set and e.reply_date != line.reply_date:
             diff |= _diff("reply_date", line.reply_date, e.reply_date)
             line.reply_date = e.reply_date
+            # 人が入れた回答納期は在庫係が上書きしない。消したら在庫係の案に戻す
+            line.reply_date_locked = e.reply_date is not None
         if diff:
             line_changes.append({"line_no": e.line_no, **diff})
     if line_changes:

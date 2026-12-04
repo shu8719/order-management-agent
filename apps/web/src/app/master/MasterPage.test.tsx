@@ -2,7 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { orderSummary } from '../../test/order-summary';
 import { renderApp } from '../../test/render-app';
-import { UnavailableFeatureError, type Role } from '../shared/data/data-source';
+import {
+  InvalidRowsError,
+  UnavailableFeatureError,
+  type InventoryRow,
+  type Role,
+} from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 const now = () => Temporal.Instant.from('2026-12-02T01:00:00Z');
@@ -84,13 +89,15 @@ describe('品番マスタ・在庫: 役割による出し分け', () => {
         screen.queryByRole('button', { name: '品番マスタをCSVで登録' }),
       ).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: '在庫を取り込む' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '在庫数を直す' })).not.toBeInTheDocument();
     },
   );
 
-  it('admin には、両方の操作が出る', async () => {
+  it('admin には、品番マスタの登録・在庫数の手直し・在庫の取り込みの操作が出る', async () => {
     renderMaster();
     await masterTable();
     expect(screen.getByRole('button', { name: '品番マスタをCSVで登録' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '在庫数を直す' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '在庫を取り込む' })).toBeInTheDocument();
   });
 });
@@ -115,6 +122,43 @@ describe('品番マスタ・在庫: 品番マスタの CSV 登録', () => {
     expect(row.getByText('14日')).toBeInTheDocument();
   });
 
+  it('サーバーが行を断ったら (422)、CSV の行番号と項目ごとの文を出し、何も登録しない', async () => {
+    const { user, dataSource } = renderMaster();
+    await masterTable();
+    await user.click(screen.getByRole('button', { name: '品番マスタをCSVで登録' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '品番マスタをCSVで登録' }));
+    const csv = [
+      '品番,品名,単位,単価,種類,製作日数',
+      'CB-100,特注ブラケット,個,2400,受注生産品,14',
+      'CB-100,特注ブラケット 改,個,2600,受注生産品,14',
+    ].join('\n');
+    await user.upload(dialog.getByLabelText('品番マスタのCSV'), csvFile(csv));
+    await user.click(await dialog.findByRole('button', { name: '登録する' }));
+    const alert = await dialog.findByRole('alert');
+    expect(alert).toHaveTextContent('登録できませんでした。次の行を直してください');
+    expect(within(alert).getByText('3行目: 品番がほかの行と重なっています')).toBeInTheDocument();
+    expect(await dataSource.listInventory('CB-100')).toEqual([]);
+  });
+
+  it('行の分からない 422 は、もう一度試すよう知らせる', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const putProducts = () => Promise.reject(new InvalidRowsError([]));
+    renderApp({ path: '/master', dataSource: { ...fixture, putProducts } });
+    const user = userEvent.setup();
+    await masterTable();
+    await user.click(screen.getByRole('button', { name: '品番マスタをCSVで登録' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '品番マスタをCSVで登録' }));
+    const csv = [
+      '品番,品名,単位,単価,種類,製作日数',
+      'CB-100,特注ブラケット,個,2400,受注生産品,14',
+    ];
+    await user.upload(dialog.getByLabelText('品番マスタのCSV'), csvFile(csv.join('\n')));
+    await user.click(await dialog.findByRole('button', { name: '登録する' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      '登録できませんでした。しばらくしてからもう一度お試しください',
+    );
+  });
+
   it('登録できる行が無ければ、登録できない', async () => {
     const { user } = renderMaster();
     await masterTable();
@@ -123,6 +167,134 @@ describe('品番マスタ・在庫: 品番マスタの CSV 登録', () => {
     await user.upload(dialog.getByLabelText('品番マスタのCSV'), csvFile('a,b\n1,2'));
     expect(await dialog.findByText(/見出しの行は/)).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: '登録する' })).toBeDisabled();
+  });
+});
+
+describe('品番マスタ・在庫: 在庫数を直す', () => {
+  async function openEdit(user: ReturnType<typeof userEvent.setup>) {
+    await masterTable();
+    await user.click(screen.getByRole('button', { name: '在庫数を直す' }));
+    return within(await screen.findByRole('dialog', { name: '在庫数を直す' }));
+  }
+
+  it('在庫品を選ぶと今の在庫数が出て、新しい在庫数を保存すると一覧が今日の時点で変わる', async () => {
+    const { user } = renderMaster();
+    const dialog = await openEdit(user);
+    const product = dialog.getByRole('combobox', { name: '品番' });
+    // 受注生産品は在庫を持たないので選べない
+    expect(within(product).queryByRole('option', { name: /CB-/ })).not.toBeInTheDocument();
+    await user.selectOptions(product, 'HN-M8 六角ナット M8');
+    expect(dialog.getByText(/^今の在庫数/)).toHaveTextContent('今の在庫数 800（12/1 時点）');
+    const count = dialog.getByRole('spinbutton', { name: '新しい在庫数' });
+    await user.type(count, '30');
+    await user.click(dialog.getByRole('button', { name: '保存' }));
+    const row = await rowOf('HN-M8');
+    expect(await row.findByText('30')).toBeInTheDocument();
+    expect(row.getByText(/時点/)).toHaveTextContent('12/2 時点');
+    expect(screen.queryByRole('dialog', { name: '在庫数を直す' })).not.toBeInTheDocument();
+  });
+
+  it('新しい在庫数が仮引当より少ないと、止めずに知らせる', async () => {
+    const { user } = renderMaster();
+    const dialog = await openEdit(user);
+    await user.selectOptions(dialog.getByRole('combobox', { name: '品番' }), 'HN-M8 六角ナット M8');
+    const count = dialog.getByRole('spinbutton', { name: '新しい在庫数' });
+    const warning = '仮引当（200）より少ない数です。ほかの注文に約束した分が足りなくなります。';
+    await user.type(count, '200');
+    expect(dialog.queryByText(warning)).not.toBeInTheDocument();
+    await user.clear(count);
+    await user.type(count, '150');
+    expect(dialog.getByText(warning)).toBeInTheDocument();
+    expect(count).toHaveAccessibleDescription(warning);
+    expect(dialog.getByRole('button', { name: '保存' })).toBeEnabled();
+    await user.click(dialog.getByRole('button', { name: '保存' }));
+    expect(await (await rowOf('HN-M8')).findByText('150')).toBeInTheDocument();
+  });
+
+  it.each(['', '-1', '1.5'])('新しい在庫数が「%s」なら保存できない', async (value) => {
+    const { user } = renderMaster();
+    const dialog = await openEdit(user);
+    if (value !== '')
+      await user.type(dialog.getByRole('spinbutton', { name: '新しい在庫数' }), value);
+    expect(dialog.getByRole('button', { name: '保存' })).toBeDisabled();
+  });
+
+  it.each([
+    ['読み込み中', () => new Promise<never>(() => undefined)],
+    ['読み込めなかった', () => Promise.reject(new Error('network'))],
+  ])('一覧が%sときは、在庫数を直すを押せない', async (_label, listInventory) => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderApp({ path: '/master', dataSource: { ...fixture, listInventory } });
+    expect(await screen.findByRole('button', { name: '在庫数を直す' })).toBeDisabled();
+    logged.mockRestore();
+  });
+
+  it('行の分からない 422 は、もう一度試すよう知らせる', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const putInventory = () => Promise.reject(new InvalidRowsError([]));
+    renderApp({ path: '/master', dataSource: { ...fixture, putInventory } });
+    const user = userEvent.setup();
+    const dialog = await openEdit(user);
+    await user.type(dialog.getByRole('spinbutton', { name: '新しい在庫数' }), '5');
+    await user.click(dialog.getByRole('button', { name: '保存' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      '保存できませんでした。しばらくしてからもう一度お試しください',
+    );
+  });
+
+  it('サーバーが断ったら (422)、項目の文を出して閉じない', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const putInventory = () =>
+      Promise.reject(new InvalidRowsError([{ index: 0, field: 'on_hand', type: 'value_error' }]));
+    renderApp({ path: '/master', dataSource: { ...fixture, putInventory } });
+    const user = userEvent.setup();
+    const dialog = await openEdit(user);
+    await user.type(dialog.getByRole('spinbutton', { name: '新しい在庫数' }), '5');
+    await user.click(dialog.getByRole('button', { name: '保存' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      '在庫数は 0 以上の整数にしてください',
+    );
+  });
+});
+
+describe('品番マスタ・在庫: 本物版の在庫', () => {
+  it('仮引当数と入荷予定を並べ、在庫の行が無い在庫品は「なし」と出す', async () => {
+    const fixture = createFixtureDataSource({ role: 'viewer', now });
+    const [first, second] = await fixture.listProducts();
+    const rows: InventoryRow[] = [
+      {
+        product: first!,
+        onHand: 30,
+        asOf: '2026-12-03',
+        provisional: 160,
+        incoming: [{ date: '2026-12-14', quantity: 200 }],
+      },
+      { product: second!, onHand: null, asOf: null, provisional: null, incoming: [] },
+    ];
+    renderApp({ path: '/master', dataSource: { ...fixture, listInventory: async () => rows } });
+    const row = await rowOf(first!.code);
+    expect(row.getByText('30')).toBeInTheDocument();
+    expect(row.getByText(/時点/)).toHaveTextContent('12/3 時点');
+    expect(row.getByText('160')).toBeInTheDocument();
+    expect(row.getByRole('listitem')).toHaveTextContent('12/14・200');
+    expect((await rowOf(second!.code)).getAllByText('なし')).toHaveLength(4);
+  });
+
+  it('一覧を読み込めなければ、処理しない拒否にせず、読み込めなかったと出す', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderApp({
+      path: '/master',
+      dataSource: { ...fixture, listInventory: () => Promise.reject(new Error('network')) },
+    });
+    expect(
+      await screen.findByText(
+        '品番マスタ・在庫を読み込めませんでした。しばらくしてからもう一度お試しください',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('読み込んでいます')).not.toBeInTheDocument();
+    logged.mockRestore();
   });
 });
 
@@ -209,7 +381,7 @@ describe('品番マスタ・在庫: 在庫の取り込み', () => {
   });
 });
 
-describe('品番マスタ・在庫: まだ使えない機能 (501)', () => {
+describe('品番マスタ・在庫: まだ使えない機能 (501。在庫の取り込みだけ)', () => {
   const unavailable = () => Promise.reject(new UnavailableFeatureError());
 
   function renderWith(overrides: Record<string, unknown>) {
@@ -217,27 +389,6 @@ describe('品番マスタ・在庫: まだ使えない機能 (501)', () => {
     renderApp({ path: '/master', dataSource: { ...fixture, ...overrides } });
     return userEvent.setup();
   }
-
-  it('在庫の一覧が使えなければ、「この機能はまだ使えません」と出す', async () => {
-    renderWith({ listInventory: unavailable });
-    expect(await screen.findByText('この機能はまだ使えません')).toBeInTheDocument();
-    expect(screen.queryByText('読み込んでいます')).not.toBeInTheDocument();
-  });
-
-  it('品番マスタの登録が使えなければ、ダイアログに「この機能はまだ使えません」と出す', async () => {
-    const user = renderWith({ putProducts: unavailable });
-    await masterTable();
-    await user.click(screen.getByRole('button', { name: '品番マスタをCSVで登録' }));
-    const dialog = within(await screen.findByRole('dialog', { name: '品番マスタをCSVで登録' }));
-    const csv = [
-      '品番,品名,単位,単価,種類,製作日数',
-      'CB-100,特注ブラケット,個,2400,受注生産品,14',
-    ];
-    await user.upload(dialog.getByLabelText('品番マスタのCSV'), csvFile(csv.join('\n')));
-    await user.click(await dialog.findByRole('button', { name: '登録する' }));
-    expect(await dialog.findByRole('alert')).toHaveTextContent('この機能はまだ使えません');
-    expect(dialog.getByRole('button', { name: '登録する' })).toBeEnabled();
-  });
 
   it('在庫の取り込みが使えなければ、ダイアログに「この機能はまだ使えません」と出す', async () => {
     const user = renderWith({ createInventoryImport: unavailable });

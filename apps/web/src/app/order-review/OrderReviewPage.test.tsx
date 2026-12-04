@@ -7,10 +7,12 @@ import {
   InvalidEditError,
   OrderStateError,
   type DataSource,
+  type OrderReview,
   type OrderSummary,
   type Role,
 } from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
+import { orderReviewOf } from '../shared/data/live-data-source';
 
 const stopped = orderSummary({
   id: 'o1042',
@@ -273,7 +275,8 @@ describe('注文の確認: 空にした項目', () => {
     const user = userEvent.setup();
     renderReview('o1039');
     await user.clear(await screen.findByRole('textbox', { name: '注文番号' }));
-    const button = (await actions()).getByRole('button', { name: '修正して承認' });
+    // 最終承認待ちの注文番号は回答の文面に出るので、直すと「修正して再計算」
+    const button = (await actions()).getByRole('button', { name: '修正して再計算' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription('注文番号を入力してください');
   });
@@ -349,6 +352,216 @@ describe('注文の確認: 在庫が足りない明細', () => {
     await user.type(table.getByLabelText('1行目の回答納期'), '2026-12-20');
     expect((await actions()).getByRole('button', { name: '承認して再開' })).toBeInTheDocument();
   });
+});
+
+describe('注文の確認: 本物版の在庫と回答の下書き', () => {
+  // 本物版の入口が注文の詳細 (GET /orders/{id}) から作る内容で描く
+  async function renderLive(edit: (detail: OrderReview['detail']) => OrderReview['detail']) {
+    const fixture = createFixtureDataSource({ orderSummaries: [stopped, shortage, awaiting] });
+    const base = (await fixture.getOrderReview('o1040')).detail;
+    const review = orderReviewOf(edit(base));
+    const dataSource: DataSource = { ...fixture, getOrderReview: async () => review };
+    renderApp({ path: '/orders/o1040/review', dataSource });
+    return lines();
+  }
+
+  const candidate = { name: '六角ボルト M8×30', score: 0.8 };
+
+  it('候補のカードに、候補の在庫数とおすすめの印を出す (在庫の行が無い候補は在庫を出さない)', async () => {
+    await renderLive((detail) => ({
+      ...detail,
+      stage: 'matching',
+      lines: detail.lines.map((line) =>
+        line.line_no === 1
+          ? {
+              ...line,
+              product_id: null,
+              product_code: null,
+              allocated_quantity: null,
+              candidates: [
+                {
+                  ...candidate,
+                  product_id: 'p1',
+                  code: 'P-1001',
+                  on_hand: 1200,
+                  recommended: true,
+                },
+                {
+                  ...candidate,
+                  product_id: 'p2',
+                  code: 'P-1002',
+                  on_hand: null,
+                  recommended: false,
+                },
+              ],
+            }
+          : line,
+      ),
+    }));
+    const radios = within(
+      await screen.findByRole('group', { name: '1行目の品番の候補' }),
+    ).getAllByRole('radio');
+    expect(radios[0]).toHaveAccessibleName(/P-1001.*在庫 1,200.*おすすめ/);
+    expect(radios[1]).toHaveAccessibleName(/P-1002/);
+    expect(radios[1]).not.toHaveAccessibleName(/在庫|おすすめ/);
+  });
+
+  type Outcome = OrderReview['detail']['lines'][number]['allocation_outcome'];
+
+  const stockOf = (onHand: number) => ({
+    on_hand: onHand,
+    as_of: '2026-12-02T15:00:00Z',
+    provisional_others: 160,
+    incoming: [{ date: '2026-12-14', quantity: 200 }],
+  });
+
+  // 1 行目の在庫係の結果を outcome にし、ほかの行は引き当て済みにした注文 (status は在庫で止まった注文のまま)
+  function withFirstLine(outcome: Outcome, status?: OrderReview['detail']['status']) {
+    return (detail: OrderReview['detail']): OrderReview['detail'] => ({
+      ...detail,
+      status: status ?? detail.status,
+      lines: detail.lines.map((line) =>
+        line.line_no === 1
+          ? {
+              ...line,
+              quantity: 50,
+              allocated_quantity: outcome === 'allocated' ? 50 : null,
+              allocation_outcome: outcome,
+              stock: stockOf(30),
+              reply_date: null,
+            }
+          : {
+              ...line,
+              allocated_quantity: line.quantity,
+              allocation_outcome: 'allocated',
+              stock: stockOf(1200),
+            },
+      ),
+    });
+  }
+
+  async function firstRow(edit: (detail: OrderReview['detail']) => OrderReview['detail']) {
+    const table = await renderLive(edit);
+    return within(table.getByRole('rowheader', { name: '1' }).closest('tr')!);
+  }
+
+  it('明細に在庫数を出し、在庫係の結果が short の明細には、入荷予定・ほかの注文の仮引当・引当 0 を出す', async () => {
+    const table = await renderLive(withFirstLine('short'));
+    const first = within(table.getByRole('rowheader', { name: '1' }).closest('tr')!);
+    expect(first.getByText('在庫が足りません')).toBeInTheDocument();
+    expect(first.getByText('在庫 30')).toBeInTheDocument();
+    expect(first.getByText(/^引当/)).toHaveTextContent('引当 0 / 50');
+    expect(first.getByText(/^入荷予定/)).toHaveTextContent('入荷予定 12/14・200');
+    expect(first.getByText('仮引当 160')).toBeInTheDocument();
+    const second = within(table.getByRole('rowheader', { name: '2' }).closest('tr')!);
+    expect(second.getByText('在庫 1,200')).toBeInTheDocument();
+    expect(second.queryByText(/^入荷予定/)).not.toBeInTheDocument();
+    expect(second.queryByLabelText('2行目の回答納期')).not.toBeInTheDocument();
+  });
+
+  it.each<Outcome>(['short', 'no_inventory_info', 'too_late', 'no_lead_time'])(
+    '在庫係の結果が %s の明細は、回答納期を入れられる',
+    async (outcome) => {
+      const first = await firstRow(withFirstLine(outcome));
+      expect(first.getByLabelText('1行目の回答納期')).toBeInTheDocument();
+      // 在庫が足りないと出すのは short だけ
+      expect(first.queryByText('在庫が足りません') !== null).toBe(outcome === 'short');
+      expect(first.queryByText(/^入荷予定/) !== null).toBe(outcome === 'short');
+    },
+  );
+
+  it.each<Outcome>(['allocated', 'make_to_order', null])(
+    '在庫係の結果が %s の明細には、回答納期の欄も「在庫が足りません」も出さない',
+    async (outcome) => {
+      const first = await firstRow(withFirstLine(outcome));
+      expect(first.queryByLabelText('1行目の回答納期')).not.toBeInTheDocument();
+      expect(first.queryByText('在庫が足りません')).not.toBeInTheDocument();
+    },
+  );
+
+  it('差し戻した注文は、引当が無く在庫の行があっても、足りない明細とも回答納期の欄とも出さない', async () => {
+    const first = await firstRow(withFirstLine(null, 'rejected'));
+    expect(first.queryByText('在庫が足りません')).not.toBeInTheDocument();
+    expect(first.queryByText(/^入荷予定/)).not.toBeInTheDocument();
+    expect(first.queryByLabelText('1行目の回答納期')).not.toBeInTheDocument();
+  });
+
+  it('確定した注文は、結果が short のままでも足りない明細と出さない', async () => {
+    const first = await firstRow(withFirstLine('short', 'confirmed'));
+    expect(first.queryByText('在庫が足りません')).not.toBeInTheDocument();
+    expect(first.queryByLabelText('1行目の回答納期')).not.toBeInTheDocument();
+  });
+
+  it('同じ品番がほかの行の候補にあっても、おすすめと在庫数はその行の候補から出す', async () => {
+    const p1001 = { ...candidate, product_id: 'p1', code: 'P-1001', score: 0.9 };
+    await renderLive((detail) => ({
+      ...detail,
+      stage: 'matching',
+      lines: detail.lines.map((line) => {
+        if (line.line_no === 1)
+          return {
+            ...line,
+            product_id: null,
+            product_code: null,
+            allocated_quantity: null,
+            allocation_outcome: null,
+            candidates: [{ ...p1001, on_hand: 1200, recommended: true }],
+          };
+        if (line.line_no === 2)
+          return {
+            ...line,
+            product_id: 'p1',
+            product_code: 'P-1001',
+            candidates: [{ ...p1001, on_hand: 1150, recommended: false }],
+          };
+        return line;
+      }),
+    }));
+    const first = within(await screen.findByRole('group', { name: '1行目の品番の候補' }));
+    expect(first.getByRole('radio')).toHaveAccessibleName(/P-1001.*在庫 1,200.*おすすめ/);
+    const second = within(screen.getByRole('group', { name: '2行目の品番の候補' }));
+    expect(second.getByRole('radio')).toHaveAccessibleName(/P-1001.*在庫 1,150/);
+    expect(second.getByRole('radio')).not.toHaveAccessibleName(/おすすめ/);
+  });
+
+  it('回答係の下書き (1 行目の件名と本文) を読める', async () => {
+    await renderLive((detail) => ({
+      ...detail,
+      stage: 'done',
+      status: 'awaiting_approval',
+      review_reasons: [],
+      reply_draft: '件名: ご注文の受注確認とご回答\n\n架空機械株式会社 御中',
+    }));
+    const draft = await screen.findByRole('region', { name: '回答の下書き' });
+    expect(draft).toHaveTextContent('件名: ご注文の受注確認とご回答');
+    expect(draft).toHaveTextContent('架空機械株式会社 御中');
+  });
+
+  it('品番がある明細の数量が空なら、承認を止めて数量の入力を求める', async () => {
+    await renderLive((detail) => ({
+      ...detail,
+      lines: detail.lines.map((line) =>
+        line.line_no === 2 ? { ...line, quantity: null, allocation_outcome: null } : line,
+      ),
+    }));
+    const button = (await actions()).getByRole('button', { name: '承認して再開' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription('2行目の数量を入力してください');
+  });
+
+  it.each(['matching', 'allocation', 'reply'] as const)(
+    '回答係が作り直す前 (%s) は、前の下書きが残っていても出さず、承認後に作る旨を出す',
+    async (stage) => {
+      await renderLive((detail) => ({
+        ...detail,
+        stage,
+        reply_draft: '件名: 古い回答\n\n古い回答納期の本文',
+      }));
+      const draft = await screen.findByRole('region', { name: '回答の下書き' });
+      expect(draft).toHaveTextContent('回答の下書きは、承認したあとに回答係が作ります');
+      expect(draft).not.toHaveTextContent('古い回答');
+    },
+  );
 });
 
 describe('注文の確認: 失敗した注文と役割', () => {

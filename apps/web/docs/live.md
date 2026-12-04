@@ -29,7 +29,7 @@ docker compose up -d postgres
 
 # 2. services/backend で、DB を整えて種をまき (初回。何度でも可)、api (:8000) と worker (:8001) を起動する
 uv run python scripts/dev.py setup
-uv run python scripts/dev.py seed     # 会社「大阪精機（開発用）」・取引先 3 社・品番 5 件・利用者 3 人
+uv run python scripts/dev.py seed     # 会社「大阪精機（開発用）」・data/samples の取引先 5 社・品番 20 件・在庫 14 件・入荷予定 5 件・利用者 3 人
 JUHACCHU_LLM=canned uv run python scripts/dev.py
 
 # 3. apps/web で、本物版の dev server を立てる (http://localhost:4310)
@@ -39,7 +39,9 @@ pnpm dev:local
 - ポートを変えるときは `WEB_PORT=4311 pnpm dev:local`。同じプロジェクトの Vite がほかのポートですでに動いているときは、Vite が重複を検出して止まるので、`WEB_PORT=4311 pnpm dev:local --bypass-lock` にする。
 - ログイン: `sato@example.com` (受注担当)・`suzuki@example.com` (管理者)・`takahashi@example.com` (閲覧者)。パスワードはどれも `password123`。
 - 確かめた流れ (2026-12-03、写しは `docs/live/`): 受注担当でログイン (`01`) → 注文書をアップロード (`02`) → AIオフィスで紙が受付係から課長の机へ移る (`03-paper-*`) → 確認待ち (`04`) → 注文の確認 (`05`) → 承認して確定 (`06`) → 注文一覧で `CSVを出力（確定 1件）` (`07`) → 出力してダウンロード (`08`)。閲覧者で設定を開くと値・取引先・利用者が見え、ログイン画面へ戻されない (`09`)。値のあった項目を空にすると承認を止める (`10`)。
-- 決まった応答では、照合係・在庫係・回答係はまだ中身が無く (backend 段 2 の範囲外)、明細の品番は決まらないまま `最終承認待ち` になる。見本の注文書 (`services/backend/tests/fixtures/order.pdf`) は白紙なので、原本の画像も白い。同じファイルをもう一度送ると `この注文書はすでに受信しています` になる。
+- 確かめた流れ (2026-12-04、段 3。写しは `docs/live/` の `13`〜`23`): 管理者 (`suzuki`) で品番マスタ・在庫を開く (`13`) → `在庫数を直す` で `P-2001` を 120 から 30 に (`14` は同じダイアログの写し) → 一覧が `30`・`12/4 時点`・入荷予定 `12/14・200` になる (`15`) → 受注担当 (`sato`) で見本の注文書 `data/samples/order-sample-01.pdf` をアップロード → 照合 (品番の完全一致) と在庫を経て、在庫係が `2行目のベアリング 6204ZZは在庫が足りません（必要 50、引当できる数 30）` で止まる。確認画面に候補の在庫数 (`在庫 1,200` など)、明細の在庫数、足りない明細の入荷予定とほかの注文の仮引当 (`入荷予定 12/14・200`・`仮引当 0`)、回答納期の欄が出る (`16`) → 回答納期を入れて `承認して再開` → 回答係が下書きを作り `最終承認待ち` (`17`。`件名: ご注文の受注確認とご回答` と本文) → `承認` で確定 (`18`) → 注文一覧で CSV を出力してダウンロード (`19`) → 品番マスタ・在庫に `P-1001` の仮引当 `200` が出る (`20`)。Dark の確認画面と品番マスタ (`21`・`22`)。品番の重なる CSV を登録すると `422` を `3行目: 品番がほかの行と重なっています` で出し、何も登録しない (`23`)。
+- 決まった応答 (`JUHACCHU_LLM=canned`) の読取係は、見本の注文書と同じ 3 行 (`P-1001` 200本・`P-2001` 50個・`P-3001` 20個、注文番号 `KK-2026-1203-01`、希望納期 2026-12-18) を返す。どの注文書を送っても中身は同じ。照合は完全一致なので、候補のカードは決まった品番 1 件だけで、`おすすめ` の札は出ない (`おすすめ` は品番が決まらない明細の 1 つ目の候補だけ)。回答の下書きの本文も決まった文。在庫を直さなければ、3 行とも在庫係を通って `最終承認待ち` になる。
+- 同じファイルをもう一度送ると `この注文書はすでに受信しています` になる。通しをやり直すときは、DB を作り直す (`docker compose down` してから `setup`・`seed`) か、ほかの PDF を送る。
 
 ### backend なしで画面だけ確かめる
 
@@ -63,7 +65,7 @@ pnpm emulators:seed stop sato  # 利用者を停止 (購読が断られ、ログ
 - 注文の操作 (承認・差し戻し・再実行) は、表示していた版番号を送る。`409` の `ConflictResponse.code` で分ける。`version_conflict` は `VersionConflictError` (`ほかの担当者が先に更新しました`)、`invalid_state` は `OrderStateError` (`この注文は今の状態では操作できません`)。承認の修正をサーバーが受け付けない `422` は `InvalidEditError` (承認だけ。差し戻し・再実行の `422` は `ApiError` のまま)。どれも最新の内容を読み直す。
 - 承認の修正は、直した項目だけを送る。`null` を送るのは回答納期を消すとき (`reply_date: null`) だけ。値のあった項目 (取引先・注文番号・希望納期、明細の品番・数量・単位・品名) を空にしたら送らず、承認のボタンを止めて `{項目}を入力してください` を出す (backend はほかの項目の `null` を `422` で断る)。
 
-## contract に入ったもの (backend 段 2)
+## contract に入ったもの (backend 段 2・段 3)
 
 - 注文一覧 (`GET /orders`): 1 回の問い合わせで、`items` (各行の `version`)・`total`・`page`・`page_size`・タブごとの件数 `counts` を読む。`status` はタブに入る status をカンマでつなぐ (「すべて」は送らない)。並び順は送らない (backend は受信の新しい順)。
 - 注文の確認 (`GET /orders/{id}`): 受信日時 `received_at`・受信方法 `source`・確信度 `header_confidence` (注文番号・希望納期)・失敗の理由 `failure_reason`。
@@ -72,11 +74,28 @@ pnpm emulators:seed stop sato  # 利用者を停止 (購読が断られ、ログ
 - 設定: `GET /settings`・`GET /customers`・`GET /products`・`GET /users` は閲覧者から読める。取引先は `code` を持つ。
 - 利用者の停止・招待の失敗は `ErrorOut {code, message}`。停止の `last_admin` は `LastAdminError` (`最後の管理者は停止できません`)、招待の `conflict` と `upstream_failure` は `InviteError` (`このメールアドレスはすでに登録されています` / `招待を送れませんでした。しばらくしてからもう一度お試しください`)。
 
+### 段 3 で入ったもの
+
+- 品番マスタ・在庫 (`GET /inventory`、viewer から): 在庫の行がある品番だけを返し、`provisional` (有効な仮引当の合計)・`incoming` (今日以降の入荷予定、日付の順) を持つ。`as_of` は日時で、画面は東京の日付 (`12/4 時点`) だけを出す。在庫の行が無い品番は、在庫数・仮引当数・入荷予定を `なし` にする。
+- 登録 (admin): `PUT /products`・`PUT /customers` は ID の無い `ProductIn[]`・`CustomerIn[]` を送り、code で入れるか更新する (送らなかった行は消さない)。画面は CSV の行だけ・足す取引先 1 件だけを送る。`PUT /inventory` は `InventoryEdit[] {product_id, on_hand}` (時点はサーバーの今)。品番マスタ・在庫の `在庫数を直す` から送る。
+- 登録の `422` は `RowErrorsOut {detail: [{loc: ["body", 行の位置 (0 始まり), 項目名], msg, type}]}`。入口は `InvalidRowsError {rows: [{index, field, type}]}` にし、画面は `loc`・`type`・送った値から日本語の文を作る (`msg` は出さない。文の表は `docs/spec/ui-spec.md` 3.8)。
+- 取引先コードの重なりは、backend と同じく前後の空白を除いて比べ、大文字小文字を区別する (`C001` と `c001` は別)。
+- 注文の確認 (`GET /orders/{id}`): 候補の `MatchCandidate.on_hand`・`recommended` (画面は各明細の候補からそのまま読む。同じ品番がほかの明細の候補にあっても混ざらない)、明細の `OrderLineOut.stock {on_hand, as_of, provisional_others, incoming}` (入口の `incoming`。画面は明細の在庫数と、足りない明細の入荷予定・ほかの注文の仮引当)、`allocated_quantity`、在庫係の結果 `allocation_outcome` (`allocated`・`short`・`no_inventory_info`・`make_to_order`・`too_late`・`no_lead_time`・`no_product`。仮引当を戻した明細と在庫係がまだの明細は `null`)、回答係の下書き `reply_draft` (1 行目が `件名: …`)。`在庫が足りません` と入荷予定は `short` だけ、回答納期の欄は `short`・`no_inventory_info`・`too_late`・`no_lead_time` で、どちらも確認できる注文 (`needs_review`・`awaiting_approval`) だけに出す。
+- 読み込み・ダウンロードの失敗: 品番マスタ・在庫の一覧を読み込めなければ `品番マスタ・在庫を読み込めませんでした。…`、CSV のダウンロードに失敗したら `CSVをダウンロードできませんでした。…` (`403` は `この操作の権限がありません`) を出す (処理しない Promise の拒否にしない)。
+
 ## まだ無いもの
 
 本物版の画面は、次の値を持てない。架空データ版だけが持つ。
 
-- 注文の確認: 候補の在庫数と推奨の印 (`MatchCandidate` に無い)、在庫が足りない明細の入荷予定と仮引当、取引先と受信日時の確信度。
-- 品番マスタ・在庫: 仮引当数と入荷予定。在庫 (`GET /inventory`) と在庫の取り込み (`/inventory/imports`) は backend 段 3 まで `501` なので、品番マスタ・在庫の画面は本物版ではまだ読み込めない。
-- マスタの登録 (`PUT /customers`・`PUT /products`) は backend 段 3 まで `501`。取引先の追加は、コード (必須・一覧の中で重ならない) を入れて送るが、今は断られる。
+- 注文の確認: 取引先と受信日時の確信度 (`header_confidence` は注文番号と希望納期だけ)。
+- 在庫の取り込み (`/inventory/imports`。CSV・Excel・写真) は backend 段 5 まで `501` で、ダイアログは `この機能はまだ使えません` を出す。取り込みで反映済みの CSV 出力の仮引当を片付けることも、段 5 まで本物版ではできない (仮引当は残る)。
+  - 確定した注文 (CSV を出力した注文も) の仮引当は、段 5 の在庫の取り込みまで残り、在庫を押さえ続ける。デモや smoke を同じ会社で繰り返すと引当できる数が減り続け、在庫係が `在庫が足りません` で止まるようになる。デモ用の会社でだけ、`juhacchu_operator` (BYPASSRLS。手元は `scripts/dev.py` の `operator-pw`、`127.0.0.1:5432/juhacchu`) で次の SQL を実行して戻す (確定していない注文の仮引当は残す)。配置した環境では `infra/deploy/README.md` の「確定した注文の仮引当」の手順でつなぐ。
+
+    ```sql
+    -- juhacchu_operator（BYPASSRLS）で実行する。:'tenant' はデモ用の会社の ID（psql -v tenant=<uuid>）
+    UPDATE allocations SET cleared_at = now()
+     WHERE tenant_id = :'tenant' AND cleared_at IS NULL
+       AND order_id IN (SELECT id FROM orders WHERE tenant_id = :'tenant' AND status = 'confirmed');
+    ```
+- 在庫数の手直しは、最後に保存した人の値になる (版番号を持たない)。
 - 会社名: クレーム `tenantName` が無ければ空。

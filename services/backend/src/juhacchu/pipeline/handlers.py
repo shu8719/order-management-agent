@@ -35,7 +35,9 @@ class StageUsage:
 # 書き込みのトランザクションの中で、この試行がまだ持ち主だと確かめた後、注文の状態を変える前に
 # 呼ばれる。段階の結果を業務テーブル（orders・order_lines 等）に反映する。何度呼ばれても
 # 同じ結果になるように書く（冪等）。
-Persist = Callable[[Session, Order], None]
+# 止まる理由を返すと、`StageResult.review_reasons` の後ろに足してから状態を決める（ロックの中で
+# しか決まらない理由のため。在庫係の仮引当）。理由が無ければ None（か空のリスト）。
+Persist = Callable[[Session, Order], list[str] | None]
 
 
 @dataclass

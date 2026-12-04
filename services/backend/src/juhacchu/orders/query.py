@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from juhacchu.contract.api_schemas import (
     CustomerRef,
+    LineStockOut,
     MatchCandidate,
     OrderCounts,
     OrderDetail,
@@ -24,7 +25,18 @@ from juhacchu.contract.api_schemas import (
     StageHistoryItem,
 )
 from juhacchu.contract.firestore_docs import Status
-from juhacchu.db.models import Customer, Document, Order, OrderLine, Product, ReplyDraft, StageRun
+from juhacchu.db.models import (
+    Allocation,
+    Customer,
+    Document,
+    Inventory,
+    Order,
+    OrderLine,
+    Product,
+    ReplyDraft,
+    StageRun,
+)
+from juhacchu.masters.service import incoming_by_product, provisional_sums
 from juhacchu.pipeline.runner import attempt_floor
 from juhacchu.pipeline.stages import Stage
 from juhacchu.summaries.build import WORK_NAMES, build_order_summary
@@ -210,7 +222,7 @@ def _failure_reason(session: Session, order: Order) -> str:
     return f"{WORK_NAMES[stage]}の処理に{max(attempts or 0, 1)}回失敗しました。再実行できます。"
 
 
-def get_order_detail(session: Session, order_id: UUID) -> OrderDetailData | None:
+def get_order_detail(session: Session, order_id: UUID, now: datetime) -> OrderDetailData | None:
     order = session.get(Order, order_id)
     if order is None:
         return None
@@ -224,6 +236,55 @@ def get_order_detail(session: Session, order_id: UUID) -> OrderDetailData | None
         .where(OrderLine.order_id == order.id)
         .order_by(OrderLine.line_no)
     ).all()
+    # 明細ごとの有効な仮引当の数量（在庫係は1行に1件だけ入れる）
+    allocated: dict[UUID, int] = {
+        line_id: int(q)
+        for line_id, q in session.execute(
+            select(Allocation.order_line_id, func.sum(Allocation.quantity))
+            .where(Allocation.order_id == order.id, Allocation.cleared_at.is_(None))
+            .group_by(Allocation.order_line_id)
+        )
+    }
+    # 在庫・仮引当・入荷予定は、明細の数によらず1回ずつまとめて読む
+    wanted: set[UUID] = set()
+    for ln, _p in line_rows:
+        if ln.product_id is not None:
+            wanted.add(ln.product_id)
+        wanted.update(UUID(str(c["product_id"])) for c in ln.match_candidates)
+    inventory = {
+        i.product_id: i
+        for i in session.scalars(select(Inventory).where(Inventory.product_id.in_(wanted)))
+    }
+    others = provisional_sums(session, list(wanted), exclude_order=order.id)
+    incoming = incoming_by_product(session, now, list(wanted))
+
+    def stock_of(p: Product | None) -> LineStockOut | None:
+        inv = inventory.get(p.id) if p is not None and p.kind == "stock" else None
+        if inv is None:
+            return None
+        return LineStockOut(
+            on_hand=inv.on_hand,
+            as_of=inv.as_of.astimezone(UTC),
+            provisional_others=others.get(inv.product_id, 0),
+            incoming=incoming.get(inv.product_id, []),
+        )
+
+    def candidates_of(ln: OrderLine) -> list[MatchCandidate]:
+        out: list[MatchCandidate] = []
+        for n, c in enumerate(ln.match_candidates):
+            inv = inventory.get(UUID(str(c["product_id"])))
+            out.append(
+                MatchCandidate(
+                    product_id=c["product_id"],
+                    code=c["code"],
+                    name=c["name"],
+                    score=c["score"],
+                    on_hand=inv.on_hand if inv is not None else None,
+                    recommended=n == 0 and ln.product_id is None,
+                )
+            )
+        return out
+
     lines = [
         OrderLineOut(
             line_no=ln.line_no,
@@ -234,10 +295,12 @@ def get_order_detail(session: Session, order_id: UUID) -> OrderDetailData | None
             product_id=ln.product_id,
             product_code=p.code if p else None,
             product_name=p.name if p else None,
-            candidates=[MatchCandidate.model_validate(c) for c in ln.match_candidates],
+            candidates=candidates_of(ln),
             confidence={k: float(v) for k, v in ln.confidence.items()},
-            allocated_quantity=None,  # 在庫の引当は後の段で埋まる（列はまだ無い）
+            allocated_quantity=allocated.get(ln.id),
+            stock=stock_of(p),
             reply_date=ln.reply_date,
+            allocation_outcome=ln.allocation_outcome,  # pyright: ignore[reportArgumentType]  # DB の CHECK が保証
         )
         for ln, p in line_rows
     ]

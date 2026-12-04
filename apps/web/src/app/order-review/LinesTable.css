@@ -50,6 +50,14 @@
     white-space: nowrap;
   }
 
+  /* 明細の品目の在庫数 (引当の上に 1 行で) */
+  .lines-stock {
+    display: block;
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+    white-space: nowrap;
+  }
+
   .lines-quantity {
     display: inline-flex;
     gap: var(--s-space-layout-3xs);
@@ -68,7 +76,8 @@
     text-align: end;
   }
 
-  .lines-shortage {
+  /* 回答納期を人が決める明細の回答納期の欄 */
+  .lines-reply-date {
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-3xs);
@@ -80,8 +89,11 @@
     }
   }
 
+  /* 在庫が足りない明細の入荷予定と仮引当 */
   .lines-incoming {
+    margin-block-start: var(--s-space-layout-2xs);
     color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-xs);
   }
 
   .lines-other-reasons {

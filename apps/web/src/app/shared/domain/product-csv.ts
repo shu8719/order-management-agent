@@ -1,9 +1,11 @@
-import type { Product } from '../data/data-source';
+import type { Product, ProductInput } from '../data/data-source';
 
 // 品番マスタの CSV (一括登録)。1 行目は見出しで、列は 品番,品名,単位,単価,種類,製作日数。
 // 値にカンマや引用符を含む CSV は扱わない (品番マスタの値にカンマは無い前提)。
 
 export interface ProductRow {
+  /** 見出しを 1 行目とした行番号 */
+  readonly rowNo: number;
   readonly code: string;
   readonly name: string;
   readonly unit: string;
@@ -49,7 +51,7 @@ function parseNumbers(
 }
 
 // 1 行を読む。読めなければ理由の文を返す
-function parseRow(cells: readonly string[]): ProductRow | string {
+function parseRow(cells: readonly string[]): Omit<ProductRow, 'rowNo'> | string {
   const [code, name, unit, price, kind, lead] = padded(cells);
   if (code === '') return '品番がありません';
   const numbers = parseNumbers(price, lead);
@@ -76,16 +78,17 @@ export function parseProductCsv(text: string): {
   const errors: CsvRowError[] = [];
   rows.forEach((cells, index) => {
     if (cells.every((cell) => cell === '')) return;
+    const rowNo = index + 2;
     const parsed = parseRow(cells);
-    if (typeof parsed === 'string') errors.push({ rowNo: index + 2, reason: parsed });
-    else products.push(parsed);
+    if (typeof parsed === 'string') errors.push({ rowNo, reason: parsed });
+    else products.push({ rowNo, ...parsed });
   });
   return { products, errors };
 }
 
-function toProduct(id: string, row: ProductRow): Product {
+/** CSV の行を、登録する品番 (PUT /products の 1 件) にする */
+export function productInputOf(row: ProductRow): ProductInput {
   return {
-    id,
     code: row.code,
     name: row.name,
     unit: row.unit,
@@ -95,16 +98,22 @@ function toProduct(id: string, row: ProductRow): Product {
   };
 }
 
-/** CSV の行を品番マスタに重ねる。同じ品番は ID を保って上書きし、CSV に無い品番は残す。 */
-export function mergeProducts(current: readonly Product[], rows: readonly ProductRow[]): Product[] {
-  const byCode = new Map(rows.map((row) => [row.code, row]));
+/**
+ * 登録する品番を品番マスタに重ねる (架空データ版の登録。本物版ではサーバーが行う)。
+ * 同じ品番は ID を保って上書きし、送らなかった品番は残し、新しい品番は後ろに足す。
+ */
+export function mergeProducts(
+  current: readonly Product[],
+  inputs: readonly ProductInput[],
+): Product[] {
+  const byCode = new Map(inputs.map((input) => [input.code, input]));
   const updated = current.map((product) => {
-    const row = byCode.get(product.code);
-    return row ? toProduct(product.id, row) : product;
+    const input = byCode.get(product.code);
+    return input ? { id: product.id, ...input } : product;
   });
   const known = new Set(current.map((product) => product.code));
-  const added = rows
-    .filter((row) => !known.has(row.code))
-    .map((row) => toProduct(`product-${row.code}`, row));
+  const added = inputs
+    .filter((input) => !known.has(input.code))
+    .map((input) => ({ id: `product-${input.code}`, ...input }));
   return [...updated, ...added];
 }

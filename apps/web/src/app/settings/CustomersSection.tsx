@@ -1,6 +1,8 @@
-import { useId, useState, type SubmitEvent } from 'react';
+import { useId, useRef, useState, type SubmitEvent } from 'react';
 import { useDataSource } from '../shared/data/data-source-context';
-import type { Customer } from '../shared/data/data-source';
+import { ForbiddenError, InvalidRowsError, type Customer } from '../shared/data/data-source';
+import { customerFieldLabels, rowErrorLines } from '../shared/domain/row-errors';
+import { forbiddenMessage } from '../shared/ui/forbidden-message';
 import { customerDuplicatesOf, newCustomerOf, type CustomerFields } from './settings-form';
 import { SaveActions, SettingsSection } from './SettingsSection';
 import { useSaving } from './use-saving';
@@ -74,6 +76,19 @@ function TextField({ label, value, type, required, duplicateMessage, onChange }:
 
 const emptyFields: CustomerFields = { code: '', name: '', email: '' };
 
+const retryMessage = '保存できませんでした。しばらくしてからもう一度お試しください';
+
+// 足せなかったときの文。断られた行 (422) は項目ごとの文、役割が足りなければ「この操作の権限がありません」、
+// ほか (行の分からない 422 を含む) は、もう一度試すよう知らせる (処理しない拒否にしない)
+function failureMessage(error: unknown, sent: readonly unknown[]): string {
+  if (error instanceof InvalidRowsError && error.rows.length > 0) {
+    return rowErrorLines(error, customerFieldLabels, sent).join('。');
+  }
+  if (error instanceof ForbiddenError) return forbiddenMessage;
+  console.error(error);
+  return retryMessage;
+}
+
 function AddCustomerForm({
   customers,
   onAdded,
@@ -83,7 +98,11 @@ function AddCustomerForm({
 }) {
   const dataSource = useDataSource();
   const [fields, setFields] = useState(emptyFields);
-  const { saving, saved, error, save, edited } = useSaving();
+  // 送った行 (断られた行の文を作るのに使う)
+  const sent = useRef<readonly unknown[]>([]);
+  const { saving, saved, error, save, edited } = useSaving((caught) =>
+    failureMessage(caught, sent.current),
+  );
   const duplicates = customerDuplicatesOf(customers, fields);
 
   function change(key: keyof CustomerFields) {
@@ -95,10 +114,12 @@ function AddCustomerForm({
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const customer = newCustomerOf(customers, fields, `customer-${crypto.randomUUID()}`);
+    const customer = newCustomerOf(customers, fields);
     if (!customer) return;
+    sent.current = [customer];
+    // backend はコードで入れるか更新し、送らなかった取引先を消さないので、足す 1 件だけを送る
     void save(async () => {
-      onAdded(await dataSource.putCustomers([...customers, customer]));
+      onAdded(await dataSource.putCustomers([customer]));
       setFields(emptyFields);
     });
   }

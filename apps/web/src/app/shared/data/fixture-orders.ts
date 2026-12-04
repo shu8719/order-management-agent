@@ -1,3 +1,4 @@
+import { incomingOf } from '../domain/review-detail';
 import { countByTab, isInTab, orderPageSize } from '../domain/order-tabs';
 import type {
   Customer,
@@ -89,6 +90,13 @@ function tokyoDate(iso: string, days: number): string {
 
 type Line = OrderDetail['lines'][number];
 
+// 在庫係が明細を引き当て済みの注文か (架空の注文の在庫係の結果。差し戻した注文は仮引当を戻してある)
+function allocatedOrder(summary: OrderSummary): boolean {
+  if (summary.status === 'rejected') return false;
+  if (summary.stage === 'allocation') return summary.status === 'needs_review';
+  return summary.stage === 'reply' || summary.stage === 'done';
+}
+
 function baseLine(summary: OrderSummary, index: number): Line {
   const product =
     lineProducts[(summary.receiptNo + index) % lineProducts.length] ?? lineProducts[0]!;
@@ -103,6 +111,8 @@ function baseLine(summary: OrderSummary, index: number): Line {
     quantity,
     unit: product.unit,
     allocated_quantity: quantity,
+    allocation_outcome: allocatedOrder(summary) ? 'allocated' : null,
+    stock: null,
     reply_date: tokyoDate(summary.receivedAt, 3 + index),
     confidence: { product: 0.96, quantity: 0.98 },
     candidates: [],
@@ -120,6 +130,8 @@ function unmatchedLine(line: Line): Line {
     product_name: null,
     unit: '本',
     allocated_quantity: null,
+    allocation_outcome: null,
+    stock: null,
     reply_date: null,
     confidence: { product: 0.41, quantity: 0.97 },
     candidates: [
@@ -128,22 +140,41 @@ function unmatchedLine(line: Line): Line {
         code: 'HB-M8-30',
         name: '六角ボルト M8×30 半ねじ',
         score: 0.82,
+        on_hand: 1200,
+        recommended: true,
       },
       {
         product_id: 'product-HB-M8-30F',
         code: 'HB-M8-30F',
         name: '六角ボルト M8×30 全ねじ',
         score: 0.64,
+        on_hand: 300,
+        recommended: false,
       },
     ],
   };
 }
 
-// 在庫で止まった注文: 1 行目の在庫が足りず、3 行目の数量の確信度が低い
-function allocationLines(lines: Line[]): Line[] {
+// 在庫で止まった注文: 1 行目の在庫が足りず (在庫係は引き当てない)、3 行目の数量の確信度が低い
+function allocationLines(summary: OrderSummary, lines: Line[]): Line[] {
   return lines.map((line) => {
     if (line.line_no === 1)
-      return { ...line, quantity: 200, allocated_quantity: 40, reply_date: null };
+      return {
+        ...line,
+        quantity: 200,
+        allocated_quantity: null,
+        allocation_outcome: 'short',
+        reply_date: null,
+        stock: {
+          on_hand: 40,
+          as_of: summary.receivedAt,
+          provisional_others: 120,
+          incoming: [
+            { date: tokyoDate(summary.receivedAt, 5), quantity: 500 },
+            { date: tokyoDate(summary.receivedAt, 12), quantity: 300 },
+          ],
+        },
+      };
     if (line.line_no === 3) return { ...line, confidence: { product: 0.95, quantity: 0.66 } };
     return line;
   });
@@ -153,7 +184,7 @@ function stoppedLines(summary: OrderSummary, lines: Line[]): Line[] {
   if (summary.status !== 'needs_review') return lines;
   if (summary.stage === 'matching')
     return lines.map((l) => (l.line_no === 1 ? unmatchedLine(l) : l));
-  return summary.stage === 'allocation' ? allocationLines(lines) : lines;
+  return summary.stage === 'allocation' ? allocationLines(summary, lines) : lines;
 }
 
 function replyDraft(summary: OrderSummary, lines: readonly Line[]): string | null {
@@ -205,33 +236,8 @@ export function fixtureDetail(summary: OrderSummary): OrderDetail {
   };
 }
 
-/** 確認画面の内容。contract に無い値 (確信度・候補の在庫数と推奨・入荷予定・失敗の理由) を添える。 */
+/** 確認画面の内容。架空の確信度・失敗の理由と、明細の在庫から入荷予定を添える。 */
 export function fixtureReview(summary: OrderSummary, detail: OrderDetail): OrderReview {
-  const candidateExtras = Object.fromEntries(
-    detail.lines.flatMap((line) =>
-      line.candidates.map((c, index) => [
-        c.product_id,
-        { stock: index === 0 ? 1200 : 300, recommended: index === 0 },
-      ]),
-    ),
-  );
-  const incoming = Object.fromEntries(
-    detail.lines
-      .filter(
-        (l) =>
-          l.allocated_quantity !== null && l.quantity !== null && l.allocated_quantity < l.quantity,
-      )
-      .map((l) => [
-        l.line_no,
-        {
-          arrivals: [
-            { date: tokyoDate(summary.receivedAt, 5), quantity: 500 },
-            { date: tokyoDate(summary.receivedAt, 12), quantity: 300 },
-          ],
-          provisional: 120,
-        },
-      ]),
-  );
   return {
     detail,
     receivedAt: summary.receivedAt,
@@ -241,8 +247,7 @@ export function fixtureReview(summary: OrderSummary, detail: OrderDetail): Order
       requestedDate: summary.status === 'needs_review' ? 0.74 : 0.93,
       receivedAt: 1,
     },
-    candidateExtras,
-    incoming,
+    incoming: incomingOf(detail),
     failureReason:
       summary.status === 'failed'
         ? '読取係が注文書を3回読み直しましたが、文字を読み取れませんでした。原本を確かめて、再実行してください。'

@@ -2,12 +2,36 @@
 # 1回だけ実行する土台づくり（何度実行してもよい。あるものは飛ばす）。
 #
 #   BILLING_ACCOUNT=XXXXXX-XXXXXX-XXXXXX infra/deploy/setup.sh
+#   infra/deploy/setup.sh db   # DB ユーザー・拡張 vector・権限だけ（bootstrap_db.py。IAM などには触らない）
 #
 # 前提: gcloud と firebase にログイン済み、プロジェクトは作成済み
 #   （gcloud projects create $PROJECT_ID。組織・フォルダなし）。
 # 秘密は Secret Manager にだけ置き、画面に出さない。
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+
+# DB ユーザーは SQL で作る（gcloud sql users create で作ると cloudsqlsuperuser の
+# メンバーになってしまうため）。postgres で Auth Proxy 越しに bootstrap_db.py を実行する
+# （ロール3つ・CREATE EXTENSION IF NOT EXISTS vector・権限。何度実行してもよい）。
+bootstrap_db() {
+  log "database roles, extension, grants"
+  trap stop_proxy EXIT
+  start_proxy
+  (
+    cd "$BACKEND_DIR"
+    ADMIN_DATABASE_URL="$(local_db_url postgres "$(secret_value "$SECRET_POSTGRES_PW")")" \
+      MIGRATOR_PASSWORD="$(secret_value "$SECRET_MIGRATOR_PW")" \
+      APP_PASSWORD="$(secret_value "$SECRET_APP_PW")" \
+      OPERATOR_PASSWORD="$(secret_value "$SECRET_OPERATOR_PW")" \
+      uv run python "${REPO_ROOT}/infra/deploy/bootstrap_db.py"
+  )
+  stop_proxy
+}
+
+if [[ "${1:-}" == "db" ]]; then
+  bootstrap_db
+  exit 0
+fi
 
 # ---- 請求先 ---------------------------------------------------------------
 log "billing"
@@ -162,20 +186,7 @@ else
   gcloud sql databases create "$DB_NAME" --instance="$SQL_INSTANCE"
 fi
 
-# DB ユーザーは SQL で作る（gcloud sql users create で作ると cloudsqlsuperuser の
-# メンバーになってしまうため）。postgres で Auth Proxy 越しに bootstrap_db.py を実行する。
-log "database roles, extension, grants"
-trap stop_proxy EXIT
-start_proxy
-(
-  cd "$BACKEND_DIR"
-  ADMIN_DATABASE_URL="$(local_db_url postgres "$(secret_value "$SECRET_POSTGRES_PW")")" \
-    MIGRATOR_PASSWORD="$(secret_value "$SECRET_MIGRATOR_PW")" \
-    APP_PASSWORD="$(secret_value "$SECRET_APP_PW")" \
-    OPERATOR_PASSWORD="$(secret_value "$SECRET_OPERATOR_PW")" \
-    uv run python "${REPO_ROOT}/infra/deploy/bootstrap_db.py"
-)
-stop_proxy
+bootstrap_db
 
 # Cloud Run の api・worker が使う接続文字列（Unix ソケット）
 APP_URL="postgresql+psycopg://juhacchu_app:$(secret_value "$SECRET_APP_PW")@/${DB_NAME}?host=/cloudsql/${INSTANCE_CONNECTION_NAME}"

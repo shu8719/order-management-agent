@@ -6,14 +6,14 @@
 | ファイル | 役割 |
 | --- | --- |
 | `config.sh` | プロジェクトID・リージョン・リソース名・共通の関数。秘密は書かない |
-| `setup.sh` | 1回だけ実行する土台づくり（何度実行してもよい。あるものは飛ばす） |
+| `setup.sh` | 1回だけ実行する土台づくり（何度実行してもよい。あるものは飛ばす）。`setup.sh db` は DB の部分（`bootstrap_db.py`）だけ |
 | `bootstrap_db.py` | `setup.sh` から呼ぶ。DB ユーザー3つ・`vector` 拡張・権限を整え、確かめる |
 | `deploy.sh` | イメージの作成 → マイグレーション → worker → api → 見回り → Firebase |
 | `create_tenant.sh` | 会社と最初の admin を作る（`juhacchu.tenants.cli` を operator で実行） |
-| `load_masters.sh` | 取引先・品番マスタを CSV から入れる（`juhacchu.tenants.cli load-masters` を operator で実行） |
-| `smoke.sh` / `smoke_user.py` | 本物の通しの確認（Hosting の `/api` 経由で見本の注文書をアップロード → 本物の Gemini で `awaiting_approval` か `needs_review` → 承認 → CSV 出力 → 明細の行数、最後にパスワード設定のリンクの形） |
-| `smoke_stage_runs.py` | `smoke.sh` から呼ぶ。注文の段階の記録（`stage_runs` のモデル・トークン数・時間）を出す（operator で読むだけ） |
-| `check_models.py` | `Settings` のモデル ID と場所（`intake_model`・`extraction_model`・`llm_location`）で、Vertex AI の Gemini を1回ずつ呼べるかを手元の ADC で確かめる |
+| `load_masters.sh` | 取引先・品番マスタ・在庫・入荷予定を CSV から入れる（`juhacchu.tenants.cli load-masters` を operator で実行） |
+| `smoke.sh` / `smoke_user.py` | 本物の通しの確認（毎回新しいダミー注文書を1枚作り、Hosting の `/api` 経由でアップロード → 本物の Gemini・埋め込みで `awaiting_approval` か `needs_review` → `needs_review` なら版番号付きで承認して再開（最大4回）→ 最終承認 → CSV 出力 → 注文の明細の数の行、最後にパスワード設定のリンクの形）。在庫の数は成否に関わらない |
+| `smoke_stage_runs.py` | `smoke.sh` から呼ぶ。注文の段階の記録（`stage_runs` のモデル・トークン数・時間）、照合の決め方ごとの行数、仮引当の数、回答の下書きの件名を出す（operator で読むだけ） |
+| `check_models.py` | `Settings` のモデル ID と場所（`intake_model`・`extraction_model`・`reply_model`・`llm_location`、埋め込みは `embedding_model`・`embedding_location`（空なら `llm_location`）・`embedding_batch_size`）で、Vertex AI の Gemini を1回ずつ呼べるかを手元の ADC で確かめる。埋め込みは2文を `embedding_batch_size` 件ずつ・task 付きで呼び、768 次元かとトークン数（無ければ `WARN`）を見る |
 | `check_action_link.py` | パスワード設定のリンクの `apiKey` が空でなく、いまある API キーを指すかを確かめる（送らない・表示しない） |
 
 ## 前提
@@ -32,7 +32,8 @@ BILLING_ACCOUNT=XXXXXX-XXXXXX-XXXXXX infra/deploy/setup.sh
 infra/deploy/deploy.sh
 infra/deploy/create_tenant.sh --name 大阪精機 --admin-email <admin のメール>
 infra/deploy/load_masters.sh --tenant-id <会社ID> \
-    --customers data/samples/customers.csv --products data/samples/products.csv   # smoke の前提
+    --customers data/samples/customers.csv --products data/samples/products.csv \
+    --inventory data/samples/inventory.csv --inbound data/samples/inbound.csv     # smoke の前提
 OWNER_EMAIL=<admin のメール> infra/deploy/smoke.sh --prepare   # 2回目以降は smoke.sh だけ
 ```
 
@@ -47,26 +48,43 @@ uv run --project services/backend python infra/deploy/check_models.py   # 既定
 # project=order-management-agent-26 location=global
 # OK   intake gemini-3.1-flash-lite -> model=gemini-3.1-flash-lite in=1220 out=26 value={...}
 # OK   extraction gemini-3.5-flash -> model=gemini-3.5-flash in=1220 out=209 value={...}
+# OK   reply gemini-3.1-flash-lite -> model=gemini-3.1-flash-lite in=134 out=100 subject=... body_chars=114
+# OK   embedding gemini-embedding-001 -> texts=2 calls=1 dimensions=768 in=25
 ```
 
-## 取引先・品番マスタを入れる（`load_masters.sh`）
+`gemini-embedding-001` は `global` に無い（404）。埋め込みの場所は `Settings.embedding_location`
+（既定 `asia-northeast1`）。変えるときは `--embedding-location`・`--embedding-batch-size` で試してから
+`Settings` の既定を直す。
+
+## 取引先・品番・在庫・入荷予定を入れる（`load_masters.sh`）
 
 段2では画面からマスタを登録できない（`PUT /customers`・`PUT /products` は段3まで 501）。本番の会社には
 運営者がこのスクリプトで入れる。`--tenant-id` は `create_tenant.sh` が出した `tenant_id`。
 
 ```bash
-infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --products products.csv
-# customers: 3 (new 3, updated 0)
-# products: 5 (new 5, updated 0)
+infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --products products.csv \
+    --inventory inventory.csv --inbound inbound.csv
+# customers: 5 (new 5, updated 0)
+# products: 20 (new 20, updated 0)
+# inventory: 14 (new 14, updated 0)
+# inbound: 5 (new 5, updated 0)
 ```
 
 - 取引先の CSV: 見出し `code,name[,fax,email]`。品番の CSV: 見出し `code,name,unit,unit_price,kind[,lead_time_days]`
   （`kind` は `stock` か `make_to_order`。`unit_price`・`lead_time_days` は空でもよい）。列の順は問わない。
 - 文字コードは UTF-8（BOM 付きも可）か Shift_JIS（Excel の既定）。
-- (会社, `code`) で上書きし、CSV に無い行は残す（消さない）。片方の CSV だけでもよい。
+- (会社, `code`) で上書きし、CSV に無い行は残す（消さない）。どの CSV だけでもよい。
 - すべての行を先に確かめ、誤りがあれば `products 4行目: kind は stock か make_to_order にしてください（parts）`
   のように行番号付きでまとめて出し、**何も書かずに**終わる（終了コード 1）。
-- 見本: `data/samples/customers.csv`・`data/samples/products.csv`（架空の会社と品目）。
+- 在庫の CSV（`--inventory`）: 見出し `code,on_hand,as_of`。品番は `code` で引く（その会社のマスタにあるもの。
+  同じ呼び出しの `--products` に入れたものも可）。`on_hand` は 0 以上の整数、`as_of` は日付か日時
+  （日付だけなら日本時間の0時。時刻帯の無い日時も日本時間として読む）。(会社, 品番) で上書きし、CSV に無い品番の在庫は残す。
+- 入荷予定の CSV（`--inbound`）: 見出し `code,date,quantity`。`date` は `YYYY-MM-DD`、`quantity` は 1 以上。
+  **その会社の入荷予定を、この CSV の内容に入れ直す**（CSV に無い行は消える）。同じ (`code`, `date`) が
+  重なったときは後の行の数量。
+- 4つのうちどれか1つ以上を渡す。在庫・入荷予定も、誤りがあれば行番号付き（`inventory 3行目: 品番 P-404 は
+  マスタにありません`）で出して何も書かない。
+- 見本: `data/samples/` の `customers.csv`・`products.csv`・`inventory.csv`・`inbound.csv`（架空の会社と品目）。
 - 手元（`scripts/dev.py` の DB）では、`OPERATOR_DATABASE_URL=... uv run python -m juhacchu.tenants.cli load-masters ...`
   を `services/backend` で実行する。
 
@@ -77,7 +95,7 @@ infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --
 | Cloud Run | `api` | `--allow-unauthenticated`（認証はアプリで Firebase の ID トークン）。SA `api-sa`。512Mi・同時5・最大2台 |
 | Cloud Run | `worker` | `--no-allow-unauthenticated`。`run.invoker` は `tasks-invoker-sa` と `scheduler-sa` だけ。SA `worker-sa`。2Gi・同時2・最大2台（読取は全ページの画像を前処理して持つ）。`JUHACCHU_LLM=vertex` |
 | Cloud Tasks | `pipeline` | maxAttempts=5（= `Settings.max_task_attempts`）、minBackoff=10s、maxBackoff=300s、maxDoublings=4、maxConcurrentDispatches=4（worker の 2台 × 同時2）。queue.yaml は使わない |
-| Vertex AI | Gemini（`global`） | 受付 `gemini-3.1-flash-lite`、読取 `gemini-3.5-flash`（`Settings` の既定）。worker から ADC で呼ぶ |
+| Vertex AI | Gemini（`global`）・埋め込み（`asia-northeast1`） | 受付 `gemini-3.1-flash-lite`、読取 `gemini-3.5-flash`、回答 `gemini-3.1-flash-lite`、照合の埋め込み `gemini-embedding-001`（768 次元、1回に100文まで）（`Settings` の既定）。worker から ADC で呼ぶ |
 | Cloud Scheduler | `sweep` | 毎分 `POST /internal/sweep`、OIDC（`scheduler-sa`、audience = worker の URL） |
 | Cloud SQL | `juhacchu-db` / DB `juhacchu` | PostgreSQL 17、Enterprise、`db-f1-micro`、SSD 10GB。承認済みネットワークなし・クライアント証明書必須（コネクタ経由のみ） |
 | Cloud Storage | `<project>-documents` | 均一アクセス・公開アクセス防止。`api-sa`・`worker-sa` に objectAdmin |
@@ -114,6 +132,22 @@ infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --
 - `juhacchu_app`: api・worker。`BYPASSRLS` なし、`public` に `CREATE` なし、migrator のメンバーではない、
   `cloudsqlsuperuser` のメンバーでもない（`bootstrap_db.py` が毎回確かめ、違えば失敗する）。
 - `juhacchu_operator`: `BYPASSRLS`。手元の CLI（`create_tenant.sh`・`load_masters.sh`・`smoke.sh --prepare`）だけで使う。
+
+## 確定した注文の仮引当（デモ・smoke を繰り返すとき）
+
+確定した注文（CSV を出力した注文も）の仮引当は、段5の在庫の取り込みで「反映済みの CSV 出力」を
+選ぶまで残る（それまで在庫を押さえ続ける）。デモや `smoke.sh` を同じ会社で繰り返すと、引当できる数が
+減り続け、在庫係が「在庫が足りません」で止まるようになる。デモ用の会社でだけ、次の SQL で確定した
+注文の仮引当を戻す（最終承認待ちなど、確定していない注文の仮引当は残す）。Cloud SQL Auth Proxy
+（`config.sh` の `start_proxy`、`127.0.0.1:15432`）を立て、`juhacchu_operator`（パスワードは Secret
+Manager の `db-operator-password`）で psql からつなぐ。本番の会社では使わない。
+
+```sql
+-- juhacchu_operator（BYPASSRLS）で実行する。:'tenant' はデモ用の会社の ID（psql -v tenant=<uuid>）
+UPDATE allocations SET cleared_at = now()
+ WHERE tenant_id = :'tenant' AND cleared_at IS NULL
+   AND order_id IN (SELECT id FROM orders WHERE tenant_id = :'tenant' AND status = 'confirmed');
+```
 
 ## 注意
 
@@ -208,7 +242,7 @@ OK awaiting_approval in 6s (order 4d4c8e11-816d-4ebf-8b9d-c30f99932f7b)
 - `check_models.py`（既定の値のまま）: `global` で `gemini-3.1-flash-lite`・`gemini-3.5-flash` とも答えた。
 - `deploy.sh`（すべて）: マイグレーションは `0004 (head)`。worker 2Gi・同時2、api 512Mi・同時5。
   画面は本物版を Hosting に。
-- `load_masters.sh` で、smoke 用の admin の会社（`3471a488-…`）に見本の取引先3社・品番5件を入れた。
+- `load_masters.sh` で、smoke 用の admin の会社（`3471a488-…`）に見本の取引先3社・品番5件を入れた（段3で5社・20件・在庫14・入荷予定5に広げた。入れ直すときは4つの CSV を渡す）。
 
 `smoke.sh`（Hosting の `/api` 経由・本物の Gemini）:
 
@@ -239,3 +273,40 @@ reply | 1 | committed | - | - | - | 232
 大きなファイル: 18,890,144 バイト（4ページ）の PDF を Hosting の `/api/documents` へ送り、
 HTTP 201（約28秒）。受付は「注文書以外」「取引先を特定できない」で `needs_review` になり、確認用の
 アップロードなので差し戻した。Hosting の中継は大きさでは断らなかった（CORS への切り替えはしていない）。
+
+### 2026-12-04 段3の配置（pgvector・照合係・在庫係・回答係）
+
+- `check_models.py`（既定の値）: `global` で受付・読取・回答（`gemini-3.1-flash-lite`）が答えた。
+  埋め込み `gemini-embedding-001` は `global` で 404 NOT_FOUND。`asia-northeast1`・`us-central1` では
+  2文を1回（`embedding_batch_size` 100）でも1文ずつでも 768 次元・トークン数 25 が返った。
+  `Settings.embedding_location` の既定を `asia-northeast1` にした（deploy.sh の環境変数は足していない）。
+- `setup.sh db`（`bootstrap_db.py` を `postgres` で）: ロール3つは変わらず、`vector extension: ('0.8.7',)`。
+- `deploy.sh build migrate worker api web`: マイグレーションは `juhacchu_migrator` で `0007 (head)`。
+  worker `worker-00005-m98`、api `api-00006-lj7`、画面は Hosting に。見回りのジョブは変えていない。
+- `load_masters.sh`（smoke 用の admin の会社 `3471a488-…` に4つの CSV）:
+  customers 5 (new 2, updated 3)・products 20 (new 15, updated 5)・inventory 14 (new 14)・inbound 5 (new 5)。
+  在庫は初めて入れたので、確定した注文の仮引当を戻す SQL は使っていない。
+
+`smoke.sh`（Hosting の `/api` 経由・本物の Gemini と埋め込み。ダミー注文書 seed 1796317136、11行、品番欄の印字5行）:
+
+```
+uploaded: {...,"receipt_no":9,"duplicate":false}
+  3s status=queued … 23s status=needs_review          # 在庫係: 2・5・8行目が在庫不足
+  approved: outcome=resumed version=11 reply_date_edits=3
+  26s status=processing
+  30s status=awaiting_approval
+  approved: outcome=confirmed version=13 reply_date_edits=0
+OK needs_review -> confirmed -> exported: CSV has 11 rows for receipt 9 (32s)
+
+stage | attempt | outcome | model | input_tokens | output_tokens | duration_ms
+intake | 1 | committed | gemini-3.1-flash-lite | 1496 | 34 | 3955
+extraction | 1 | committed | gemini-3.5-flash | 3092 | 3035 | 10648
+matching | 1 | committed | gemini-embedding-001 | 291 | 0 | 1808
+allocation | 1 | committed | - | - | - | 451
+reply | 1 | committed | gemini-3.1-flash-lite | 829 | 523 | 2837
+matching (last committed, attempt 1): {'code': 5, 'name': 5, 'vector': 1} of 11 lines, embed_calls=2
+allocations: active=6 (quantity 1079), cleared=0
+reply draft: yes (653 chars), first line: 件名: ご注文請書（注文番号：C001-20261220-12F1AF-001）
+```
+
+11行すべてで、決まった品番と数量が正解 JSON と一致した（同じ seed で作り直して比べた）。

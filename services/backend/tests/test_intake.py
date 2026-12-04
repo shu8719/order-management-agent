@@ -13,7 +13,7 @@ from PIL import Image
 from pydantic import BaseModel
 from sqlalchemy import Engine, Row, text
 
-from juhacchu.llm.port import LlmOutputError, LlmResult
+from juhacchu.llm.port import EmbedResult, EmbedTask, LlmOutputError, LlmResult
 from juhacchu.pipeline.build import build_handlers
 from juhacchu.pipeline.intake import PROMPT_VERSION, IntakeOutput, fit_long_side
 from juhacchu.pipeline.stages import LEASE_SECONDS, Stage
@@ -107,6 +107,18 @@ class SlowLlm:
             images=images,
             schema=schema,
             timeout_seconds=timeout_seconds,
+        )
+
+    def embed(
+        self,
+        *,
+        model: str,
+        texts: Sequence[str],
+        task: EmbedTask,
+        timeout_seconds: float | None = None,
+    ) -> EmbedResult:
+        return self.inner.embed(
+            model=model, texts=texts, task=task, timeout_seconds=timeout_seconds
         )
 
 
@@ -348,11 +360,10 @@ def test_fit_long_side_keeps_small_images_and_aspect() -> None:
     assert Image.open(io.BytesIO(tall)).size == (500, 2000)
 
 
-def test_build_handlers_only_replaces_intake(intake: Intake) -> None:
+def test_build_handlers_replaces_every_stage(intake: Intake) -> None:
     from juhacchu.pipeline.handlers import PASSTHROUGH_HANDLERS
 
     handlers = build_handlers(intake.world.deps, intake.llm)
     assert set(handlers) == set(PASSTHROUGH_HANDLERS)
-    assert handlers[Stage.intake] is not PASSTHROUGH_HANDLERS[Stage.intake]
-    for stage in (Stage.matching, Stage.allocation, Stage.reply):
-        assert handlers[stage] is PASSTHROUGH_HANDLERS[stage]
+    for stage in (Stage.intake, Stage.extraction, Stage.matching, Stage.allocation, Stage.reply):
+        assert handlers[stage] is not PASSTHROUGH_HANDLERS[stage]

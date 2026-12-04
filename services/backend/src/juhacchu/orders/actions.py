@@ -28,6 +28,7 @@ from juhacchu.contract.api_schemas import (
 from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Order, OrderLine, Review, User
 from juhacchu.orders.edits import apply_edits, earliest, restart_stage
+from juhacchu.pipeline.allocation import release_allocations
 from juhacchu.pipeline.outbox import add_outbox
 from juhacchu.pipeline.runner import restart_attempt
 from juhacchu.pipeline.stages import NEXT_STAGE, Stage
@@ -82,6 +83,11 @@ def _lines(session: Session, order_id: UUID) -> list[OrderLine]:
     )
 
 
+def _calculated(line: OrderLine) -> tuple[object, ...]:
+    """在庫の計算に使う明細の項目（直すと仮引当が変わる）。"""
+    return (line.product_id, line.quantity, line.unit)
+
+
 def _queue(session: Session, order: Order, stage: Stage) -> None:
     """`stage` から動かし直す。その段階から回答までの試行を数え直し、task を outbox に書く。
 
@@ -108,6 +114,14 @@ def _queue(session: Session, order: Order, stage: Stage) -> None:
         attempt=attempts[stage],
         payload={},
     )
+
+
+def _requeue(session: Session, order: Order, stage: Stage, now: datetime) -> None:
+    """`stage` から動かし直す。在庫より前の段階からなら、注文の仮引当と在庫係の結果をすべて
+    その場で消す（照合などで止まった注文に、前の在庫係の結果や仮引当を残さない）。"""
+    if _WORK_STAGES.index(stage) < _WORK_STAGES.index(Stage.allocation):
+        release_allocations(session, order.id, now)
+    _queue(session, order, stage)
 
 
 def _confirm(order: Order, principal: Principal, now: datetime) -> None:
@@ -179,9 +193,15 @@ def approve(
     )
     lines = _lines(session, order.id)
     restart = restart_stage(order, lines, request)  # 修正を書く前の値と比べる
+    before = {ln.id: _calculated(ln) for ln in lines}
     changes = apply_edits(session, order, lines, request)
     if changes:
         order.human_edited = True
+    if restart is not None:
+        # 直した明細（品番・数量・単位）の古い仮引当を、やり直しの前に戻す（7.2 規則5）。直して
+        # いない明細の仮引当は、在庫係が引き当て直すとき（同じトランザクションの中）に戻す
+        edited = [ln.id for ln in lines if _calculated(ln) != before[ln.id]]
+        release_allocations(session, order.id, now, line_ids=edited)
     outcome: ApproveOutcome
     if order.status == "needs_review":
         order.review_reasons = []
@@ -191,14 +211,13 @@ def approve(
             order.status = "awaiting_approval"
             order.lease_until = None
         else:
-            _queue(session, order, resume)
+            _requeue(session, order, resume, now)
         outcome = "resumed"
     elif restart is None:
         _confirm(order, principal, now)
         outcome = "confirmed"
     else:
-        # 段3: ここで、直した明細の古い仮引当を戻す
-        _queue(session, order, restart)
+        _requeue(session, order, restart, now)
         outcome = "recomputing"
     _finish(session, order, principal, "approve", now, changes=changes)
     return outcome
@@ -219,6 +238,7 @@ def reject(
     )
     order.status = "rejected"
     order.lease_until = None
+    release_allocations(session, order.id, now)  # 差し戻した注文の仮引当は、その場で戻す（11.5）
     _finish(session, order, principal, "reject", now, comment=reason)
 
 

@@ -228,6 +228,49 @@
         "title": "ConflictResponse",
         "type": "object"
       },
+      "CustomerIn": {
+        "description": "PUT /customers の1行。code で入れるか更新する（id は持たない）。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "fax": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fax"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "fax",
+          "email"
+        ],
+        "title": "CustomerIn",
+        "type": "object"
+      },
       "CustomerOut": {
         "properties": {
           "code": {
@@ -469,6 +512,25 @@
         "title": "HeaderEdit",
         "type": "object"
       },
+      "IncomingOut": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "quantity"
+        ],
+        "title": "IncomingOut",
+        "type": "object"
+      },
       "InventoryDiffRow": {
         "properties": {
           "current": {
@@ -510,6 +572,37 @@
           "new"
         ],
         "title": "InventoryDiffRow",
+        "type": "object"
+      },
+      "InventoryEdit": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "on_hand": {
+            "title": "On Hand",
+            "type": "integer"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "on_hand"
+        ],
+        "title": "InventoryEdit",
         "type": "object"
       },
       "InventoryImportDraft": {
@@ -576,9 +669,16 @@
       "InventoryItemOut": {
         "properties": {
           "as_of": {
-            "format": "date",
+            "format": "date-time",
             "title": "As Of",
             "type": "string"
+          },
+          "incoming": {
+            "items": {
+              "$ref": "#/components/schemas/IncomingOut"
+            },
+            "title": "Incoming",
+            "type": "array"
           },
           "on_hand": {
             "title": "On Hand",
@@ -588,12 +688,18 @@
             "format": "uuid",
             "title": "Product Id",
             "type": "string"
+          },
+          "provisional": {
+            "title": "Provisional",
+            "type": "integer"
           }
         },
         "required": [
           "product_id",
           "on_hand",
-          "as_of"
+          "as_of",
+          "provisional",
+          "incoming"
         ],
         "title": "InventoryItemOut",
         "type": "object"
@@ -702,6 +808,38 @@
         "title": "LineEdit",
         "type": "object"
       },
+      "LineStockOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "incoming": {
+            "items": {
+              "$ref": "#/components/schemas/IncomingOut"
+            },
+            "title": "Incoming",
+            "type": "array"
+          },
+          "on_hand": {
+            "title": "On Hand",
+            "type": "integer"
+          },
+          "provisional_others": {
+            "title": "Provisional Others",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "on_hand",
+          "as_of",
+          "provisional_others",
+          "incoming"
+        ],
+        "title": "LineStockOut",
+        "type": "object"
+      },
       "MatchCandidate": {
         "properties": {
           "code": {
@@ -712,10 +850,25 @@
             "title": "Name",
             "type": "string"
           },
+          "on_hand": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Hand"
+          },
           "product_id": {
             "format": "uuid",
             "title": "Product Id",
             "type": "string"
+          },
+          "recommended": {
+            "title": "Recommended",
+            "type": "boolean"
           },
           "score": {
             "title": "Score",
@@ -726,7 +879,9 @@
           "product_id",
           "code",
           "name",
-          "score"
+          "score",
+          "on_hand",
+          "recommended"
         ],
         "title": "MatchCandidate",
         "type": "object"
@@ -949,6 +1104,26 @@
             ],
             "title": "Allocated Quantity"
           },
+          "allocation_outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allocated",
+                  "short",
+                  "no_inventory_info",
+                  "make_to_order",
+                  "too_late",
+                  "no_lead_time",
+                  "no_product"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Outcome"
+          },
           "candidates": {
             "items": {
               "$ref": "#/components/schemas/MatchCandidate"
@@ -1039,6 +1214,16 @@
             ],
             "title": "Reply Date"
           },
+          "stock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineStockOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unit": {
             "anyOf": [
               {
@@ -1063,7 +1248,9 @@
           "candidates",
           "confidence",
           "allocated_quantity",
-          "reply_date"
+          "stock",
+          "reply_date",
+          "allocation_outcome"
         ],
         "title": "OrderLineOut",
         "type": "object"
@@ -1252,6 +1439,63 @@
         "title": "PageImage",
         "type": "object"
       },
+      "ProductIn": {
+        "description": "PUT /products の1行。code で入れるか更新する（id は持たない）。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "stock",
+              "make_to_order"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lead_time_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Time Days"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "unit",
+          "unit_price",
+          "kind",
+          "lead_time_days"
+        ],
+        "title": "ProductIn",
+        "type": "object"
+      },
       "ProductOut": {
         "properties": {
           "code": {
@@ -1356,6 +1600,56 @@
           }
         },
         "title": "ReviewCriteria",
+        "type": "object"
+      },
+      "RowError": {
+        "description": "PUT /products・/customers・/inventory の 422 の1件。\n\n`loc` は [\"body\", 行の位置(0始まり), 項目名]。`msg` は画面に出すためのものではない\n（開発者向けで、文言は変わりうる）。画面は `loc` と `type` から自分の文言を作る。",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "RowError",
+        "type": "object"
+      },
+      "RowErrorsOut": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/RowError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RowErrorsOut",
         "type": "object"
       },
       "StageHistoryItem": {
@@ -1623,7 +1917,7 @@
             "application/json": {
               "schema": {
                 "items": {
-                  "$ref": "#/components/schemas/CustomerOut"
+                  "$ref": "#/components/schemas/CustomerIn"
                 },
                 "title": "Body",
                 "type": "array"
@@ -1651,11 +1945,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RowErrorsOut"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "security": [
@@ -1884,7 +2178,7 @@
             "application/json": {
               "schema": {
                 "items": {
-                  "$ref": "#/components/schemas/InventoryItemOut"
+                  "$ref": "#/components/schemas/InventoryEdit"
                 },
                 "title": "Body",
                 "type": "array"
@@ -1912,11 +2206,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RowErrorsOut"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "security": [
@@ -2488,7 +2782,7 @@
             "application/json": {
               "schema": {
                 "items": {
-                  "$ref": "#/components/schemas/ProductOut"
+                  "$ref": "#/components/schemas/ProductIn"
                 },
                 "title": "Body",
                 "type": "array"
@@ -2516,11 +2810,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RowErrorsOut"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "security": [

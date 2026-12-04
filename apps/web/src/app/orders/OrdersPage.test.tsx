@@ -285,6 +285,25 @@ describe('注文一覧: CSV 出力', () => {
     expect(names[0]).not.toContain(record!.id);
   });
 
+  it.each([
+    [
+      new Error('network'),
+      'CSVをダウンロードできませんでした。しばらくしてからもう一度お試しください',
+    ],
+    [new ForbiddenError(), 'この操作の権限がありません'],
+  ])('ダウンロードに失敗したら (%s)、処理しない拒否にせず「%s」と出す', async (failure, text) => {
+    const user = userEvent.setup();
+    const fixture = createFixtureDataSource({ orderSummaries: summaries });
+    await fixture.createExport();
+    const dataSource = { ...fixture, downloadExport: () => Promise.reject(failure) };
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderApp({ path: '/orders', dataSource });
+    const history = within(await screen.findByRole('region', { name: '過去の出力' }));
+    await user.click(await history.findByRole('button', { name: /ダウンロード/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    logged.mockRestore();
+  });
+
   it('思いがけない失敗では「CSVを作れませんでした。しばらくしてからもう一度お試しください」と出し、また押せる', async () => {
     const user = userEvent.setup();
     const fixture = createFixtureDataSource({ orderSummaries: summaries });

@@ -7,7 +7,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
@@ -22,6 +22,19 @@ class LlmResult[T: BaseModel]:
     model: str  # 実際に答えたモデル（分かれば版まで）
     input_tokens: int
     output_tokens: int
+
+
+# 埋め込みの次元（products.embedding は vector(768)）
+EMBED_DIM = 768
+# document: 品番マスタの側（RETRIEVAL_DOCUMENT）、query: 注文書の明細の側（RETRIEVAL_QUERY）
+EmbedTask = Literal["document", "query"]
+
+
+@dataclass(frozen=True)
+class EmbedResult:
+    vectors: list[list[float]]  # texts と同じ順・同じ数。どれも EMBED_DIM 次元
+    model: str
+    input_tokens: int
 
 
 class Llm(Protocol):
@@ -39,4 +52,15 @@ class Llm(Protocol):
         `timeout_seconds` を過ぎたら例外にする（段階の失敗として再試行される）。呼び出し側は
         引継ぎの期限より短くする（`stages.llm_timeout_seconds`）。
         """
+        ...
+
+    def embed(
+        self,
+        *,
+        model: str,
+        texts: Sequence[str],
+        task: EmbedTask,
+        timeout_seconds: float | None = None,
+    ) -> EmbedResult:
+        """文ごとに `EMBED_DIM` 次元の埋め込みを返す。数・次元が合わなければ `LlmOutputError`。"""
         ...

@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { useDataSource } from '../shared/data/data-source-context';
-import { UnavailableFeatureError, type InventoryRow } from '../shared/data/data-source';
+import type { InventoryRow } from '../shared/data/data-source';
 import { permissionsOf } from '../shared/domain/permissions';
-import { unavailableMessage } from '../shared/ui/forbidden-message';
+import { InventoryEditDialog } from './InventoryEditDialog';
 import { InventoryImportDialog } from './InventoryImportDialog';
 import { MasterTable } from './MasterTable';
 import './MasterPage.css';
@@ -36,8 +36,11 @@ function MasterSearch({ initial, onSearch }: { initial: string; onSearch: (q: st
   );
 }
 
-/** 一覧の読み込み。null は読み込み中、'unavailable' はサーバーにまだ無い (501) */
-type InventoryLoad = readonly InventoryRow[] | null | 'unavailable';
+/** 一覧の読み込み。null は読み込み中、'failed' は読み込めなかった */
+type InventoryLoad = readonly InventoryRow[] | null | 'failed';
+
+const loadFailedMessage =
+  '品番マスタ・在庫を読み込めませんでした。しばらくしてからもう一度お試しください';
 
 // 一覧を取り直す。検索語と、登録・反映の回数 (version) が変わったとき
 function useInventory(q: string, version: number): InventoryLoad {
@@ -49,9 +52,10 @@ function useInventory(q: string, version: number): InventoryLoad {
       (result) => {
         if (active) setRows(result);
       },
+      // 読み込めなければ、処理しない拒否にせず、画面にそう出す
       (error: unknown) => {
-        if (!(error instanceof UnavailableFeatureError)) throw error;
-        if (active) setRows('unavailable');
+        console.error(error);
+        if (active) setRows('failed');
       },
     );
     return () => {
@@ -63,7 +67,13 @@ function useInventory(q: string, version: number): InventoryLoad {
 
 function MasterResult({ rows, q }: { rows: InventoryLoad; q: string }) {
   if (rows === null) return <p className="master-page-empty">読み込んでいます</p>;
-  if (rows === 'unavailable') return <p className="master-page-empty">{unavailableMessage}</p>;
+  if (rows === 'failed') {
+    return (
+      <p className="master-page-empty" role="alert">
+        {loadFailedMessage}
+      </p>
+    );
+  }
   if (rows.length === 0) {
     const text = q === '' ? '品目はまだありません' : '条件に合う品目はありません';
     return <p className="master-page-empty">{text}</p>;
@@ -88,6 +98,36 @@ function ProductCsvOperation({ onChanged }: { onChanged: () => void }) {
   );
 }
 
+// 在庫数を直すボタンと、そのダイアログ (admin のみ)
+function InventoryEditOperation({
+  rows,
+  onChanged,
+}: {
+  /** 一覧に出ている品目。読み込み中・読み込めなかったときは null (押せない) */
+  rows: readonly InventoryRow[] | null;
+  onChanged: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="button button-secondary"
+        disabled={rows === null}
+        onClick={() => ref.current?.showModal()}
+      >
+        在庫数を直す
+      </button>
+      <InventoryEditDialog
+        ref={ref}
+        rows={rows ?? []}
+        onClose={() => ref.current?.close()}
+        onSaved={onChanged}
+      />
+    </>
+  );
+}
+
 // 在庫の取り込みのボタンと、そのダイアログ (admin のみ)
 function InventoryImportOperation({ onChanged }: { onChanged: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -105,9 +145,35 @@ function InventoryImportOperation({ onChanged }: { onChanged: () => void }) {
   );
 }
 
+// 一覧に出ている品目 (読み込み中・読み込めなかったときは null)
+function listedRows(rows: InventoryLoad): readonly InventoryRow[] | null {
+  return rows === 'failed' ? null : rows;
+}
+
+// admin の操作 (品番マスタの CSV 登録・在庫数の手直し・在庫の取り込み)
+function MasterOperations({
+  permissions,
+  rows,
+  onChanged,
+}: {
+  permissions: ReturnType<typeof permissionsOf>;
+  rows: InventoryLoad;
+  onChanged: () => void;
+}) {
+  return (
+    <div className="master-page-actions">
+      {permissions.editMaster && <ProductCsvOperation onChanged={onChanged} />}
+      {permissions.editMaster && (
+        <InventoryEditOperation rows={listedRows(rows)} onChanged={onChanged} />
+      )}
+      {permissions.importInventory && <InventoryImportOperation onChanged={onChanged} />}
+    </div>
+  );
+}
+
 /**
  * 品番マスタ・在庫。検索語は URL の検索パラメータ (q) に持つ。
- * 品番マスタの CSV 登録と在庫の取り込みは admin にだけ出す。
+ * 品番マスタの CSV 登録・在庫数の手直し・在庫の取り込みは admin にだけ出す。
  */
 export function MasterPage() {
   const dataSource = useDataSource();
@@ -126,10 +192,7 @@ export function MasterPage() {
           initial={q}
           onSearch={(next) => setParams(next === '' ? {} : { q: next })}
         />
-        <div className="master-page-actions">
-          {permissions.editMaster && <ProductCsvOperation onChanged={refresh} />}
-          {permissions.importInventory && <InventoryImportOperation onChanged={refresh} />}
-        </div>
+        <MasterOperations permissions={permissions} rows={rows} onChanged={refresh} />
       </div>
       <MasterResult rows={rows} q={q} />
     </div>

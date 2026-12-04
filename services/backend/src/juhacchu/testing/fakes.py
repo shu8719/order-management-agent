@@ -1,7 +1,7 @@
 """ポートの fake。テストと架空データ版で使う。本物の外部サービスは呼ばない。"""
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -11,7 +11,7 @@ from pydantic import BaseModel, ValidationError
 from juhacchu.auth.principal import Role
 from juhacchu.auth.verifier import Claims, InvalidToken
 from juhacchu.contract.firestore_docs import ActivityDoc, MemberDoc, OrderSummaryDoc, StatsDoc
-from juhacchu.llm.port import LlmOutputError, LlmResult
+from juhacchu.llm.port import EMBED_DIM, EmbedResult, EmbedTask, LlmOutputError, LlmResult
 
 
 class InMemoryBlobStore:
@@ -158,16 +158,64 @@ class LlmCall:
     timeout_seconds: float | None
 
 
+@dataclass(frozen=True)
+class EmbedCall:
+    model: str
+    texts: list[str]
+    task: EmbedTask
+    timeout_seconds: float | None
+
+
 class ScriptedLlm:
     """記録した応答を返す Llm。`(model, schema)` ごとに、足した応答（JSON の文字列か例外）を
     順に1つずつ返す。JSON が `schema` に合わなければ、本物と同じく `LlmOutputError` を投げる。
-    応答が尽きたら AssertionError（段階の失敗として記録される）。"""
+    応答が尽きたら AssertionError（段階の失敗として記録される）。
 
-    def __init__(self, *, input_tokens: int = 1000, output_tokens: int = 50) -> None:
+    埋め込み（`embed`）は、文ごとに台本のベクトル（`add_vectors`）を返す。台本に無い文は
+    AssertionError。`add_embed_failure` で足した例外は、その task の呼び出しで順に投げる。
+    トークン数は1文あたり `embed_tokens_per_text`。"""
+
+    def __init__(
+        self, *, input_tokens: int = 1000, output_tokens: int = 50, embed_tokens_per_text: int = 10
+    ) -> None:
         self._input_tokens = input_tokens
         self._output_tokens = output_tokens
+        self._embed_tokens_per_text = embed_tokens_per_text
         self._script: dict[tuple[str, type[BaseModel]], deque[str | Exception]] = {}
+        self._vectors: dict[str, list[float]] = {}
+        self._embed_failures: dict[EmbedTask, deque[Exception]] = {}
         self.calls: list[LlmCall] = []
+        self.embed_calls: list[EmbedCall] = []
+
+    def add_vectors(self, vectors: Mapping[str, Sequence[float]]) -> None:
+        for text, vector in vectors.items():
+            if len(vector) != EMBED_DIM:
+                raise ValueError(f"vector for {text!r} has {len(vector)} dimensions")
+            self._vectors[text] = list(vector)
+
+    def add_embed_failure(self, task: EmbedTask, *errors: Exception) -> None:
+        self._embed_failures.setdefault(task, deque()).extend(errors)
+
+    def embed(
+        self,
+        *,
+        model: str,
+        texts: Sequence[str],
+        task: EmbedTask,
+        timeout_seconds: float | None = None,
+    ) -> EmbedResult:
+        self.embed_calls.append(EmbedCall(model, list(texts), task, timeout_seconds))
+        failures = self._embed_failures.get(task)
+        if failures:
+            raise failures.popleft()
+        missing = [t for t in texts if t not in self._vectors]
+        if missing:
+            raise AssertionError(f"no scripted vector for {missing}")
+        return EmbedResult(
+            [list(self._vectors[t]) for t in texts],
+            model,
+            self._embed_tokens_per_text * len(texts),
+        )
 
     def add(self, model: str, schema: type[BaseModel], *responses: str | Exception) -> None:
         self._script.setdefault((model, schema), deque()).extend(responses)

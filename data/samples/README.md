@@ -5,13 +5,16 @@
 
 | ファイル | 中身 |
 | --- | --- |
-| `customers.csv` | 取引先マスタ（3社。`C001` 架空機械株式会社 など） |
-| `products.csv` | 品番マスタ（5品目。在庫品3・受注生産品2） |
+| `customers.csv` | 取引先マスタ（5社。`C001` 架空機械株式会社 など） |
+| `products.csv` | 品番マスタ（20品目。在庫品14・受注生産品6） |
+| `inventory.csv` | 在庫（在庫品14件。`code,on_hand,as_of`。`P-1006` は在庫0） |
+| `inbound.csv` | 入荷予定（5行。`code,date,quantity`。2026年12月の日付） |
 | `order-sample-01.pdf` | 見本の注文書（A4・1ページ・画像の PDF）。取引先 `C001` 架空機械株式会社、注文番号 `KK-2026-1203-01`、希望納期 2026年12月18日、明細3行（`P-1001` 200本・`P-2001` 50個・`P-3001` 20個） |
 | `make_sample_order.py` | `order-sample-01.pdf` を作るスクリプト |
 
 マスタの入れ方は `infra/deploy/README.md`（`load_masters.sh`）。`smoke.sh` は、受付が取引先を特定
-できるよう、smoke 用の admin の会社にこの2つの CSV が入っていることを前提にする。
+できるよう、smoke 用の admin の会社に取引先と品番の CSV が入っていることを前提にする。
+手元の開発用の会社（`seed_dev`）には、4つとも同じ読み込みで入る。
 
 ## 見本の注文書を作り直す
 

@@ -18,19 +18,23 @@ from juhacchu.contract.api_schemas import (
     BatchApproveRequest,
     BatchApproveResponse,
     ConflictResponse,
+    CustomerIn,
     CustomerOut,
     DocumentUploadResponse,
     ErrorOut,
     ExportOut,
     ExportStatusOut,
+    InventoryEdit,
     InventoryImportDraft,
     InventoryItemOut,
     InviteRequest,
     OrderDetail,
     OrderListResponse,
     PageImage,
+    ProductIn,
     ProductOut,
     RejectRequest,
+    RowErrorsOut,
     TenantSettings,
     UploadErrorResponse,
     UserOut,
@@ -40,6 +44,7 @@ from juhacchu.db.models import Customer, Export, Product, User
 from juhacchu.documents.ingest import ingest_document
 from juhacchu.documents.validate import UploadRejected
 from juhacchu.exports import csv as exports_csv
+from juhacchu.masters import service as masters_service
 from juhacchu.orders import actions as order_actions
 from juhacchu.orders import query as orders_query
 from juhacchu.orders.edits import InvalidEdit
@@ -126,6 +131,10 @@ def _export_out(e: Export) -> ExportOut:
     )
 
 
+# 一覧の PUT の 422 は、行の位置付き（loc = ["body", 行の位置, 項目名]）
+_ROW_ERRORS: dict[int | str, dict[str, object]] = {422: {"model": RowErrorsOut}}
+
+
 def create_api(deps: ApiDeps) -> FastAPI:
     app = FastAPI(title="juhacchu api", version="1")
     app.state.deps = deps
@@ -137,6 +146,14 @@ def create_api(deps: ApiDeps) -> FastAPI:
         # 入力値（inf など JSON にできない値を含みうる）は返さない
         errors = [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": errors})
+
+    @app.exception_handler(masters_service.RowErrors)
+    def _row_errors(  # pyright: ignore[reportUnusedFunction]
+        request: Request, exc: masters_service.RowErrors
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422, content={"detail": [e.as_detail() for e in exc.errors]}
+        )
 
     def _engine() -> Engine:
         if deps.engine is None:
@@ -226,7 +243,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
     def _order_detail(tenant_id: UUID, order_id: UUID) -> OrderDetail:
         """注文の詳細。DB を読むトランザクションを閉じてから、ページ画像の URL を署名する。"""
         with tenant_session(_engine(), tenant_id) as session:
-            data = orders_query.get_order_detail(session, order_id)
+            data = orders_query.get_order_detail(session, order_id, deps.clock.now())
         if data is None:
             raise HTTPException(status_code=404, detail="not found")
         pages = _page_images(order_id, data.page_paths)
@@ -349,17 +366,23 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 for p in rows
             ]
 
-    @app.put("/products", response_model=list[ProductOut])
-    def put_products(principal: Admin, body: list[ProductOut]) -> list[ProductOut]:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.put("/products", responses=_ROW_ERRORS, response_model=list[ProductOut])
+    def put_products(principal: Admin, body: list[ProductIn]) -> list[ProductOut]:  # pyright: ignore[reportUnusedFunction]
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            masters_service.put_products(session, principal.tenant_id, body)
+        return list_products(principal)
 
     @app.get("/inventory", response_model=list[InventoryItemOut])
     def list_inventory(principal: Viewer) -> list[InventoryItemOut]:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            return masters_service.list_inventory(session, deps.clock.now())
 
-    @app.put("/inventory", response_model=list[InventoryItemOut])
-    def put_inventory(principal: Admin, body: list[InventoryItemOut]) -> list[InventoryItemOut]:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.put("/inventory", responses=_ROW_ERRORS, response_model=list[InventoryItemOut])
+    def put_inventory(principal: Admin, body: list[InventoryEdit]) -> list[InventoryItemOut]:  # pyright: ignore[reportUnusedFunction]
+        now = deps.clock.now()
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            masters_service.put_inventory(session, principal.tenant_id, body, now)
+        return list_inventory(principal)
 
     @app.get("/customers", response_model=list[CustomerOut])
     def list_customers(principal: Viewer) -> list[CustomerOut]:  # pyright: ignore[reportUnusedFunction]
@@ -370,9 +393,11 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 for c in rows
             ]
 
-    @app.put("/customers", response_model=list[CustomerOut])
-    def put_customers(principal: Admin, body: list[CustomerOut]) -> list[CustomerOut]:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    @app.put("/customers", responses=_ROW_ERRORS, response_model=list[CustomerOut])
+    def put_customers(principal: Admin, body: list[CustomerIn]) -> list[CustomerOut]:  # pyright: ignore[reportUnusedFunction]
+        with tenant_session(_engine(), principal.tenant_id) as session:
+            masters_service.put_customers(session, principal.tenant_id, body)
+        return list_customers(principal)
 
     @app.post("/inventory/imports", response_model=InventoryImportDraft)
     def create_inventory_import(principal: Admin, file: UploadFile) -> InventoryImportDraft:  # pyright: ignore[reportUnusedFunction]

@@ -3,6 +3,7 @@ import type { DocSnapshot, FirestoreQuery, FirestoreReader } from '../live/fires
 import type { Session } from '../live/session';
 import {
   InvalidEditError,
+  InvalidRowsError,
   InviteError,
   LastAdminError,
   NothingToExportError,
@@ -370,7 +371,65 @@ describe('本物版の入口: 注文の API', () => {
     expect(review.receivedAt).toBe('2026-12-02T00:10:00Z');
     expect(review.headerConfidence).toEqual({ orderNumber: 0.97, requestedDate: 0.74 });
     expect(review.failureReason).toBe('文字を読み取れませんでした');
-    expect(review.candidateExtras).toEqual({});
+  });
+
+  it('明細の入荷予定とほかの注文の仮引当を、注文の詳細の stock から読む (候補は明細の候補のまま)', async () => {
+    const candidate = (product_id: string, on_hand: number | null, recommended: boolean) => ({
+      product_id,
+      code: product_id.toUpperCase(),
+      name: '六角ボルト',
+      score: 0.9,
+      on_hand,
+      recommended,
+    });
+    const line = {
+      line_no: 1,
+      raw_name: '六角ボルト',
+      raw_code: null,
+      quantity: 200,
+      unit: '本',
+      product_id: null,
+      product_code: null,
+      product_name: null,
+      candidates: [candidate('p1', 1200, true), candidate('p2', null, false)],
+      confidence: {},
+      allocated_quantity: null,
+      stock: null,
+      reply_date: null,
+    };
+    const short = {
+      ...line,
+      line_no: 2,
+      product_id: 'p3',
+      candidates: [],
+      allocated_quantity: 30,
+      stock: {
+        on_hand: 30,
+        as_of: '2026-12-02T15:00:00Z',
+        provisional_others: 160,
+        incoming: [{ date: '2026-12-14', quantity: 200 }],
+      },
+    };
+    const detail = {
+      id: 'b',
+      receipt_no: 1002,
+      version: 2,
+      lines: [line, short],
+      received_at: '2026-12-02T00:10:00Z',
+      header_confidence: {},
+      failure_reason: null,
+      reply_draft: '件名: ご注文の受注確認とご回答\n\nご担当者様',
+    };
+    const { source } = setup(() => json(detail));
+    const review = await source.getOrderReview('b');
+    expect(review.detail.lines[0]?.candidates.map((c) => [c.on_hand, c.recommended])).toEqual([
+      [1200, true],
+      [null, false],
+    ]);
+    expect(review.incoming).toEqual({
+      2: { arrivals: [{ date: '2026-12-14', quantity: 200 }], provisional: 160 },
+    });
+    expect(review.detail.reply_draft).toBe('件名: ご注文の受注確認とご回答\n\nご担当者様');
   });
 
   it('注文書のアップロードはファイルを multipart で送り、400 なら理由の code で UploadRejectedError', async () => {
@@ -438,13 +497,92 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
         lead_time_days: null,
       },
     ];
-    const inventory = [{ product_id: 'p2', on_hand: 800, as_of: '2026-12-01' }];
+    const inventory = [
+      {
+        product_id: 'p2',
+        on_hand: 800,
+        // 在庫数の時点は日時。東京の日付にする (15:30Z は東京の翌日)
+        as_of: '2026-12-02T15:30:00Z',
+        provisional: 160,
+        incoming: [{ date: '2026-12-10', quantity: 500 }],
+      },
+    ];
     const { source } = setup((request) =>
       json(new URL(request.url).pathname === '/products' ? products : inventory),
     );
     expect(await source.listInventory('ナット')).toEqual([
-      { product: products[1], onHand: 800, asOf: '2026-12-01', provisional: null, incoming: [] },
+      {
+        product: products[1],
+        onHand: 800,
+        asOf: '2026-12-03',
+        provisional: 160,
+        incoming: [{ date: '2026-12-10', quantity: 500 }],
+      },
     ]);
+    // 在庫の行が無い品目は、在庫数・仮引当を持たない
+    expect(await source.listInventory('ボルト')).toEqual([
+      { product: products[0], onHand: null, asOf: null, provisional: null, incoming: [] },
+    ]);
+  });
+
+  it('品番マスタ・取引先の登録は、ID を付けずに PUT で送る', async () => {
+    const { source, requests } = setup(() => json([]));
+    const product = {
+      code: 'P-1001',
+      name: '六角ボルト M8x30',
+      unit: '本',
+      unit_price: 12,
+      kind: 'stock' as const,
+      lead_time_days: null,
+    };
+    await source.putProducts([product]);
+    await source.putCustomers([{ code: 'C006', name: '新町商事', email: null, fax: null }]);
+    expect(requests.map((r) => [r.method, new URL(r.url).pathname])).toEqual([
+      ['PUT', '/products'],
+      ['PUT', '/customers'],
+    ]);
+    expect(await requests[0]!.json()).toEqual([product]);
+    expect(await requests[1]!.json()).toEqual([
+      { code: 'C006', name: '新町商事', email: null, fax: null },
+    ]);
+  });
+
+  it('在庫数を直すと PUT /inventory で品目と在庫数を送る', async () => {
+    const { source, requests } = setup(() => json([]));
+    await source.putInventory([{ product_id: 'p1', on_hand: 30 }]);
+    expect(requests[0]?.method).toBe('PUT');
+    expect(new URL(requests[0]!.url).pathname).toBe('/inventory');
+    expect(await requests[0]!.json()).toEqual([{ product_id: 'p1', on_hand: 30 }]);
+  });
+
+  it('PUT /products の 422 は、行の位置 (0 始まり)・項目・種類を持つ InvalidRowsError になる', async () => {
+    const detail = [
+      { loc: ['body', 1, 'code'], msg: 'code が 1 件目と重なっています', type: 'value_error' },
+      { loc: ['body', 0, 'kind'], msg: "Input should be 'stock'", type: 'literal_error' },
+      { loc: ['body'], msg: 'Input should be a valid list', type: 'list_type' },
+    ];
+    const { source } = setup(() => json({ detail }, 422));
+    const error = await source.putProducts([]).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InvalidRowsError);
+    expect((error as InvalidRowsError).rows).toEqual([
+      { index: 1, field: 'code', type: 'value_error' },
+      { index: 0, field: 'kind', type: 'literal_error' },
+      { index: null, field: null, type: 'list_type' },
+    ]);
+  });
+
+  it('422 の detail が配列でなければ、行の無い InvalidRowsError になる', async () => {
+    const { source } = setup(() => json({ detail: 'invalid' }, 422));
+    const error = await source.putProducts([]).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InvalidRowsError);
+    expect((error as InvalidRowsError).rows).toEqual([]);
+  });
+
+  it('PUT /customers・/inventory の 422 も InvalidRowsError になる', async () => {
+    const detail = [{ loc: ['body', 0, 'on_hand'], msg: 'x', type: 'value_error' }];
+    const { source } = setup(() => json({ detail }, 422));
+    await expect(source.putCustomers([])).rejects.toBeInstanceOf(InvalidRowsError);
+    await expect(source.putInventory([])).rejects.toBeInstanceOf(InvalidRowsError);
   });
 
   it('最後の管理者の停止は 409 last_admin で断られ、LastAdminError になる', async () => {
@@ -481,17 +619,10 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
     expect(new URL(requests[0]!.url).pathname).toBe('/users');
   });
 
-  it('まだ無い機能 (501) は UnavailableFeatureError になる (取引先・品番の登録、在庫、在庫の取り込み)', async () => {
-    const { source } = setup((request) =>
-      request.method === 'GET' && new URL(request.url).pathname === '/products'
-        ? json([])
-        : json({ detail: 'not implemented' }, 501),
-    );
+  it('まだ無い機能 (501) は UnavailableFeatureError になる (在庫の取り込みだけ)', async () => {
+    const { source } = setup(() => json({ detail: 'not implemented' }, 501));
     const file = new File(['品番,在庫数'], 'stock.csv', { type: 'text/csv' });
     const operations = [
-      () => source.putCustomers([]),
-      () => source.putProducts([]),
-      () => source.listInventory(''),
       () => source.createInventoryImport(file),
       () =>
         source.applyInventoryImport('i1', {
@@ -508,5 +639,9 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
   it('ほかの失敗は、状態コードを持つ ApiError になる', async () => {
     const { source } = setup(() => json({ detail: 'not implemented' }, 501));
     await expect(source.listProducts()).rejects.toMatchObject({ name: 'ApiError', status: 501 });
+    // 品番マスタ・取引先の登録と在庫の一覧は、もう「まだ無い機能」ではない
+    await expect(source.putProducts([])).rejects.toMatchObject({ name: 'ApiError', status: 501 });
+    await expect(source.putCustomers([])).rejects.toMatchObject({ name: 'ApiError', status: 501 });
+    await expect(source.listInventory('')).rejects.toMatchObject({ name: 'ApiError', status: 501 });
   });
 });

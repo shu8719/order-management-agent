@@ -202,7 +202,7 @@ def test_local_worker_wires_canned_llm_into_intake(
     deps = build_worker_deps(_local_settings().model_copy(update={"local_dir": str(tmp_path)}))
     assert isinstance(deps.llm, CannedLlm)
     assert deps.handlers[Stage.intake] is not PASSTHROUGH_HANDLERS[Stage.intake]
-    assert deps.handlers[Stage.reply] is PASSTHROUGH_HANDLERS[Stage.reply]
+    assert deps.handlers[Stage.reply] is not PASSTHROUGH_HANDLERS[Stage.reply]
 
 
 def test_local_vertex_needs_its_own_project(
@@ -224,6 +224,36 @@ def test_prod_builds_vertex_llm_from_settings() -> None:
     llm = build_llm(deployed_settings().model_copy(update={"llm_location": "asia-northeast1"}))
     assert isinstance(llm, VertexLlm)
     assert (llm.project, llm.location) == ("proj", "asia-northeast1")
+
+
+def test_embedding_defaults_are_the_values_verified_on_vertex() -> None:
+    """`gemini-embedding-001` は `global` に無い（404）。2026-12-04 に check_models.py で
+    asia-northeast1・2文を1回で呼べることを確かめた値が既定。"""
+    s = Settings(environment="prod")
+    assert (s.embedding_model, s.embedding_batch_size, s.embedding_location) == (
+        "gemini-embedding-001",
+        100,
+        "asia-northeast1",
+    )
+    llm = build_llm(deployed_settings())
+    assert isinstance(llm, VertexLlm)
+    assert (llm.location, llm.embed_location) == ("global", "asia-northeast1")
+
+
+def test_empty_embedding_location_falls_back_to_llm_location() -> None:
+    llm = build_llm(
+        deployed_settings().model_copy(
+            update={"llm_location": "us-central1", "embedding_location": ""}
+        )
+    )
+    assert isinstance(llm, VertexLlm)
+    assert llm.embed_location == "us-central1"
+
+
+def test_embedding_location_is_used_for_embed_calls() -> None:
+    llm = build_llm(deployed_settings().model_copy(update={"embedding_location": "us-central1"}))
+    assert isinstance(llm, VertexLlm)
+    assert (llm.location, llm.embed_location) == ("global", "us-central1")
 
 
 def test_prod_refuses_canned_llm() -> None:

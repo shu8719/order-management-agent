@@ -1,5 +1,7 @@
 """Llm の実装。VertexLlm はネットワークに出ず、偽の client と組み立てた応答で確かめる。"""
 
+import csv
+import math
 from typing import Any, cast
 
 import pytest
@@ -7,10 +9,11 @@ from google import genai
 from google.genai import types
 
 from juhacchu.llm.canned import CannedLlm
-from juhacchu.llm.port import LlmOutputError
-from juhacchu.llm.vertex import VertexLlm, parse_response
+from juhacchu.llm.port import EMBED_DIM, LlmOutputError
+from juhacchu.llm.vertex import VertexLlm, parse_embed_response, parse_response
+from juhacchu.pipeline.extraction import ExtractionOutput
 from juhacchu.pipeline.intake import IntakeOutput
-from juhacchu.tenants.dev_seed import CUSTOMERS
+from juhacchu.tenants.dev_seed import FIRST_CUSTOMER_CODE, SAMPLES
 
 GOOD = '{"doc_type": "order", "customer_code": "C001", "multiple_orders": false}'
 
@@ -133,6 +136,168 @@ def test_canned_llm_answers_intake_with_first_seed_customer() -> None:
         model="gemini-3.1-flash-lite", prompt="", images=[b""], schema=IntakeOutput
     )
     assert result.value == IntakeOutput(
-        doc_type="order", customer_code=CUSTOMERS[0][0], multiple_orders=False
+        doc_type="order", customer_code=FIRST_CUSTOMER_CODE, multiple_orders=False
     )
+    assert result.model == "canned"
+
+
+def test_canned_extraction_reads_the_sample_order_with_sample_master_values() -> None:
+    """手元の通し（JUHACCHU_LLM=canned）が照合（品番の完全一致）と在庫を通るよう、読取の応答は
+    見本の注文書（data/samples/order-sample-01.pdf）と同じ明細を、見本の品番マスタの値で返す。"""
+    out = (
+        CannedLlm()
+        .generate(model="gemini-3.1-pro", prompt="", images=[b""], schema=ExtractionOutput)
+        .value
+    )
+    assert (out.order_number.value, str(out.requested_date.value)) == (
+        "KK-2026-1203-01",
+        "2026-12-18",
+    )
+    with (SAMPLES / "products.csv").open(encoding="utf-8") as f:
+        master = {r["code"]: r for r in csv.DictReader(f)}
+    lines = [
+        (
+            ln.raw_code.value,
+            ln.raw_name.value,
+            ln.quantity.value,
+            ln.unit.value,
+            ln.unit_price.value,
+        )
+        for ln in out.lines
+    ]
+    assert lines == [
+        ("P-1001", "六角ボルト M8x30", 200, "本", 12),
+        ("P-2001", "ベアリング 6204ZZ", 50, "個", 480),
+        ("P-3001", "アルミ固定ブラケット A型", 20, "個", 1250),
+    ]
+    for code, name, _qty, unit, price in lines:
+        assert code is not None
+        row = master[code]
+        assert (row["name"], row["unit"], int(row["unit_price"])) == (name, unit, price)
+
+
+# ---- 埋め込み（embed） ----
+
+
+def embed_reply(
+    vectors: list[list[float]] | None, *, tokens: list[float | None] | None = None
+) -> types.EmbedContentResponse:
+    if vectors is None:
+        return types.EmbedContentResponse(embeddings=None)
+    counts = tokens or [None] * len(vectors)
+    return types.EmbedContentResponse(
+        embeddings=[
+            types.ContentEmbedding(
+                values=v,
+                statistics=types.ContentEmbeddingStatistics(token_count=n)
+                if n is not None
+                else None,
+            )
+            for v, n in zip(vectors, counts, strict=True)
+        ]
+    )
+
+
+def test_parse_embed_response_reads_vectors_and_tokens() -> None:
+    a, b = [0.1] * EMBED_DIM, [0.2] * EMBED_DIM
+    result = parse_embed_response(
+        embed_reply([a, b], tokens=[3.0, 4.0]), "gemini-embedding-001", expected=2
+    )
+    assert result.vectors == [a, b]
+    assert (result.model, result.input_tokens) == ("gemini-embedding-001", 7)
+
+
+@pytest.mark.parametrize(
+    ("bad", "expected"),
+    [
+        (embed_reply(None), 1),
+        (embed_reply([]), 1),
+        (embed_reply([[0.1] * EMBED_DIM]), 2),  # 数が合わない
+        (embed_reply([[0.1] * 3072]), 1),  # 次元が違う
+        (types.EmbedContentResponse(embeddings=[types.ContentEmbedding(values=None)]), 1),
+    ],
+    ids=["no_embeddings", "empty", "count_mismatch", "wrong_dimension", "no_values"],
+)
+def test_parse_embed_response_rejects_unusable_output(
+    bad: types.EmbedContentResponse, expected: int
+) -> None:
+    with pytest.raises(LlmOutputError):
+        parse_embed_response(bad, "gemini-embedding-001", expected=expected)
+
+
+class FakeEmbedModels:
+    def __init__(self, response: types.EmbedContentResponse) -> None:
+        self.response = response
+        self.calls: list[dict[str, Any]] = []
+
+    def embed_content(self, **kwargs: Any) -> types.EmbedContentResponse:
+        self.calls.append(kwargs)
+        return self.response
+
+
+class FakeEmbedClient:
+    def __init__(self, response: types.EmbedContentResponse) -> None:
+        self.models = FakeEmbedModels(response)
+
+
+@pytest.mark.parametrize(
+    ("task", "task_type"), [("document", "RETRIEVAL_DOCUMENT"), ("query", "RETRIEVAL_QUERY")]
+)
+def test_vertex_llm_embed_sends_texts_task_and_dimension(task: Any, task_type: str) -> None:
+    fake = FakeEmbedClient(embed_reply([[0.5] * EMBED_DIM, [0.25] * EMBED_DIM]))
+    llm = VertexLlm("proj", "global", client=cast(genai.Client, fake))
+    result = llm.embed(
+        model="gemini-embedding-001",
+        texts=["P-1 ボルト", "P-2 ナット"],
+        task=task,
+        timeout_seconds=150,
+    )
+    assert len(result.vectors) == 2
+    [call] = fake.models.calls
+    assert call["model"] == "gemini-embedding-001"
+    assert call["contents"] == ["P-1 ボルト", "P-2 ナット"]
+    config: types.EmbedContentConfig = call["config"]
+    assert config.task_type == task_type
+    assert config.output_dimensionality == EMBED_DIM == 768
+    assert config.http_options is not None
+    assert config.http_options.timeout == 150_000
+
+
+def test_vertex_llm_embeds_through_the_embedding_location_client() -> None:
+    """埋め込みは `embed_location` の client で呼ぶ（生成は `location` の client のまま）。"""
+    generate = FakeClient(reply())
+    embed = FakeEmbedClient(embed_reply([[0.5] * EMBED_DIM]))
+    llm = VertexLlm(
+        "proj",
+        "global",
+        client=cast(genai.Client, generate),
+        embed_location="us-central1",
+        embed_client=cast(genai.Client, embed),
+    )
+    llm.embed(model="gemini-embedding-001", texts=["P-1 ボルト"], task="query")
+    llm.generate(model="m", prompt="p", images=[], schema=IntakeOutput)
+    assert len(embed.models.calls) == 1
+    assert len(generate.models.calls) == 1
+    assert (llm.location, llm.embed_location) == ("global", "us-central1")
+
+
+def test_vertex_llm_embed_location_defaults_to_location() -> None:
+    llm = VertexLlm("proj", "asia-northeast1")
+    assert llm.embed_location == "asia-northeast1"
+    assert VertexLlm("proj", "global", embed_location="us-central1").embed_location == "us-central1"
+
+
+def test_canned_llm_embed_is_deterministic_normalized_and_similar_for_similar_text() -> None:
+    llm = CannedLlm()
+    texts = ["P-1001 六角ボルト M8x30", "P-1001 六角ボルト M8x30", "六角ボルト M8x30", "ベアリング"]
+    result = llm.embed(model="gemini-embedding-001", texts=texts, task="document")
+    same, again, similar, other = result.vectors
+    assert len(same) == EMBED_DIM
+    assert same == again
+    assert math.isclose(math.fsum(x * x for x in same), 1.0, rel_tol=1e-9)
+
+    def cos(a: list[float], b: list[float]) -> float:
+        return math.fsum(x * y for x, y in zip(a, b, strict=True))
+
+    assert cos(same, similar) > cos(same, other)
     assert result.model == "canned"
