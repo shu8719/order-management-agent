@@ -8,7 +8,7 @@ import type {
   TenantSettings,
   User,
 } from './data-source';
-import { InvalidRowsError, InviteError, LastAdminError } from './data-source';
+import { ImportConflictError, InvalidRowsError, InviteError, LastAdminError } from './data-source';
 import {
   applyStock,
   checkRows,
@@ -34,6 +34,7 @@ type MasterMethods = Pick<
   | 'putInventory'
   | 'createInventoryImport'
   | 'applyInventoryImport'
+  | 'discardInventoryImport'
   | 'getSettings'
   | 'putSettings'
   | 'listUsers'
@@ -73,6 +74,20 @@ export function createMasterStore(context: MasterContext): MasterMethods {
   let settings: TenantSettings = fixtureSettings;
   let users: readonly User[] = fixtureUsers;
   const drafts = new Map<string, InventoryImportDraft>();
+
+  // 本物版と同じく、下書きでなければ invalid_state、版が違えば version_conflict (409)
+  function openDraft(id: string, version: number): InventoryImportDraft {
+    const draft = drafts.get(id);
+    if (!draft || draft.status !== 'draft') throw new ImportConflictError('invalid_state');
+    if (draft.version !== version) throw new ImportConflictError('version_conflict');
+    return draft;
+  }
+
+  function settle(draft: InventoryImportDraft, change: Partial<InventoryImportDraft>) {
+    const next = { ...draft, ...change, version: draft.version + 1 };
+    drafts.set(draft.id, next);
+    return next;
+  }
 
   function setUser(uid: string, patch: Partial<User>): User {
     const user = users.find((u) => u.uid === uid);
@@ -132,32 +147,35 @@ export function createMasterStore(context: MasterContext): MasterMethods {
       const id = `import-${drafts.size + 1}`;
       const draft = draftFromCsv(
         id,
+        file.name,
         await readInventoryFile(file),
         products,
         stock,
-        today(context.now()),
+        context.now(),
       );
       drafts.set(id, draft);
       return draft;
     },
     applyInventoryImport: async (id, request) => {
-      const draft = drafts.get(id);
-      if (!draft || draft.status !== 'draft') throw new Error(`取り込み ${id} は反映できない`);
+      const draft = openDraft(id, request.version);
+      const asOf = today(context.now()).toString();
       stock = applyStock(
         stock,
         request,
         releasedByProduct(context.exportedLines(request.reflected_export_ids)),
+        asOf,
       );
       context.markReflected(request.reflected_export_ids, id);
-      const applied = {
-        ...draft,
+      return settle(draft, {
         rows: [...request.rows],
-        as_of: request.as_of,
-        status: 'applied' as const,
-      };
-      drafts.set(id, applied);
-      return applied;
+        as_of: request.as_of ?? context.now().toString(),
+        status: 'applied',
+        applied_at: context.now().toString(),
+        reflected_export_ids: [...request.reflected_export_ids],
+      });
     },
+    discardInventoryImport: async (id, version) =>
+      settle(openDraft(id, version), { status: 'discarded' }),
     getSettings: async () => settings,
     putSettings: async (next) => (settings = next),
     listUsers: async () => users,

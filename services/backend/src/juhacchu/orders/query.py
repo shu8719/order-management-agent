@@ -295,6 +295,7 @@ def get_order_detail(session: Session, order_id: UUID, now: datetime) -> OrderDe
             product_id=ln.product_id,
             product_code=p.code if p else None,
             product_name=p.name if p else None,
+            product_locked=ln.product_locked,
             candidates=candidates_of(ln),
             confidence={k: float(v) for k, v in ln.confidence.items()},
             allocated_quantity=allocated.get(ln.id),

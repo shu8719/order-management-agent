@@ -1,13 +1,8 @@
 import json
 import sys
-from collections.abc import Callable
 from pathlib import Path
-from uuid import uuid4
 
-import httpx
 from fastapi import FastAPI
-
-from juhacchu.auth.principal import Role
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -30,6 +25,7 @@ ENDPOINTS = [
     "/inventory/imports",
     "/inventory/imports/{import_id}",
     "/inventory/imports/{import_id}/apply",
+    "/inventory/imports/{import_id}/discard",
     "/settings",
     "/users/invite",
     "/users/{uid}/deactivate",
@@ -40,13 +36,6 @@ def test_openapi_lists_every_spec_endpoint(api_app: FastAPI) -> None:
     paths = api_app.openapi()["paths"]
     for p in ENDPOINTS:
         assert p in paths, p
-
-
-def test_unimplemented_endpoints_return_501(
-    api_client: httpx.Client, auth_headers: Callable[[Role], dict[str, str]]
-) -> None:
-    r = api_client.get(f"/inventory/imports/{uuid4()}", headers=auth_headers("admin"))
-    assert r.status_code == 501
 
 
 def test_order_summary_has_batch_approvable(api_app: FastAPI) -> None:

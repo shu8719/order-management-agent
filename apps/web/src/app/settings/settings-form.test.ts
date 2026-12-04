@@ -3,6 +3,8 @@ import {
   newCustomerOf,
   criteriaFieldsOf,
   criteriaOf,
+  columnMapFieldsOf,
+  columnMapOf,
   csvColumnChoices,
   toggleColumn,
 } from './settings-form';
@@ -154,5 +156,30 @@ describe('取引先を足すフォーム', () => {
     ['名前が重なる', { code: 'K-1', name: '東山製作所', email: '' }],
   ])('%s なら作らない (null)', (_label, fields) => {
     expect(newCustomerOf(customers, fields)).toBeNull();
+  });
+});
+
+describe('在庫の取り込みの列の対応のフォーム', () => {
+  const empty = { code: '', quantity: '', sheet: '', headerRow: '' };
+
+  it('設定の値を欄の文字にし、無い値は空の欄にする', () => {
+    expect(columnMapFieldsOf({})).toEqual(empty);
+    expect(
+      columnMapFieldsOf({ code: '品目', quantity: '棚卸数', sheet: '在庫', header_row: 3 }),
+    ).toEqual({ code: '品目', quantity: '棚卸数', sheet: '在庫', headerRow: '3' });
+  });
+
+  it('空の欄は送らない (自動で探す)。前後の空白は除く', () => {
+    expect(columnMapOf(empty)).toEqual({});
+    expect(
+      columnMapOf({ code: ' 品目 ', quantity: '棚卸数', sheet: '  ', headerRow: ' 3 ' }),
+    ).toEqual({ code: '品目', quantity: '棚卸数', header_row: 3 });
+  });
+
+  it('見出しの行は 1 以上の整数だけ。それ以外は null (保存できない)', () => {
+    for (const bad of ['0', '-1', '1.5', 'あ', '1e2']) {
+      expect(columnMapOf({ ...empty, headerRow: bad })).toBeNull();
+    }
+    expect(columnMapOf({ ...empty, headerRow: '1' })).toEqual({ header_row: 1 });
   });
 });

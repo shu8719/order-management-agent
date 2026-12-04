@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useDataSource } from '../shared/data/data-source-context';
 import type { Customer, TenantSettings, User } from '../shared/data/data-source';
 import { permissionsOf } from '../shared/domain/permissions';
+import { ColumnMapSection } from './ColumnMapSection';
 import { CriteriaSection } from './CriteriaSection';
 import { CsvSection } from './CsvSection';
 import { CustomersSection } from './CustomersSection';
@@ -34,7 +35,7 @@ function useSettingsData(): SettingsData | null {
 }
 
 /**
- * 設定。確認の基準、CSV の出力、取引先、利用者。
+ * 設定。確認の基準、CSV の出力、在庫の取り込みの列の対応、取引先、利用者。
  * admin 以外には、変更・追加・招待・停止の操作を出さず、見るだけにする。
  */
 export function SettingsPage() {
@@ -48,6 +49,7 @@ export function SettingsPage() {
       <div className="settings-page-layout">
         <CriteriaSection initial={data.settings} editable={editSettings} />
         <CsvSection initial={data.settings} editable={editSettings} />
+        <ColumnMapSection initial={data.settings} editable={editSettings} />
         <CustomersSection initial={data.customers} editable={editSettings} />
         <UsersSection initial={data.users} editable={manageUsers} />
       </div>

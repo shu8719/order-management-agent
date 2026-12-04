@@ -5,8 +5,12 @@
 数量が読めない行、明細が0行のときは確認待ちで止める（7.3）。値の無い品番・単価（紙に印字されて
 いない。品番の欄・単価の欄の無い書式や、空の欄）は、確信度が低くても止めない: 品番は品名で照合し、
 単価の確かめは単価があるときだけ行う（段4の評価の原因1）。
+
+取引先が決まっているときは、書き込みの中でその取引先の過去の注文と比べ、注文番号の形・重複と単価の列の
+読み落としでも止める（`pipeline/guards.py`。設計書17章）。
 """
 
+import json
 import posixpath
 import re
 from dataclasses import dataclass
@@ -15,12 +19,18 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, field_validator
-from sqlalchemy import delete
+from sqlalchemy import delete, func, literal_column, select
 from sqlalchemy.orm import Session
 
 from juhacchu.db.engine import tenant_session
 from juhacchu.db.models import Document, Order, OrderLine
 from juhacchu.llm.port import Llm
+from juhacchu.pipeline.guards import (
+    HISTORY_LIMIT,
+    duplicate_order_number_reasons,
+    order_number_reasons,
+    price_column_reasons,
+)
 from juhacchu.pipeline.handlers import StageContext, StageHandler, StageResult, StageUsage
 from juhacchu.pipeline.normalize import normalize_code
 from juhacchu.pipeline.preprocess import preprocess_page
@@ -219,6 +229,99 @@ def clean(out: ExtractionOutput, threshold: float) -> Clean:
     )
 
 
+# `stage_runs.output` の `llm`（AI の答えそのもの）の上限（JSON の UTF-8 で）。超えたら切り詰める
+LLM_OUTPUT_MAX_BYTES = 64 * 1024
+_LONG_TEXT = 200
+
+
+def _json_size(value: object) -> int:
+    return len(json.dumps(value, ensure_ascii=False).encode())
+
+
+def _short_texts(value: Any) -> Any:
+    if isinstance(value, str):
+        return value if len(value) <= _LONG_TEXT else value[:_LONG_TEXT] + "…"
+    if isinstance(value, list):
+        return [_short_texts(v) for v in value]  # pyright: ignore[reportUnknownVariableType]
+    if isinstance(value, dict):
+        return {k: _short_texts(v) for k, v in value.items()}  # pyright: ignore[reportUnknownVariableType]
+    return value
+
+
+def capped_llm_output(out: dict[str, Any], limit: int = LLM_OUTPUT_MAX_BYTES) -> dict[str, Any]:
+    """AI の答えが JSON で `limit` を超えたら、長い文字列を切り詰め、それでも超えるなら後ろの明細を
+    落として、`truncated`（印）と `line_count`（もとの明細の数）を付ける。超えなければそのまま。
+    いつも JSON として正しい形のまま返す。"""
+    if _json_size(out) <= limit:
+        return out
+    lines: list[Any] = out.get("lines", [])
+    cut: dict[str, Any] = _short_texts(out)
+    cut["truncated"] = True
+    cut["line_count"] = len(lines)
+    kept: list[Any] = cut.get("lines", [])
+    while _json_size(cut) > limit and kept:
+        kept = kept[: len(kept) // 2]
+        cut["lines"] = kept
+    return cut
+
+
+@dataclass(frozen=True)
+class _History:
+    confirmed_numbers: list[str]  # 確定した注文の注文番号（新しい順）
+    confirmed_had_price: list[bool]  # 確定した注文ごとに、単価のある明細があったか（同じ順）
+    same_number: list[tuple[str, int]]  # 差し戻し以外で同じ注文番号の注文（注文番号, 受注番号）
+
+
+def _nfkc(value: Any) -> Any:
+    """全角・半角をそろえて比べる（`guards.py` の重複の見方と同じ NFKC）。"""
+    return func.normalize(value, literal_column("NFKC"))
+
+
+def _history(session: Session, order: Order, number: str | None) -> _History:
+    """この取引先の過去の注文（この注文自身は除く）。注文番号を読み取れていれば、同じ番号も引く。"""
+    base = (Order.customer_id == order.customer_id, Order.id != order.id)
+    confirmed = session.execute(
+        select(
+            Order.order_number,
+            select(OrderLine.id)
+            .where(OrderLine.order_id == Order.id, OrderLine.unit_price.is_not(None))
+            .exists(),
+        )
+        .where(*base, Order.status == "confirmed")
+        .order_by(Order.confirmed_at.desc().nulls_last(), Order.receipt_no.desc())
+        .limit(HISTORY_LIMIT)
+    ).all()
+    same: list[tuple[str, int]] = []
+    if number is not None and number.strip():
+        same = [
+            (n, r)
+            for n, r in session.execute(
+                select(Order.order_number, Order.receipt_no)
+                .where(
+                    *base,
+                    Order.status != "rejected",
+                    _nfkc(Order.order_number) == _nfkc(number.strip()),
+                )
+                .order_by(Order.receipt_no.desc())
+            ).all()
+            if n is not None
+        ]
+    return _History(
+        [n for n, _ in confirmed if n is not None],  # 注文番号が無い注文は形の手がかりにしない
+        [bool(p) for _, p in confirmed],  # 単価は注文番号に関わらず、新しい20件で見る
+        same,
+    )
+
+
+def guard_reasons(history: _History, number: str | None, prices: list[int | None]) -> list[str]:
+    """取引先が決まっているときの、読み誤りへの守りの理由（`pipeline/guards.py`）。"""
+    return [
+        *order_number_reasons(number, history.confirmed_numbers),
+        *duplicate_order_number_reasons(number, history.same_number),
+        *price_column_reasons(prices, history.confirmed_had_price),
+    ]
+
+
 def page_paths(storage_path: str, page_count: int) -> list[str]:
     base = posixpath.dirname(storage_path)
     return [f"{base}/pages/{i}.png" for i in range(1, page_count + 1)]
@@ -253,7 +356,7 @@ def extraction_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
         out = result.value
         cleaned = clean(out, threshold)
 
-        def persist(session: Session, order: Order) -> None:
+        def persist(session: Session, order: Order) -> list[str]:
             order.order_number = cleaned.order_number
             order.requested_date = cleaned.requested_date
             order.header_confidence = cleaned.header_confidence
@@ -273,13 +376,20 @@ def extraction_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
                     )
                 )
             session.flush()
+            # 取引先が決まっているときだけ、その取引先の過去の注文と比べる（AI の呼び出しの外）
+            if order.customer_id is None:
+                return []
+            history = _history(session, order, cleaned.order_number)
+            return guard_reasons(
+                history, cleaned.order_number, [ln.unit_price for ln in cleaned.lines]
+            )
 
         return StageResult(
             # `llm` は AI の答えそのもの（clean の前。評価の誤りの分析用。画像は含まない）
             output={
                 "line_count": len(cleaned.lines),
                 "threshold": threshold,
-                "llm": out.model_dump(mode="json"),
+                "llm": capped_llm_output(out.model_dump(mode="json")),
             },
             review_reasons=cleaned.reasons,
             progress_text=None,

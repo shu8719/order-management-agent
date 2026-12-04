@@ -2,9 +2,11 @@
 
 import io
 import json
-from datetime import UTC, datetime
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 from conftest import World
@@ -27,12 +29,16 @@ def response(name: str) -> str:
 class Ex:
     def __init__(self, world: World, llm: ScriptedLlm, db: Engine) -> None:
         self.world, self.llm, self.db = world, llm, db
+        self.started = False
 
     def script(self, *items: str | Exception) -> None:
         self.llm.add(self.world.deps.settings.extraction_model, ExtractionOutput, *items)
 
     def start(self) -> None:
-        """アップロードして受付（素通り）を済ませ、読取の task を待つ状態にする。"""
+        """アップロードして受付（素通り）を済ませ、読取の task を待つ状態にする（1回だけ）。"""
+        if self.started:
+            return
+        self.started = True
         self.world.upload()
         assert self.world.deliver_next() == "committed"
 
@@ -44,6 +50,74 @@ class Ex:
                     {"o": self.world.order_id},
                 ).all()
             )
+
+    def customer(self) -> UUID:
+        """取引先を作り、この注文の取引先にする（取引先が決まった状態）。注文を作るため受付も済ませる。"""
+        self.start()
+        with self.db.begin() as c:
+            customer_id = c.execute(
+                text(
+                    "INSERT INTO customers (tenant_id, code, name) VALUES (:t, 'C-1', '甲商事')"
+                    " RETURNING id"
+                ),
+                {"t": self.world.tenant_id},
+            ).scalar_one()
+            c.execute(
+                text("UPDATE orders SET customer_id = :c WHERE id = :o"),
+                {"c": customer_id, "o": self.world.order_id},
+            )
+        return customer_id
+
+    def past(
+        self,
+        customer_id: UUID,
+        order_number: str | None,
+        *,
+        status: str = "confirmed",
+        priced: bool = True,
+        days_ago: int = 1,
+    ) -> int:
+        """過去の注文を足す（受注番号を返す）。確定した注文は確定が days_ago 日前。"""
+        with self.db.begin() as c:
+            receipt_no = c.execute(
+                text(
+                    "UPDATE tenants SET next_receipt_no = next_receipt_no + 1"
+                    " WHERE id = :t RETURNING next_receipt_no - 1"
+                ),
+                {"t": self.world.tenant_id},
+            ).scalar_one()
+            document_id = c.execute(
+                text(
+                    "INSERT INTO documents"
+                    " (tenant_id, source, storage_path, content_type, page_count, sha256)"
+                    " VALUES (:t, 'upload', 'x', 'application/pdf', 1, :sha) RETURNING id"
+                ),
+                {"t": self.world.tenant_id, "sha": uuid4().hex},
+            ).scalar_one()
+            order_id = c.execute(
+                text(
+                    "INSERT INTO orders (tenant_id, receipt_no, document_id, stage, status,"
+                    " customer_id, order_number, confirmed_at)"
+                    " VALUES (:t, :r, :d, 'done', :s, :c, :n, :at) RETURNING id"
+                ),
+                {
+                    "t": self.world.tenant_id,
+                    "r": receipt_no,
+                    "d": document_id,
+                    "s": status,
+                    "c": customer_id,
+                    "n": order_number,
+                    "at": datetime(2026, 11, 30, tzinfo=UTC) - timedelta(days=days_ago),
+                },
+            ).scalar_one()
+            c.execute(
+                text(
+                    "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_name, unit_price)"
+                    " VALUES (:t, :o, 1, 'ボルト', :p)"
+                ),
+                {"t": self.world.tenant_id, "o": order_id, "p": 25 if priced else None},
+            )
+        return receipt_no
 
     def settings(self, minimum: float) -> None:
         with self.db.begin() as c:
@@ -462,3 +536,196 @@ def test_bracketed_code_is_kept_out_of_the_name(name: str, code: str | None, exp
     data["lines"][0]["raw_code"] = _blank(code, 0.95)
     [first, _] = _cleaned(data).lines
     assert (first.raw_name, first.raw_code) == (expected, code)
+
+
+# ---- 読み誤りへの守り（取引先の過去の注文と比べる。pipeline/guards.py） ----
+
+FORM_REASON = (
+    "注文番号「PO-1001」が、この取引先のいつもの形（例: A-0003）と違います。確かめてください。"
+)
+
+
+def _history(ex: Ex, customer_id: UUID, numbers: Sequence[str | None], **kw: Any) -> None:
+    for days_ago, n in enumerate(numbers, start=1):  # 先頭がいちばん新しい
+        ex.past(customer_id, n, days_ago=days_ago, **kw)
+
+
+def test_order_number_guard_needs_the_customer_decided(ex: Ex) -> None:
+    ex.script(response("clean"))
+    ex.start()
+    ex.world.deliver_next()
+    assert ex.world.order().review_reasons == []  # 取引先が無ければ何も言わない
+
+
+def test_order_number_guard_flags_a_new_shape_and_stops(ex: Ex) -> None:
+    w = ex.world
+    _history(ex, ex.customer(), ["A-0003", "A-0002", "A-0001"])
+    ex.script(response("clean"))
+    ex.start()
+    assert w.deliver_next() == "committed"
+    order = w.order()
+    assert (order.stage, order.status) == ("extraction", "needs_review")
+    assert order.review_reasons == [FORM_REASON]
+
+
+def test_order_number_guard_is_quiet_with_a_known_shape_or_little_history(ex: Ex) -> None:
+    w = ex.world
+    customer = ex.customer()
+    _history(ex, customer, ["PO-0003", "PO-0002"])  # 2件では言わない
+    ex.script(response("clean"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == []
+
+
+def test_order_number_guard_uses_only_confirmed_orders(ex: Ex) -> None:
+    w = ex.world
+    customer = ex.customer()
+    _history(ex, customer, ["A-0003", "A-0002", "A-0001"], status="rejected")
+    ex.script(response("clean"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == []
+
+
+def test_order_number_guard_looks_at_the_newest_twenty(ex: Ex) -> None:
+    """21件目より古い形は手がかりにしない（新しい 20件が PO-9999 の形なら、古い A-1 は無関係）。"""
+    w = ex.world
+    customer = ex.customer()
+    _history(ex, customer, [f"PO-{9000 + i}" for i in range(20)] + ["A-1"] * 5)
+    ex.script(response("clean"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == []
+
+
+def test_duplicate_order_number_flagged(ex: Ex) -> None:
+    w = ex.world
+    customer = ex.customer()
+    receipt_no = ex.past(customer, "PO-1001", status="needs_review")  # 手がかりの数に関わらず
+    ex.script(response("clean"))
+    ex.start()
+    w.deliver_next()
+    order = w.order()
+    assert order.status == "needs_review"
+    assert order.review_reasons == [
+        f"この取引先から同じ注文番号の注文（#{receipt_no}）がすでにあります。"
+        "重複していないか確かめてください。"
+    ]
+
+
+def test_duplicate_order_number_ignores_width(ex: Ex) -> None:
+    """過去の注文が全角の番号でも、半角で読み取った同じ番号は重複として拾う。"""
+    w = ex.world
+    receipt_no = ex.past(ex.customer(), "ＰＯ－１００１", status="needs_review")
+    ex.script(response("clean"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == [
+        f"この取引先から同じ注文番号の注文（#{receipt_no}）がすでにあります。"
+        "重複していないか確かめてください。"
+    ]
+
+
+def test_duplicate_order_number_ignores_rejected_orders(ex: Ex) -> None:
+    w = ex.world
+    ex.past(ex.customer(), "PO-1001", status="rejected")
+    ex.script(response("clean"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == []
+
+
+def test_duplicate_order_number_ignores_other_customers(ex: Ex) -> None:
+    w = ex.world
+    ex.customer()
+    with ex.db.begin() as c:
+        other = c.execute(
+            text(
+                "INSERT INTO customers (tenant_id, code, name) VALUES (:t, 'C-2', '乙工業')"
+                " RETURNING id"
+            ),
+            {"t": w.tenant_id},
+        ).scalar_one()
+    ex.past(other, "PO-1001")
+    ex.script(response("clean"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == []
+
+
+def test_price_column_guard(ex: Ex) -> None:
+    w = ex.world
+    _history(ex, ex.customer(), ["PO-0003", "PO-0002", "PO-0001"])  # すべて単価あり
+    data = _clean_json()
+    for line in data["lines"]:
+        line["unit_price"] = {"value": None, "confidence": 0.0}
+    ex.script(json.dumps(data))
+    ex.start()
+    w.deliver_next()
+    order = w.order()
+    assert (order.stage, order.status) == ("extraction", "needs_review")
+    assert order.review_reasons == [
+        "この取引先の注文書にはいつも単価がありますが、今回は読み取れませんでした。確かめてください。"
+    ]
+
+
+def test_price_column_guard_counts_confirmed_orders_without_an_order_number(ex: Ex) -> None:
+    """注文番号が読めなかった確定の注文も、単価の手がかり（新しい20件）に数える。"""
+    w = ex.world
+    _history(ex, ex.customer(), [None, None, None])
+    data = _clean_json()
+    for line in data["lines"]:
+        line["unit_price"] = {"value": None, "confidence": 0.0}
+    ex.script(json.dumps(data))
+    ex.start()
+    w.deliver_next()
+    assert len(w.order().review_reasons) == 1
+    assert "いつも単価があります" in w.order().review_reasons[0]
+
+
+def test_price_column_guard_is_quiet_for_a_customer_without_prices(ex: Ex) -> None:
+    w = ex.world
+    _history(ex, ex.customer(), ["PO-0003", "PO-0002", "PO-0001"], priced=False)
+    data = _clean_json()
+    for line in data["lines"]:
+        line["unit_price"] = {"value": None, "confidence": 0.0}
+    ex.script(json.dumps(data))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == []
+
+
+def test_guards_reasons_come_after_the_extraction_reasons(ex: Ex) -> None:
+    w = ex.world
+    _history(ex, ex.customer(), ["A-0003", "A-0002", "A-0001"])
+    ex.script(response("clean").replace("0.97", "0.5"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == [
+        "注文番号が読み取りにくいため、確かめてください。",
+        FORM_REASON,
+    ]
+
+
+# ---- 読取の AI の答えの保存の上限 ----
+
+
+def test_llm_output_capped(ex: Ex) -> None:
+    """AI の答えが JSON で 64KB を超えたら、切り詰めて「切り詰めた」印を付ける（JSON のまま）。"""
+    data = _clean_json()
+    data["lines"][0]["raw_name"]["value"] = "ボ" * 40_000  # UTF-8 で 120KB
+    ex.script(json.dumps(data))
+    ex.start()
+    assert ex.world.deliver_next() == "committed"
+    llm = _extraction_output(ex)["llm"]
+    assert llm["truncated"] is True
+    assert len(json.dumps(llm, ensure_ascii=False).encode()) <= 64 * 1024
+    assert llm["order_number"] == {"value": "PO-1001", "confidence": 0.97}  # 見出しは残る
+
+
+def test_llm_output_under_the_cap_is_kept_whole(ex: Ex) -> None:
+    ex.script(response("clean"))
+    ex.start()
+    ex.world.deliver_next()
+    assert "truncated" not in _extraction_output(ex)["llm"]

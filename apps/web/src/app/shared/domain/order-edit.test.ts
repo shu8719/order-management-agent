@@ -16,6 +16,7 @@ const original: OrderDraft = {
       lineNo: 1,
       productId: 'p1',
       productCode: 'HB-M8-30',
+      productLocked: false,
       quantity: 200,
       unit: '本',
       rawName: '六角ボルト M8×30',
@@ -25,6 +26,7 @@ const original: OrderDraft = {
       lineNo: 2,
       productId: 'p2',
       productCode: 'HN-M8',
+      productLocked: false,
       quantity: 200,
       unit: '個',
       rawName: '六角ナット M8',
@@ -255,6 +257,46 @@ describe('restartStageOf (やり直す段階)', () => {
     expect(restartStageOf(changesOf(original, editLine(1, { quantity: 1 }), awaiting))).toBe(
       'allocation',
     );
+  });
+
+  it('単位を直したら、品番を人が決めていない明細は照合係から (backend の test_unit_edit_restarts_matching_unless_locked と同じ判定)', () => {
+    expect(restartStageOf(changesOf(original, editLine(1, { unit: '箱' }), awaiting))).toBe(
+      'matching',
+    );
+    // 数量も直しても、いちばん前の段階
+    expect(
+      restartStageOf(changesOf(original, editLine(1, { unit: '箱', quantity: 1 }), awaiting)),
+    ).toBe('matching');
+  });
+
+  it('単位を直しても、人が選んだ品番の明細は在庫係から', () => {
+    const locked = editLine(1, { productLocked: true });
+    expect(
+      restartStageOf(
+        changesOf(
+          locked,
+          {
+            ...locked,
+            lines: locked.lines.map((l) => (l.lineNo === 1 ? { ...l, unit: '箱' } : l)),
+          },
+          awaiting,
+        ),
+      ),
+    ).toBe('allocation');
+  });
+
+  it('同じ承認で品番も選んだ明細は、その品番が人の選んだものなので在庫係から', () => {
+    const draft = editLine(1, { unit: '箱', productId: 'p9', productCode: 'X-9' });
+    expect(restartStageOf(changesOf(original, draft, awaiting))).toBe('allocation');
+  });
+
+  it('品番が決まっていない明細の単位も照合係から', () => {
+    const undecided = editLine(1, { productId: null, productCode: null });
+    const draft = {
+      ...undecided,
+      lines: undecided.lines.map((l) => (l.lineNo === 1 ? { ...l, unit: '箱' } : l)),
+    };
+    expect(restartStageOf(changesOf(undecided, draft, awaiting))).toBe('matching');
   });
 
   it('やり直しの要らない修正なら null', () => {

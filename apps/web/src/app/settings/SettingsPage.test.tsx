@@ -118,6 +118,81 @@ describe('設定: CSV の出力', () => {
   });
 });
 
+describe('設定: 在庫の取り込みの列の対応', () => {
+  it('空なら自動で探すと書き、admin は列の見出し・シート名・見出しの行を決めて保存できる', async () => {
+    const { user, dataSource } = renderSettings();
+    const map = await section('在庫の取り込みの列の対応');
+    expect(map.getByText(/空のままなら、見出しの行と列を自動で探します/)).toBeInTheDocument();
+    await user.type(await map.findByRole('textbox', { name: '品番の列の見出し' }), '品目コード');
+    await user.type(map.getByRole('textbox', { name: '在庫数の列の見出し' }), '棚卸数');
+    await user.type(map.getByRole('textbox', { name: 'シート名（Excel のとき）' }), '在庫表');
+    await user.type(map.getByRole('spinbutton', { name: '見出しの行（上から何行目）' }), '3');
+    await user.click(map.getByRole('button', { name: '保存' }));
+    await map.findByText('保存しました');
+    expect((await dataSource.getSettings()).inventory_column_map).toEqual({
+      code: '品目コード',
+      quantity: '棚卸数',
+      sheet: '在庫表',
+      header_row: 3,
+    });
+  });
+
+  it('欄を空にして保存すると、その項目は自動に戻る。ほかの設定は書き換えない', async () => {
+    const dataSource = createFixtureDataSource({ role: 'admin' });
+    const settings = await dataSource.getSettings();
+    await dataSource.putSettings({
+      ...settings,
+      inventory_column_map: { code: '品目', header_row: 2 },
+    });
+    renderApp({ path: '/settings', dataSource });
+    const user = userEvent.setup();
+    const map = await section('在庫の取り込みの列の対応');
+    const code = await map.findByRole('textbox', { name: '品番の列の見出し' });
+    expect(code).toHaveValue('品目');
+    await user.clear(code);
+    await user.click(map.getByRole('button', { name: '保存' }));
+    await map.findByText('保存しました');
+    const saved = await dataSource.getSettings();
+    expect(saved.inventory_column_map).toEqual({ header_row: 2 });
+    expect(saved.csv_columns).toEqual(settings.csv_columns);
+  });
+
+  it('ほかの節を保存しても、列の対応を消さない', async () => {
+    const dataSource = createFixtureDataSource({ role: 'admin' });
+    const settings = await dataSource.getSettings();
+    await dataSource.putSettings({ ...settings, inventory_column_map: { quantity: '棚卸数' } });
+    renderApp({ path: '/settings', dataSource });
+    const user = userEvent.setup();
+    const csv = await section('CSVの出力');
+    await user.click(await csv.findByRole('radio', { name: 'UTF-8（BOM付き）' }));
+    await user.click(csv.getByRole('button', { name: '保存' }));
+    await csv.findByText('保存しました');
+    expect((await dataSource.getSettings()).inventory_column_map).toEqual({ quantity: '棚卸数' });
+  });
+
+  it('見出しの行が 1 未満では保存できない', async () => {
+    const { user } = renderSettings();
+    const map = await section('在庫の取り込みの列の対応');
+    await user.type(
+      await map.findByRole('spinbutton', { name: '見出しの行（上から何行目）' }),
+      '0',
+    );
+    expect(map.getByRole('button', { name: '保存' })).toBeDisabled();
+  });
+
+  it('admin 以外には、決めた値を見せるだけで、欄は出さない', async () => {
+    const dataSource = createFixtureDataSource({ role: 'viewer' });
+    const settings = await dataSource.getSettings();
+    await dataSource.putSettings({ ...settings, inventory_column_map: { code: '品目' } });
+    renderApp({ path: '/settings', dataSource });
+    const map = await section('在庫の取り込みの列の対応');
+    expect(map.getByText('品目')).toBeInTheDocument();
+    expect(map.getAllByText('自動で探す')).toHaveLength(3);
+    expect(map.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(map.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
+  });
+});
+
 describe('設定: 取引先', () => {
   it('一覧に取引先コードを出す', async () => {
     renderSettings();

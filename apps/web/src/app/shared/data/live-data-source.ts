@@ -14,7 +14,9 @@ import {
   LastAdminError,
   NothingToExportError,
   OrderStateError,
-  UnavailableFeatureError,
+  ImportConflictError,
+  ImportRejectedError,
+  type ImportRejectCode,
   UploadRejectedError,
   VersionConflictError,
   type DataSource,
@@ -143,9 +145,53 @@ function rowsError(error: ApiError): Error {
   return new InvalidRowsError(detail.map(rowFieldErrorOf));
 }
 
-/** サーバーにまだ無い機能 (501) は UnavailableFeatureError */
-function unavailableError(error: ApiError): Error {
-  return error.status === 501 ? new UnavailableFeatureError() : error;
+const importRejectCodes: ReadonlySet<string> = new Set<ImportRejectCode>([
+  'unsupported_type',
+  'too_large',
+  'too_many_rows',
+  'no_header',
+  'empty',
+]);
+
+/** 在庫表のファイルを断る 400 は ImportRejectedError (code は ImportRejectedResponse.code) */
+function importRejectedError(error: ApiError): Error {
+  const code = error.status === 400 ? errorCodeOf(error.body) : null;
+  // 知らない理由は ApiError のまま (画面は汎用の文にする)
+  return code !== null && importRejectCodes.has(code)
+    ? new ImportRejectedError(code as ImportRejectCode)
+    : error;
+}
+
+/** 取り込みの下書きへの操作の 409 (version_conflict・invalid_state) は ImportConflictError */
+function importConflictError(error: ApiError): Error {
+  const code = error.status === 409 ? errorCodeOf(error.body) : null;
+  return code === 'version_conflict' || code === 'invalid_state'
+    ? new ImportConflictError(code)
+    : error;
+}
+
+/**
+ * 反映の 422 は、行の誤り (InvalidRowsError)。loc は ["body", "rows", 行の位置, 項目名] のことも
+ * ["body", 行の位置, 項目名] のこともあるので、最初の数を行の位置、最後の文字を項目名として読む
+ */
+function applyError(error: ApiError): Error {
+  if (error.status !== 422) return importConflictError(error);
+  const body = error.body as { detail?: unknown } | null;
+  const detail = Array.isArray(body?.detail) ? body.detail : [];
+  return new InvalidRowsError(
+    detail.map((item): RowFieldError => {
+      const loc = propertyOf(item, 'loc');
+      const parts = Array.isArray(loc) ? loc.slice(1) : [];
+      const index = parts.find((part) => typeof part === 'number');
+      const field = parts.filter((part) => typeof part === 'string' && part !== 'rows').at(-1);
+      const type = propertyOf(item, 'type');
+      return {
+        index: typeof index === 'number' ? index : null,
+        field: typeof field === 'string' ? field : null,
+        type: typeof type === 'string' ? type : '',
+      };
+    }),
+  );
 }
 
 function inviteError(error: ApiError): Error {
@@ -322,14 +368,22 @@ export function createLiveDataSource({
       await call(api.PUT('/inventory', { body: [...edits] }), rowsError);
     },
     createInventoryImport: (file) =>
-      call(api.POST('/inventory/imports', fileBody(file)), unavailableError),
+      call(api.POST('/inventory/imports', fileBody(file)), importRejectedError),
     applyInventoryImport: (id, request) =>
       call(
         api.POST('/inventory/imports/{import_id}/apply', {
           params: { path: { import_id: id } },
           body: request,
         }),
-        unavailableError,
+        applyError,
+      ),
+    discardInventoryImport: (id, version) =>
+      call(
+        api.POST('/inventory/imports/{import_id}/discard', {
+          params: { path: { import_id: id } },
+          body: { version },
+        }),
+        importConflictError,
       ),
     getSettings: async () => unwrap(await api.GET('/settings')),
     putSettings: async (settings) => unwrap(await api.PUT('/settings', { body: settings })),

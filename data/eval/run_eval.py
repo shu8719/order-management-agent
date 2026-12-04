@@ -46,6 +46,14 @@ EVAL = Path(__file__).resolve().parent
 REPO = EVAL.parents[1]
 BACKEND = REPO / "services" / "backend"
 SAMPLES = REPO / "data" / "samples"
+# 回に読み込む在庫・入荷予定の見本（run.json にハッシュを残す。段4の M4）
+HASHED_SAMPLES = ("inventory.csv", "inbound.csv")
+
+
+def sample_hashes() -> dict[str, str]:
+    return {name: make_set.sha256_file(SAMPLES / name) for name in HASHED_SAMPLES}
+
+
 sys.path.insert(0, str(EVAL))
 sys.path.insert(0, str(BACKEND / "scripts"))
 import dev  # noqa: E402  (手元の DB の URL は dev.py と同じものを使う)
@@ -675,6 +683,7 @@ def run(
         "manage_inventory": tenant_settings.manage_inventory,
         "git": git_info(),
         "set_manifest_sha256": make_set.sha256_file(set_dir / "manifest.json"),
+        "samples_sha256": sample_hashes(),
         "tenant": {"id": str(tenant_id), "name": tenant_name},
         "workers": workers,
         "max_task_attempts": settings.max_task_attempts,

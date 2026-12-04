@@ -96,7 +96,13 @@ class CannedLlm:
         canned = _RESPONSES.get(schema)
         if canned is None:
             raise LookupError(f"no canned response for {schema.__name__}")
-        return LlmResult(schema.model_validate(canned.model_dump()), "canned", 0, 0)
+        value = schema.model_validate(canned.model_dump())
+        if isinstance(value, ExtractionOutput) and images:
+            # 注文書ごとに注文番号を変える（同じ書類は同じ番号で、重複の確かめ（guards）が働く）。
+            # 数字だけにして、番号の形はいつも同じ
+            digest = int(hashlib.sha256(images[0]).hexdigest(), 16)
+            value.order_number.value = f"KK-2026-1203-{digest % 10**8:08d}"
+        return LlmResult(value, "canned", 0, 0)
 
     def embed(
         self,

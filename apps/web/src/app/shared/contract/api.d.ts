@@ -116,7 +116,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Inventory Imports */
+        get: operations["list_inventory_imports_inventory_imports_get"];
         put?: never;
         /** Create Inventory Import */
         post: operations["create_inventory_import_inventory_imports_post"];
@@ -154,6 +155,23 @@ export interface paths {
         put?: never;
         /** Apply Inventory Import */
         post: operations["apply_inventory_import_inventory_imports__import_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/imports/{import_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard Inventory Import */
+        post: operations["discard_inventory_import_inventory_imports__import_id__discard_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -353,17 +371,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** ApplyImportRequest */
+        /**
+         * ApplyImportRequest
+         * @description 反映の体。`rows` は品番 code と `new` だけを見る（`product_id`・`current`・`unchanged` は
+         *     サーバーが決め直す）。`as_of` が無ければ今。時刻帯の無い日時は日本時間として読む。
+         */
         ApplyImportRequest: {
-            /**
-             * As Of
-             * Format: date
-             */
-            as_of: string;
+            /** As Of */
+            as_of?: string | null;
             /** Reflected Export Ids */
             reflected_export_ids: string[];
             /** Rows */
             rows: components["schemas"]["InventoryDiffRow"][];
+            /** Version */
+            version: number;
         };
         /** ApproveRequest */
         ApproveRequest: {
@@ -477,6 +498,11 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** DiscardImportRequest */
+        DiscardImportRequest: {
+            /** Version */
+            version: number;
+        };
         /** DocumentUploadResponse */
         DocumentUploadResponse: {
             /**
@@ -556,6 +582,17 @@ export interface components {
              */
             requested_date?: string | null;
         };
+        /**
+         * ImportRejectedResponse
+         * @description POST /inventory/imports の 400。ファイル全体を断る理由。
+         */
+        ImportRejectedResponse: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "unsupported_type" | "too_large" | "too_many_rows" | "no_header" | "empty";
+        };
         /** IncomingOut */
         IncomingOut: {
             /**
@@ -565,6 +602,20 @@ export interface components {
             date: string;
             /** Quantity */
             quantity: number;
+        };
+        /**
+         * InventoryColumnMap
+         * @description 在庫表の列の対応。すべて任意で、空なら見出しの候補から探す。
+         */
+        InventoryColumnMap: {
+            /** Code */
+            code?: string | null;
+            /** Header Row */
+            header_row?: number | null;
+            /** Quantity */
+            quantity?: string | null;
+            /** Sheet */
+            sheet?: string | null;
         };
         /** InventoryDiffRow */
         InventoryDiffRow: {
@@ -576,6 +627,8 @@ export interface components {
             product_code: string;
             /** Product Id */
             product_id: string | null;
+            /** Unchanged */
+            unchanged: boolean;
         };
         /** InventoryEdit */
         InventoryEdit: {
@@ -591,13 +644,24 @@ export interface components {
         };
         /** InventoryImportDraft */
         InventoryImportDraft: {
+            /** Applied At */
+            applied_at: string | null;
             /** As Of */
             as_of: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** File Name */
+            file_name: string;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Reflected Export Ids */
+            reflected_export_ids: string[];
             /** Rows */
             rows: components["schemas"]["InventoryDiffRow"][];
             /**
@@ -609,6 +673,8 @@ export interface components {
             unknown_codes: string[];
             /** Unreadable Rows */
             unreadable_rows: components["schemas"]["UnreadableRow"][];
+            /** Version */
+            version: number;
         };
         /** InventoryItemOut */
         InventoryItemOut: {
@@ -795,6 +861,8 @@ export interface components {
             product_code: string | null;
             /** Product Id */
             product_id: string | null;
+            /** Product Locked */
+            product_locked: boolean;
             /** Product Name */
             product_name: string | null;
             /** Quantity */
@@ -1006,13 +1074,8 @@ export interface components {
              * @enum {string}
              */
             csv_encoding: "shift_jis" | "utf-8-sig";
-            /**
-             * Inventory Column Map
-             * @default {}
-             */
-            inventory_column_map: {
-                [key: string]: string;
-            };
+            /** @default {} */
+            inventory_column_map: components["schemas"]["InventoryColumnMap"];
             /**
              * Manage Inventory
              * @default true
@@ -1032,6 +1095,8 @@ export interface components {
         UnreadableRow: {
             /** Raw */
             raw: string;
+            /** Reason */
+            reason: string;
             /** Row No */
             row_no: number;
         };
@@ -1340,6 +1405,26 @@ export interface operations {
             };
         };
     };
+    list_inventory_imports_inventory_imports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryImportDraft"][];
+                };
+            };
+        };
+    };
     create_inventory_import_inventory_imports_post: {
         parameters: {
             query?: never;
@@ -1360,6 +1445,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InventoryImportDraft"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRejectedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -1426,6 +1520,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InventoryImportDraft"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RowErrorsOut"];
+                };
+            };
+        };
+    };
+    discard_inventory_import_inventory_imports__import_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscardImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryImportDraft"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
                 };
             };
             /** @description Validation Error */

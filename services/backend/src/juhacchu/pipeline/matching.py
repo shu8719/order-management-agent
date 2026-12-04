@@ -12,7 +12,8 @@
    `review_criteria.match_margin_min` 以上なら決める。判断は丸める前の類似度で行い、候補に残す
    類似度だけ小数4桁に丸める。候補の品番・品名・単価は検索の問い合わせで取る（読んだ後に足された
    品番も候補から落とさない）。明細の品名と同じ品名の品番が2件以上あれば、上位3件に入らなかった
-   ものも類似度の高い順に候補の後ろに足す（判断には使わない。人が見比べられるように）。
+   ものも候補に足す（判断には使わない。人が見比べられるように）。候補の並びは、1位、同じ品名の品番
+（類似度の高い順）、残りの順で、同じ品名の品番が画面のカード（先頭の3件）に必ず出るようにする（`_ordered`）。
 
 品番の埋め込みが無い（または `embedded_text` が今の「code name」と違う）品番は、ベクトル検索の
 前に `Settings.embedding_batch_size` 件ずつ埋め込み、1回ごとに短いトランザクションで保存する
@@ -308,6 +309,30 @@ def _also(
     return [(missing[product_id], 1.0 - float(d)) for product_id, d in rows]
 
 
+def _ordered(
+    scored: Sequence[tuple[_Product, float]],
+    also: Sequence[tuple[_Product, float]],
+    same_name: Sequence[_Product],
+) -> list[tuple[_Product, float]]:
+    """候補の並び: 1位、同じ品名の品番（類似度の高い順）、残り（類似度の高い順）。
+
+    画面のカードは先頭の3件しか出さないので、同じ品名の品番が類似度で4番目以降になっても、
+    3件目より前に置く（人が見比べられるように。段4の評価の持ち越し）。同じ品名の品番が無ければ
+    類似度の順のまま。
+    """
+    everyone = [*scored, *also]
+    if not same_name or not everyone:
+        return everyone
+    siblings = {p.id for p in same_name}
+    first = everyone[0]
+    rest = everyone[1:]
+    return [
+        first,
+        *sorted((x for x in rest if x[0].id in siblings), key=lambda x: -x[1]),
+        *(x for x in rest if x[0].id not in siblings),
+    ]
+
+
 def _averages(
     session: Session, order_id: UUID, customer_id: UUID, product_ids: set[UUID]
 ) -> dict[UUID, float]:
@@ -404,11 +429,12 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
                     chosen = _decide(
                         scored, criteria.match_similarity_min, criteria.match_margin_min
                     )
-                    also = _also(session, ctx.tenant_id, vector, scored, _same_name(line, by_name))
+                    siblings = _same_name(line, by_name)
+                    also = _also(session, ctx.tenant_id, vector, scored, siblings)
                     matches[line.id] = _Match(
                         "vector" if chosen is not None else "undecided",
                         chosen.id if chosen is not None else None,
-                        [_candidate(p, s) for p, s in [*scored, *also]],
+                        [_candidate(p, s) for p, s in _ordered(scored, also, siblings)],
                     )
 
         # 確かめ（7.3）

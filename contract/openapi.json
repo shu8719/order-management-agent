@@ -2,11 +2,19 @@
   "components": {
     "schemas": {
       "ApplyImportRequest": {
+        "description": "反映の体。`rows` は品番 code と `new` だけを見る（`product_id`・`current`・`unchanged` は\nサーバーが決め直す）。`as_of` が無ければ今。時刻帯の無い日時は日本時間として読む。",
         "properties": {
           "as_of": {
-            "format": "date",
-            "title": "As Of",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
           },
           "reflected_export_ids": {
             "items": {
@@ -22,11 +30,15 @@
             },
             "title": "Rows",
             "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
+          "version",
           "rows",
-          "as_of",
           "reflected_export_ids"
         ],
         "title": "ApplyImportRequest",
@@ -338,6 +350,19 @@
         "title": "CustomerRef",
         "type": "object"
       },
+      "DiscardImportRequest": {
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "DiscardImportRequest",
+        "type": "object"
+      },
       "DocumentUploadResponse": {
         "properties": {
           "document_id": {
@@ -512,6 +537,27 @@
         "title": "HeaderEdit",
         "type": "object"
       },
+      "ImportRejectedResponse": {
+        "description": "POST /inventory/imports の 400。ファイル全体を断る理由。",
+        "properties": {
+          "code": {
+            "enum": [
+              "unsupported_type",
+              "too_large",
+              "too_many_rows",
+              "no_header",
+              "empty"
+            ],
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "ImportRejectedResponse",
+        "type": "object"
+      },
       "IncomingOut": {
         "properties": {
           "date": {
@@ -529,6 +575,58 @@
           "quantity"
         ],
         "title": "IncomingOut",
+        "type": "object"
+      },
+      "InventoryColumnMap": {
+        "description": "在庫表の列の対応。すべて任意で、空なら見出しの候補から探す。",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "header_row": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Row"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          }
+        },
+        "title": "InventoryColumnMap",
         "type": "object"
       },
       "InventoryDiffRow": {
@@ -563,13 +661,18 @@
               }
             ],
             "title": "Product Id"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "boolean"
           }
         },
         "required": [
           "product_id",
           "product_code",
           "current",
-          "new"
+          "new",
+          "unchanged"
         ],
         "title": "InventoryDiffRow",
         "type": "object"
@@ -607,10 +710,22 @@
       },
       "InventoryImportDraft": {
         "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
           "as_of": {
             "anyOf": [
               {
-                "format": "date",
+                "format": "date-time",
                 "type": "string"
               },
               {
@@ -619,10 +734,27 @@
             ],
             "title": "As Of"
           },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "reflected_export_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Reflected Export Ids",
+            "type": "array"
           },
           "rows": {
             "items": {
@@ -653,15 +785,24 @@
             },
             "title": "Unreadable Rows",
             "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "status",
+          "file_name",
+          "version",
           "as_of",
+          "created_at",
+          "applied_at",
           "rows",
           "unreadable_rows",
-          "unknown_codes"
+          "unknown_codes",
+          "reflected_export_ids"
         ],
         "title": "InventoryImportDraft",
         "type": "object"
@@ -1165,6 +1306,10 @@
             ],
             "title": "Product Id"
           },
+          "product_locked": {
+            "title": "Product Locked",
+            "type": "boolean"
+          },
           "product_name": {
             "anyOf": [
               {
@@ -1245,6 +1390,7 @@
           "product_id",
           "product_code",
           "product_name",
+          "product_locked",
           "candidates",
           "confidence",
           "allocated_quantity",
@@ -1732,12 +1878,8 @@
             "type": "string"
           },
           "inventory_column_map": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "default": {},
-            "title": "Inventory Column Map",
-            "type": "object"
+            "$ref": "#/components/schemas/InventoryColumnMap",
+            "default": {}
           },
           "manage_inventory": {
             "default": true,
@@ -1766,6 +1908,10 @@
             "title": "Raw",
             "type": "string"
           },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
           "row_no": {
             "title": "Row No",
             "type": "integer"
@@ -1773,7 +1919,8 @@
         },
         "required": [
           "row_no",
-          "raw"
+          "raw",
+          "reason"
         ],
         "title": "UnreadableRow",
         "type": "object"
@@ -2230,6 +2377,31 @@
       }
     },
     "/inventory/imports": {
+      "get": {
+        "operationId": "list_inventory_imports_inventory_imports_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InventoryImportDraft"
+                  },
+                  "title": "Response List Inventory Imports Inventory Imports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Inventory Imports"
+      },
       "post": {
         "operationId": "create_inventory_import_inventory_imports_post",
         "requestBody": {
@@ -2252,6 +2424,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRejectedResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "422": {
             "content": {
@@ -2353,6 +2535,81 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowErrorsOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply Inventory Import"
+      }
+    },
+    "/inventory/imports/{import_id}/discard": {
+      "post": {
+        "operationId": "discard_inventory_import_inventory_imports__import_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscardImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryImportDraft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2369,7 +2626,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Apply Inventory Import"
+        "summary": "Discard Inventory Import"
       }
     },
     "/orders": {

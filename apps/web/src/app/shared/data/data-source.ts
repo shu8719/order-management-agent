@@ -229,14 +229,31 @@ export class InvalidRowsError extends Error {
   }
 }
 
+/** 在庫表のファイル全体を断る理由 (400 ImportRejectedResponse.code) */
+export type ImportRejectCode = components['schemas']['ImportRejectedResponse']['code'];
+
+/** 在庫表のファイルをサーバーが断ったとき (400 ImportRejectedResponse) に投げる。 */
+export class ImportRejectedError extends Error {
+  readonly code: ImportRejectCode;
+
+  constructor(code: ImportRejectCode) {
+    super(`import rejected: ${code}`);
+    this.name = 'ImportRejectedError';
+    this.code = code;
+  }
+}
+
 /**
- * サーバーにまだ無い機能 (501。在庫の取り込みは段 5 で入る) を使おうとしたときに投げる。
- * 画面は「この機能はまだ使えません」と出す。
+ * 取り込みの下書きの反映・取り消しが 409 で断られたとき (ConflictResponse.code) に投げる。
+ * version_conflict は、ほかの人が先に下書きを変えた。invalid_state は、もう反映済みか取り消し済み
  */
-export class UnavailableFeatureError extends Error {
-  constructor() {
-    super('not implemented');
-    this.name = 'UnavailableFeatureError';
+export class ImportConflictError extends Error {
+  readonly code: 'version_conflict' | 'invalid_state';
+
+  constructor(code: 'version_conflict' | 'invalid_state') {
+    super(`import conflict: ${code}`);
+    this.name = 'ImportConflictError';
+    this.code = code;
   }
 }
 
@@ -306,10 +323,12 @@ export interface DataSource {
   listInventory(q: string): Promise<readonly InventoryRow[]>;
   /** 在庫数を直す (admin)。行の誤り (負の数・マスタにない品目) は InvalidRowsError */
   putInventory(edits: readonly InventoryEdit[]): Promise<void>;
-  /** 在庫表のファイルから、差分の下書きを作る。反映するまで在庫も仮引当も変えない */
+  /** 在庫表のファイルから、差分の下書きを作る。反映するまで在庫も仮引当も変えない。断られたら ImportRejectedError */
   createInventoryImport(file: File): Promise<InventoryImportDraft>;
-  /** 差分の下書きを反映する (在庫数を置き換え、選んだ CSV 出力の分だけ仮引当を片付ける) */
+  /** 差分の下書きを反映する (在庫数を置き換え、選んだ CSV 出力の分だけ仮引当を片付ける)。409 は ImportConflictError、行の誤りは InvalidRowsError */
   applyInventoryImport(id: string, request: ApplyImportRequest): Promise<InventoryImportDraft>;
+  /** 差分の下書きを取り消す (在庫も仮引当も変えない)。下書きの版番号が違えば ImportConflictError */
+  discardInventoryImport(id: string, version: number): Promise<InventoryImportDraft>;
   getSettings(): Promise<TenantSettings>;
   putSettings(settings: TenantSettings): Promise<TenantSettings>;
   /** 利用者の一覧 */

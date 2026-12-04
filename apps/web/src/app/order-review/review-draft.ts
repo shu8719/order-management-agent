@@ -13,6 +13,7 @@ export function draftOf(detail: OrderDetail): OrderDraft {
       lineNo: line.line_no,
       productId: line.product_id,
       productCode: line.product_code,
+      productLocked: line.product_locked,
       quantity: line.quantity,
       unit: line.unit,
       rawName: line.raw_name,

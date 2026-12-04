@@ -295,3 +295,20 @@ uv run --project services/backend python data/eval/tune.py \
   は PIL の `Image.rotate` の角度（正 = 反時計回りに傾けた）、推定の角度は `cv2.getRotationMatrix2D`
   に渡す直す角度（正 = 反時計回りに回す）なので、直すべき角度 −skew_deg と比べる。残った傾きが
   0.5° 未満なら「合う」。
+
+## 5. 守りの試算（`guards.py`）
+
+```
+uv run --project services/backend python data/eval/guards.py \
+    --runs data/eval/runs/<round1> data/eval/runs/<holdout-round1>
+```
+
+記録した読取の答え（`extraction_raw`）に、段5の読み誤りへの守り（`pipeline/guards.py`）を当てて、
+誤報（番号が正しいのに止めた）・捕まえた・見逃しを数える。本物の Gemini は呼ばない。手がかりは、
+同じ組の同じ取引先のほかの注文を確定したとみなす（1件ずつ抜く）。64KB で切り詰められた記録は
+外して数だけ出す。決まり（確定した注文の下限・形の種類の上限）を変えた表も出す（本番の定数は
+変えず、関数の引数で変える）。報告は `reports/<日本時間の今日>-guards.md`（末尾の「決めたこと」は
+手で書く節で、作り直しても残す）。
+
+`run.json` の `samples_sha256` に、回に読み込んだ `data/samples/inventory.csv`・`inbound.csv` の
+sha256 を残す。

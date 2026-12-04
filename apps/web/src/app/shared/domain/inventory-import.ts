@@ -21,7 +21,12 @@ export type ImportState =
   | { readonly step: 'applied'; readonly draft: InventoryDraft };
 
 export type ImportAction =
-  | { readonly type: 'draft/received'; readonly draft: InventoryDraft }
+  | {
+      readonly type: 'draft/received';
+      readonly draft: InventoryDraft;
+      /** 今 (既定は時計の今。テストで固定する) */
+      readonly now?: Temporal.Instant;
+    }
   | { readonly type: 'row/changed'; readonly productCode: string; readonly value: number }
   | { readonly type: 'asOf/changed'; readonly value: string }
   | { readonly type: 'export/toggled'; readonly exportId: string; readonly checked: boolean }
@@ -30,8 +35,25 @@ export type ImportAction =
 
 export const initialImport: ImportState = { step: 'select' };
 
-function today(): string {
-  return Temporal.Now.plainDateISO('Asia/Tokyo').toString();
+const timeZone = 'Asia/Tokyo';
+
+/** 東京の日時を「年-月-日T時:分」(datetime-local の値) にする */
+function tokyoMinutes(time: Temporal.ZonedDateTime): string {
+  return time.toPlainDateTime().toString({ smallestUnit: 'minute' });
+}
+
+/** 在庫数の時点の初期値。下書きに時点があればそれ、無ければ今 (東京) */
+function initialAsOf(draft: InventoryDraft, now: Temporal.Instant): string {
+  const instant = draft.as_of === null ? now : Temporal.Instant.from(draft.as_of);
+  return tokyoMinutes(instant.toZonedDateTimeISO(timeZone));
+}
+
+/** 画面の時点 (東京の「年-月-日T時:分」) を、オフセット付きの ISO 日時 (+09:00) にする */
+function asOfRequest(asOf: string): string {
+  return Temporal.PlainDateTime.from(asOf).toZonedDateTime(timeZone).toString({
+    timeZoneName: 'never',
+    smallestUnit: 'second',
+  });
 }
 
 function toggle(ids: readonly string[], id: string, checked: boolean): string[] {
@@ -49,7 +71,9 @@ function reviewReducer(
       return {
         ...state,
         rows: state.rows.map((row) =>
-          row.product_code === action.productCode ? { ...row, new: action.value } : row,
+          row.product_code === action.productCode
+            ? { ...row, new: action.value, unchanged: row.current === action.value }
+            : row,
         ),
       };
     case 'asOf/changed':
@@ -74,7 +98,7 @@ export function importReducer(state: ImportState, action: ImportAction): ImportS
       step: 'review',
       draft,
       rows: draft.rows,
-      asOf: draft.as_of ?? today(),
+      asOf: initialAsOf(draft, action.now ?? Temporal.Now.instant()),
       reflectedExportIds: [],
     };
   }
@@ -84,13 +108,14 @@ export function importReducer(state: ImportState, action: ImportAction): ImportS
 /** 反映のリクエスト (直した差分と、選んだ CSV 出力)。 */
 export function applyRequestOf(state: Extract<ImportState, { step: 'review' }>): ApplyRequest {
   return {
-    as_of: state.asOf,
+    version: state.draft.version,
+    as_of: asOfRequest(state.asOf),
     rows: [...state.rows],
     reflected_export_ids: [...state.reflectedExportIds],
   };
 }
 
-/** 反映を押せるか。新しい在庫数がどれも 0 以上の整数で、時点の日付があり、反映する行があるとき。 */
+/** 反映を押せるか。新しい在庫数がどれも 0 以上の整数で、時点の日時があり、反映する行があるとき。 */
 export function canApply(state: ImportState): boolean {
   if (state.step !== 'review' || state.asOf === '' || state.rows.length === 0) return false;
   return state.rows.every((row) => Number.isInteger(row.new) && row.new >= 0);

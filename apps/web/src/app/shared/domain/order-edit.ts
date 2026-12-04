@@ -7,6 +7,8 @@ export interface LineDraft {
   readonly lineNo: number;
   readonly productId: string | null;
   readonly productCode: string | null;
+  /** 品番を人が選んだか (承認で選ぶと true になる)。単位を直したとき照合からやり直すかの判定に使う */
+  readonly productLocked: boolean;
   readonly quantity: number | null;
   readonly unit: string | null;
   /** 品名の表記 (読取)。計算に関わらない */
@@ -68,12 +70,27 @@ function choosingRestarts(position: OrderPosition): boolean {
   return !(position.status === 'needs_review' && resumesUpToAllocation.includes(position.stage));
 }
 
+// 単位を直したら、品番を人が決めていない明細は照合からやり直す (単位が品番の選び分けに効くため。
+// services/backend の orders/edits.py `restart_stage` と同じ判定)。人が選んだ品番 (productLocked)、
+// または同じ承認で品番を選んだ (変えた) 明細は、その品番を照合が変えないので、在庫係からでよい
+function unitRestartsMatching(before: LineDraft, line: LineDraft): boolean {
+  return before.unit !== line.unit && !before.productLocked && before.productId === line.productId;
+}
+
 // 計算に関わる明細の修正
 function calcLineChange(before: LineDraft, line: LineDraft, position: OrderPosition): boolean {
   const productChanged =
     before.productId !== line.productId &&
     (before.productId !== null || choosingRestarts(position));
   return productChanged || before.quantity !== line.quantity || before.unit !== line.unit;
+}
+
+// 照合からやり直す修正: 取引先、または品番を人が決めていない明細の単位
+function restartsMatching(original: OrderDraft, draft: OrderDraft): boolean {
+  return (
+    original.header.customerId !== draft.header.customerId ||
+    linePairs(original, draft).some(({ line, before }) => unitRestartsMatching(before, line))
+  );
 }
 
 // 回答の文面に出る項目 (回答納期・注文番号) の修正。最終承認待ちの注文は回答の下書きができて
@@ -93,7 +110,7 @@ function restartOf(
   draft: OrderDraft,
   position: OrderPosition,
 ): RestartStage | null {
-  if (original.header.customerId !== draft.header.customerId) return 'matching';
+  if (restartsMatching(original, draft)) return 'matching';
   if (
     linePairs(original, draft).some(({ line, before }) => calcLineChange(before, line, position)) ||
     differs(original.header, draft.header, calcHeaderFields)
@@ -151,7 +168,7 @@ export function approvalButton(
 }
 
 /**
- * 修正して再計算で、やり直す段階 (取引先なら照合係から、数量・品番・単位・希望納期なら在庫係から、
+ * 修正して再計算で、やり直す段階 (取引先・(品番を人が決めていない明細の) 単位なら照合係から、数量・品番・希望納期なら在庫係から、
  * 回答納期・注文番号だけなら回答係から)。やり直さない修正なら null。
  */
 export function restartStageOf(changes: Changes): RestartStage | null {

@@ -32,9 +32,15 @@ class RowError:
     index: int
     field: str
     message: str
+    within: str | None = None  # 体の中の一覧の名前（例: 反映の体の "rows"）。無ければ体そのもの
 
     def as_detail(self) -> dict[str, Any]:
-        return {"loc": ["body", self.index, self.field], "msg": self.message, "type": "value_error"}
+        path = ["body", self.within] if self.within is not None else ["body"]
+        return {
+            "loc": [*path, self.index, self.field],
+            "msg": self.message,
+            "type": "value_error",
+        }
 
 
 class RowErrors(ValueError):

@@ -13,6 +13,7 @@
 | `load_masters.sh` | 取引先・品番マスタ・在庫・入荷予定を CSV から入れる（`juhacchu.tenants.cli load-masters` を operator で実行） |
 | `smoke.sh` / `smoke_user.py` | 本物の通しの確認（毎回新しいダミー注文書を1枚作り、Hosting の `/api` 経由でアップロード → 本物の Gemini・埋め込みで `awaiting_approval` か `needs_review` → `needs_review` なら版番号付きで承認して再開（最大4回）→ 最終承認 → CSV 出力 → 注文の明細の数の行、最後にパスワード設定のリンクの形）。在庫の数は成否に関わらない |
 | `smoke_stage_runs.py` | `smoke.sh` から呼ぶ。注文の段階の記録（`stage_runs` のモデル・トークン数・時間）、照合の決め方ごとの行数、仮引当の数、回答の下書きの件名を出す（operator で読むだけ） |
+| `smoke_import.py` | 手で実行する。見本の会社で在庫表（`data/samples/inventory-sheets/` など）を取り込み → 差分 → 未反映の出力をすべて選んで反映 → 在庫と仮引当の変化・2回目の反映が 409 になることを確かめる（引数は在庫表のパス。秘密は表示せず、失敗したら 1 で終わる）。未反映の出力すべての仮引当を片付けるので、デモ用の会社でだけ使い、`smoke.sh` には入れない |
 | `check_models.py` | `Settings` のモデル ID と場所（`intake_model`・`extraction_model`・`reply_model`・`llm_location`、埋め込みは `embedding_model`・`embedding_location`（空なら `llm_location`）・`embedding_batch_size`）で、Vertex AI の Gemini を1回ずつ呼べるかを手元の ADC で確かめる。埋め込みは2文を `embedding_batch_size` 件ずつ・task 付きで呼び、768 次元かとトークン数（無ければ `WARN`）を見る |
 | `check_action_link.py` | パスワード設定のリンクの `apiKey` が空でなく、いまある API キーを指すかを確かめる（送らない・表示しない） |
 
@@ -140,12 +141,23 @@ infra/deploy/load_masters.sh --tenant-id <会社ID> --customers customers.csv --
 
 ## 確定した注文の仮引当（デモ・smoke を繰り返すとき）
 
-確定した注文（CSV を出力した注文も）の仮引当は、段5の在庫の取り込みで「反映済みの CSV 出力」を
-選ぶまで残る（それまで在庫を押さえ続ける）。デモや `smoke.sh` を同じ会社で繰り返すと、引当できる数が
-減り続け、在庫係が「在庫が足りません」で止まるようになる。デモ用の会社でだけ、次の SQL で確定した
-注文の仮引当を戻す（最終承認待ちなど、確定していない注文の仮引当は残す）。Cloud SQL Auth Proxy
-（`config.sh` の `start_proxy`、`127.0.0.1:15432`）を立て、`juhacchu_operator`（パスワードは Secret
-Manager の `db-operator-password`）で psql からつなぐ。本番の会社では使わない。
+確定した注文（CSV を出力した注文も）の仮引当は、在庫の取り込みで「反映済みの CSV 出力」を選ぶまで
+残る（それまで在庫を押さえ続ける）。デモや `smoke.sh` を同じ会社で繰り返すと、引当できる数が減り続け、
+在庫係が「在庫が足りません」で止まるようになる。
+
+**正式な戻し方は在庫の取り込み**（段5）。画面の在庫の「取り込み」で、在庫表を上げ、差分を確かめ、
+未反映の CSV 出力を選んで反映する。選んだ出力の注文の仮引当だけが片付き、在庫数は表の値になる。
+手で確かめるなら `smoke_import.py <在庫表のパス>`（デモ用の会社でだけ。未反映の出力をすべて選ぶ）:
+
+```sh
+uv run --project services/backend python infra/deploy/smoke_import.py data/samples/inventory-sheets/zaiko-utf8.csv
+```
+
+**予備（取り込みが使えないとき）**: デモ用の会社でだけ、次の SQL で確定した注文の仮引当を戻す
+（最終承認待ちなど、確定していない注文の仮引当は残す）。この SQL は在庫数を変えず、CSV 出力の
+「反映済み」の印も付けない。Cloud SQL Auth Proxy（`config.sh` の `start_proxy`、`127.0.0.1:15432`）を
+立て、`juhacchu_operator`（パスワードは Secret Manager の `db-operator-password`）で psql から
+つなぐ。本番の会社では使わない。
 
 ```sql
 -- juhacchu_operator（BYPASSRLS）で実行する。:'tenant' はデモ用の会社の ID（psql -v tenant=<uuid>）
@@ -315,3 +327,40 @@ reply draft: yes (653 chars), first line: 件名: ご注文請書（注文番号
 ```
 
 11行すべてで、決まった品番と数量が正解 JSON と一致した（同じ seed で作り直して比べた）。
+
+### 2026-12-04 段5の配置（在庫の取り込み・読み誤りへの守り）
+
+事前の確認（`juhacchu_operator` で Cloud SQL Auth Proxy 経由、読むだけ）: 会社 1つ（見本の会社）で
+`settings` の `inventory_column_map` は未設定（既定で読む。500 にならない）、`reflected_in_import_id` が
+入った出力は 0（0008 の外部キーは空で通る）、`server_encoding` UTF8・PostgreSQL 17.11（注文番号の
+NFKC の正規化の問い合わせが使える）。
+
+- `deploy.sh build migrate worker api`、続けて `deploy.sh web`（backend を先に、画面を後に）。イメージ
+  `backend:bfbbf4d-20261204042632`（Cloud Build 成功、1分48秒）。マイグレーションは `juhacchu_migrator`
+  で `0008 (head)`。worker `worker-00007-rkf`、api `api-00008-m5z`、画面は Hosting に。
+
+`smoke_import.py`（見本の会社、`smoke-admin@example.com`、`data/samples/inventory-sheets/zaiko-utf8.csv`）:
+
+```
+exports: 3 (unreflected 3, orders 3)
+upload: 200
+draft: rows 14 changed 8 unreadable 0 unknown ['P-1007', ... 'P-1012']
+before apply: inventory and provisional unchanged
+apply: 200 / status: applied reflected exports: 3
+apply twice: 409 version_conflict
+total provisional: 1079 -> 0
+unreflected exports after: 0
+```
+
+- 在庫（on_hand）が変わった品番: P-1002 3000→2970、P-1004 450→445、P-1005 2200→2240、P-2001 120→132、
+  P-2002 60→58、P-2004 300→307、P-2006 90→60、P-2007 12→24。仮引当が 0 になった品番: P-1001・P-1003・
+  P-1005・P-2003・P-2004・P-2008（P-1002 の仮引当は元から 0）。選んだ出力の注文の仮引当だけが片付いた。
+- 未登録の品番 P-1007〜P-1012 は、本番の品番マスタが古い 20品番の見本のままのため（見本の在庫表には
+  現在の品番が入っている）。現在の `products.csv` は `load_masters.sh` で入れられる。
+- 手で SQL を流す代わりに、これでデモの在庫が戻った。
+
+`smoke.sh`（本物の Gemini、ダミー注文 C009 を1枚、入荷 10）: 終了コード 0、33秒。取引先 C009 は本番の
+取引先マスタに無く、受付で `needs_review`（取引先を特定できませんでした）→ 再開 → 照合で `needs_review`
+（単価が違う・品番を決めきれない）→ 在庫（品番が決まっていない）→ `awaiting_approval` → `confirmed` →
+`exported`。段階の記録: 受付 `gemini-3.1-flash-lite` 3.5秒、読取 `gemini-3.5-flash` 8.2秒、照合（埋め込み）
+0.7秒、在庫 0.5秒、回答 1.8秒。パスワード設定のリンクの確認（`check_action_link.py`）は OK。

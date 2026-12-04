@@ -280,7 +280,7 @@ def test_results_have_status_path_lines_and_stage_runs(
         assert r["elapsed_ms"] >= 0
         # 決まった応答: 取引先 C001、見本の3行
         assert r["header"]["customer_code"] == "C001"
-        assert r["header"]["order_number"] == "KK-2026-1203-01"
+        assert r["header"]["order_number"].startswith("KK-2026-1203-")
         assert r["header"]["requested_date"] == "2026-12-18"
         assert set(r["header"]["header_confidence"]) == {"order_number", "requested_date"}
         assert [ln["line_no"] for ln in r["lines"]] == [1, 2, 3]
@@ -304,7 +304,7 @@ def test_results_have_status_path_lines_and_stage_runs(
         assert r["extraction_output"] == {"line_count": 3, "threshold": 0.85}
         # AI の答え（clean の前）は extraction_raw に1回だけ（stage_runs の output には重ねない）
         raw = r["extraction_raw"]
-        assert raw["order_number"]["value"] == "KK-2026-1203-01"
+        assert raw["order_number"]["value"] == r["header"]["order_number"]
         assert [ln["raw_name"]["value"] for ln in raw["lines"]] == [
             ln["raw_name"] for ln in r["lines"]
         ]
@@ -329,6 +329,7 @@ def test_results_have_status_path_lines_and_stage_runs(
     assert run["set"] == "small"
     assert run["llm"] == "canned"
     assert run["label"] == "shape"
+    assert run["samples_sha256"] == run_eval.sample_hashes()
     assert set(run["models"]) == {"intake", "extraction", "reply", "embedding"}
     assert set(run["locations"]) == {"llm", "embedding"}
     assert run["review_criteria"] == {

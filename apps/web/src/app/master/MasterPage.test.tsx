@@ -3,11 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { orderSummary } from '../../test/order-summary';
 import { renderApp } from '../../test/render-app';
 import {
+  ImportConflictError,
+  ImportRejectedError,
   InvalidRowsError,
-  UnavailableFeatureError,
   type InventoryRow,
   type Role,
 } from '../shared/data/data-source';
+import { ApiError } from '../shared/live/api-client';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 const now = () => Temporal.Instant.from('2026-12-02T01:00:00Z');
@@ -327,7 +329,7 @@ describe('品番マスタ・在庫: 在庫の取り込み', () => {
     ).toBeInTheDocument();
     expect(
       within(dialog.getByRole('region', { name: /^読み取れなかった行/ })).getByText(
-        '4行目: HN-M8,abc',
+        '4行目: HN-M8,abc（読み取れない行）',
       ),
     ).toBeInTheDocument();
   });
@@ -374,6 +376,67 @@ describe('品番マスタ・在庫: 在庫の取り込み', () => {
     expect((await dataSource.getExportStatus()).exports[0]?.reflected_in_import_id).not.toBeNull();
   });
 
+  it('写真を選ぶ入口は出さない (CSV と Excel だけ)', async () => {
+    const { user } = renderMaster();
+    const dialog = await openImport(user);
+    await user.click(dialog.getByRole('button', { name: 'やめる' }));
+    await user.click(screen.getByRole('button', { name: '在庫を取り込む' }));
+    const input = (await screen.findByLabelText(
+      '在庫表のファイル（CSV・Excel）',
+    )) as HTMLInputElement;
+    expect(input.accept).toBe('.csv,.xlsx,text/csv');
+    expect(screen.queryByText(/写真/)).not.toBeInTheDocument();
+  });
+
+  it('反映するまで何も変わらないことを、差分の確認にも書く', async () => {
+    const { user } = renderMaster();
+    const dialog = await openImport(user);
+    expect(dialog.getByText(/反映するまで、在庫も仮引当も変わりません/)).toBeInTheDocument();
+  });
+
+  it('在庫数の時点の既定は今 (東京の日時)。反映には、オフセット付きの日時を送る', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const apply = vi.fn(fixture.applyInventoryImport);
+    renderApp({ path: '/master', dataSource: { ...fixture, applyInventoryImport: apply } });
+    const user = userEvent.setup();
+    const dialog = await openImport(user);
+    const asOf = dialog.getByLabelText('在庫数の時点');
+    expect(asOf).toHaveValue('2026-12-02T10:00');
+    await user.click(dialog.getByRole('button', { name: '反映' }));
+    await dialog.findByText('在庫に反映しました');
+    expect(apply.mock.calls[0]?.[1].as_of).toBe('2026-12-02T10:00:00+09:00');
+  });
+
+  it('変わらない行は「変更なし」と出し、数を直して今と同じにしても、違う数にしても追従する', async () => {
+    const { user } = renderMaster();
+    const dialog = await openImport(user);
+    const row = within(dialog.getByRole('rowheader', { name: 'HB-M8-30' }).closest('tr')!);
+    expect(row.queryByText('変更なし')).not.toBeInTheDocument();
+    const input = row.getByRole('spinbutton', { name: 'HB-M8-30の新しい在庫数' });
+    await user.clear(input);
+    await user.type(input, '1200');
+    expect(row.getByText('変更なし')).toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, '1100');
+    expect(row.queryByText('変更なし')).not.toBeInTheDocument();
+    expect(row.getByText('−100')).toBeInTheDocument();
+  });
+
+  it('やめるを押すと、下書きを取り消して閉じ、在庫は変わらない', async () => {
+    const fixture = createFixtureDataSource({ role: 'admin', now });
+    const discard = vi.fn(fixture.discardInventoryImport);
+    renderApp({ path: '/master', dataSource: { ...fixture, discardInventoryImport: discard } });
+    const user = userEvent.setup();
+    const before = await fixture.listInventory('');
+    const dialog = await openImport(user);
+    await user.click(dialog.getByRole('button', { name: 'やめる' }));
+    await waitFor(() => expect(discard).toHaveBeenCalledWith('import-1', 1));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '在庫を取り込む' })).not.toBeInTheDocument(),
+    );
+    expect(await fixture.listInventory('')).toEqual(before);
+  });
+
   it('未反映の出力が無ければ、そう出す', async () => {
     const { user } = renderMaster();
     const dialog = await openImport(user);
@@ -381,26 +444,107 @@ describe('品番マスタ・在庫: 在庫の取り込み', () => {
   });
 });
 
-describe('品番マスタ・在庫: まだ使えない機能 (501。在庫の取り込みだけ)', () => {
-  const unavailable = () => Promise.reject(new UnavailableFeatureError());
-
+describe('品番マスタ・在庫: 在庫の取り込みを断られたとき', () => {
   function renderWith(overrides: Record<string, unknown>) {
     const fixture = createFixtureDataSource({ role: 'admin', now });
     renderApp({ path: '/master', dataSource: { ...fixture, ...overrides } });
-    return userEvent.setup();
+    return { user: userEvent.setup(), fixture };
   }
 
-  it('在庫の取り込みが使えなければ、ダイアログに「この機能はまだ使えません」と出す', async () => {
-    const user = renderWith({ createInventoryImport: unavailable });
+  async function chooseFile(user: ReturnType<typeof userEvent.setup>, name = 'stock.csv') {
     await masterTable();
     await user.click(screen.getByRole('button', { name: '在庫を取り込む' }));
     const dialog = within(await screen.findByRole('dialog', { name: '在庫を取り込む' }));
     await user.upload(
       dialog.getByLabelText('在庫表のファイル（CSV・Excel）'),
-      csvFile('品番,在庫数\nHB-M8-30,1', 'stock.csv'),
+      csvFile('品番,在庫数\nHB-M8-30,1', name),
     );
+    return dialog;
+  }
+
+  it.each([
+    ['unsupported_type', 'この形式のファイルは取り込めません'],
+    ['too_large', 'ファイルが大きすぎます（5MB まで）'],
+    ['too_many_rows', '行が多すぎます（20,000 行まで）'],
+    ['no_header', '見出しの行が見つかりません'],
+    ['empty', '取り込める行がありません'],
+  ] as const)('ファイルを断られた理由 %s を、日本語の文でダイアログに出す', async (code, text) => {
+    const { user } = renderWith({
+      createInventoryImport: () => Promise.reject(new ImportRejectedError(code)),
+    });
+    const dialog = await chooseFile(user);
     await user.click(dialog.getByRole('button', { name: '差分を見る' }));
-    expect(await dialog.findByRole('alert')).toHaveTextContent('この機能はまだ使えません');
+    expect(await dialog.findByRole('alert')).toHaveTextContent(text);
     expect(dialog.getByRole('button', { name: '差分を見る' })).toBeEnabled();
+  });
+
+  it('反映を 409 (version_conflict) で断られたら、その文を出し、差分の確認に残る', async () => {
+    const { user } = renderWith({
+      applyInventoryImport: () => Promise.reject(new ImportConflictError('version_conflict')),
+    });
+    const dialog = await chooseFile(user);
+    await user.click(dialog.getByRole('button', { name: '差分を見る' }));
+    await dialog.findByRole('table', { name: '在庫の差分' });
+    await user.click(dialog.getByRole('button', { name: '反映' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'ほかの人が先にこの取り込みを変えました',
+    );
+    expect(dialog.queryByText('在庫に反映しました')).not.toBeInTheDocument();
+  });
+
+  it('反映を 409 (invalid_state) で断られたら、反映済みか取り消し済みと出す', async () => {
+    const { user } = renderWith({
+      applyInventoryImport: () => Promise.reject(new ImportConflictError('invalid_state')),
+    });
+    const dialog = await chooseFile(user);
+    await user.click(dialog.getByRole('button', { name: '差分を見る' }));
+    await dialog.findByRole('table', { name: '在庫の差分' });
+    await user.click(dialog.getByRole('button', { name: '反映' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('選んだ CSV 出力がすでに反映済み');
+  });
+
+  it.each([
+    ['アップロード', 'createInventoryImport'],
+    ['反映', 'applyInventoryImport'],
+  ] as const)(
+    '%s が 5xx・通信の失敗でも、汎用の文を出し、未処理の拒否にしない',
+    async (_name, method) => {
+      const { user } = renderWith({
+        [method]: () => Promise.reject(new ApiError(503, null)),
+      });
+      const dialog = await chooseFile(user);
+      await user.click(dialog.getByRole('button', { name: '差分を見る' }));
+      if (method === 'applyInventoryImport') {
+        await dialog.findByRole('table', { name: '在庫の差分' });
+        await user.click(dialog.getByRole('button', { name: '反映' }));
+      }
+      expect(await dialog.findByRole('alert')).toHaveTextContent('取り込めませんでした');
+    },
+  );
+
+  it('知らない理由の 400 でも、空でない文を出す', async () => {
+    const { user } = renderWith({
+      createInventoryImport: () => Promise.reject(new ImportRejectedError('nope' as never)),
+    });
+    const dialog = await chooseFile(user);
+    await user.click(dialog.getByRole('button', { name: '差分を見る' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('取り込めませんでした');
+  });
+
+  it('行の誤り (422) は、直し方の文で出す', async () => {
+    const { user } = renderWith({
+      applyInventoryImport: () => Promise.reject(new InvalidRowsError([])),
+    });
+    const dialog = await chooseFile(user);
+    await user.click(dialog.getByRole('button', { name: '差分を見る' }));
+    await dialog.findByRole('table', { name: '在庫の差分' });
+    await user.click(dialog.getByRole('button', { name: '反映' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('反映できない行があります');
+  });
+
+  it('「まだ使えません」の文は出ない (在庫の取り込みはもう使える)', async () => {
+    renderMaster();
+    await masterTable();
+    expect(screen.queryByText('この機能はまだ使えません')).not.toBeInTheDocument();
   });
 });

@@ -59,6 +59,7 @@ function withProduct(line: Line, productId: string, products: readonly Product[]
     product_id: productId,
     product_code: product?.code ?? null,
     product_name: product?.name ?? null,
+    product_locked: false,
     allocated_quantity: line.quantity,
     allocation_outcome: 'allocated',
     candidates: [],

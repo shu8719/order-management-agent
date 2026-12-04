@@ -7,7 +7,9 @@ import {
   importReducer,
   initialImport,
 } from '../shared/domain/inventory-import';
-import { forbiddenMessageOf } from '../shared/ui/forbidden-message';
+import { ImportConflictError } from '../shared/data/data-source';
+import { importErrorMessageOf } from '../shared/ui/import-messages';
+import { useNow } from '../shared/time/clock-context';
 import { ImportReview } from './ImportReview';
 import './InventoryImportDialog.css';
 
@@ -41,15 +43,15 @@ function SelectStep({
   return (
     <>
       <p id={noteId} className="import-note">
-        CSV
-        は1行目を見出しにし、「品番,在庫数」の列にします。反映するまで、在庫も仮引当も変わりません。
+        CSV か
+        Excel（.xlsx）の在庫表を選びます。見出しの行にある「品番」「在庫数」の列を自動で探します（見出しが違うときは、設定で列の対応を決めます）。反映するまで、在庫も仮引当も変わりません。
       </p>
       <div className="import-field">
         <label htmlFor={inputId}>在庫表のファイル（CSV・Excel）</label>
         <input
           id={inputId}
           type="file"
-          accept=".csv,.xlsx,.xls,text/csv"
+          accept=".csv,.xlsx,text/csv"
           aria-invalid={missing}
           aria-describedby={missing ? `${noteId} ${errorId}` : noteId}
           onChange={(event) => onFile(event.currentTarget.files?.[0] ?? null)}
@@ -88,12 +90,13 @@ function ImportError({ message }: { message: string }) {
  */
 export function InventoryImportDialog({ ref, onClose, onApplied }: InventoryImportDialogProps) {
   const dataSource = useDataSource();
+  const now = useNow();
   const titleId = useId();
   const [state, dispatch] = useReducer(importReducer, initialImport);
   const [file, setFile] = useState<File | null>(null);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
-  // 断られたときの文 (役割が足りない・まだ使えない)
+  // 断られたときの文 (ファイル・409・行の誤り・役割が足りない)
   const [error, setError] = useState('');
   const [context, setContext] = useState<Context>({ products: [], exports: [] });
   const [formKey, setFormKey] = useState(0);
@@ -104,7 +107,7 @@ export function InventoryImportDialog({ ref, onClose, onApplied }: InventoryImpo
     try {
       await task();
     } catch (caught) {
-      setError(forbiddenMessageOf(caught));
+      setError(importErrorMessageOf(caught));
     } finally {
       setBusy(false);
     }
@@ -123,6 +126,19 @@ export function InventoryImportDialog({ ref, onClose, onApplied }: InventoryImpo
     }
   }
 
+  // 差分をやめる。下書きを取り消してから閉じる (もう反映済み・取り消し済みなら、そのまま閉じる)
+  function handleCancel() {
+    if (state.step !== 'review') return onClose();
+    void run(async () => {
+      try {
+        await dataSource.discardInventoryImport(state.draft.id, state.draft.version);
+      } catch (caught) {
+        if (!(caught instanceof ImportConflictError)) throw caught;
+      }
+      onClose();
+    });
+  }
+
   async function readFile() {
     setMissing(file === null);
     if (file === null) return;
@@ -136,7 +152,7 @@ export function InventoryImportDialog({ ref, onClose, onApplied }: InventoryImpo
         products,
         exports: status.exports.filter((e) => e.reflected_in_import_id === null),
       });
-      dispatch({ type: 'draft/received', draft });
+      dispatch({ type: 'draft/received', draft, now });
     });
   }
 
@@ -172,7 +188,12 @@ export function InventoryImportDialog({ ref, onClose, onApplied }: InventoryImpo
               dispatch={dispatch}
             />
             <div className="modal-dialog-actions">
-              <button type="button" className="button button-secondary" onClick={onClose}>
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={busy}
+                onClick={handleCancel}
+              >
                 やめる
               </button>
               <button
