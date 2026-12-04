@@ -379,6 +379,18 @@ def test_v1_settings_are_fixed() -> None:
     )
 
 
+def test_holdout_set_uses_another_seed_and_two_orders_per_customer() -> None:
+    """v1 に合わせ込みすぎていないかを確かめる組。v1 と別の seed、取引先10社に2枚ずつ。"""
+    holdout, v1 = make_set.SETS["v1-holdout"], make_set.SETS["v1"]
+    assert (holdout.seed, holdout.count, holdout.issue_from, holdout.per_customer) == (
+        20261206,
+        20,
+        date(2026, 11, 2),
+        2,
+    )
+    assert holdout.seed != v1.seed
+
+
 def test_manifest_check_detects_changed_files(tmp_path: Path) -> None:
     set_dir = tmp_path / "s"
     manifest = make_set.build(SMALL, set_dir=set_dir, font=None)

@@ -64,6 +64,7 @@ class M:
         name: str,
         *,
         unit_price: int | None = None,
+        unit: str = "個",
         vector: list[float] | None = None,
         tenant_id: UUID | None = None,
     ) -> UUID:
@@ -74,9 +75,15 @@ class M:
             return c.execute(
                 text(
                     "INSERT INTO products (tenant_id, code, name, unit, unit_price, kind)"
-                    " VALUES (:t, :c, :n, '個', :p, 'stock') RETURNING id"
+                    " VALUES (:t, :c, :n, :u, :p, 'stock') RETURNING id"
                 ),
-                {"t": tenant_id or self.world.tenant_id, "c": code, "n": name, "p": unit_price},
+                {
+                    "t": tenant_id or self.world.tenant_id,
+                    "c": code,
+                    "n": name,
+                    "u": unit,
+                    "p": unit_price,
+                },
             ).scalar_one()
 
     def criteria(self, **values: float) -> None:
@@ -125,10 +132,14 @@ class M:
 
     # ---- 注文 ----
 
-    def reach_matching(self, *lines: tuple[str | None, str, int | None, int | None]) -> None:
+    def reach_matching(
+        self,
+        *lines: tuple[str | None, str, int | None, int | None],
+        units: Sequence[str | None] | None = None,
+    ) -> None:
         """アップロードし、受付・読取（素通り）を済ませ、明細と取引先を入れて照合の task を待つ。
 
-        明細は (品番, 品名, 数量, 単価)。
+        明細は (品番, 品名, 数量, 単価)。単位は `units`（行ごと。省けばすべて「個」）。
         """
         w = self.world
         w.upload()
@@ -145,7 +156,7 @@ class M:
                     text(
                         "INSERT INTO order_lines (tenant_id, order_id, line_no, raw_code,"
                         " raw_name, quantity, unit, unit_price)"
-                        " VALUES (:t, :o, :n, :c, :name, :q, '個', :p)"
+                        " VALUES (:t, :o, :n, :c, :name, :q, :u, :p)"
                     ),
                     {
                         "t": w.tenant_id,
@@ -154,6 +165,7 @@ class M:
                         "c": code,
                         "name": name,
                         "q": qty,
+                        "u": units[n - 1] if units is not None else "個",
                         "p": price,
                     },
                 )
@@ -415,6 +427,79 @@ def test_two_exact_matches_go_to_vector_search(
     assert m.query_calls() == [[q]]
     assert m.lines()[0].product_id == chosen
     assert m.runs()[0].output["lines"][0]["method"] == "vector"
+
+
+# ---- 同じ品名の品番が2つ（評価の原因3） ----
+
+BOLT = "六角ボルト M8x30"
+
+
+def _same_name_pair(m: M) -> tuple[UUID, UUID]:
+    """同じ品名で単位・単価の違う品番2つ（本 12円・箱 1100円）。埋め込みは箱が少し上。"""
+    piece = m.product("P-1001", BOLT, unit="本", unit_price=12, vector=vec(0.802))
+    box = m.product("P-1013", BOLT, unit="箱", unit_price=1100, vector=vec(0.807, -1))
+    m.product("P-1008", "六角ボルト M10x30", unit="本", unit_price=20, vector=vec(0.765, 1, 2))
+    return piece, box
+
+
+@pytest.mark.parametrize(
+    ("unit", "price", "chosen"),
+    [("本", None, "P-1001"), ("箱", None, "P-1013"), ("本", 12, "P-1001"), ("箱", 1100, "P-1013")],
+)
+def test_same_name_products_are_told_apart_by_unit(
+    m: M, unit: str, price: int | None, chosen: str
+) -> None:
+    piece, box = _same_name_pair(m)
+    m.reach_matching((None, f" {BOLT} ", 10, price), units=[f"{unit} "])
+
+    assert m.world.deliver_next() == "committed"
+
+    assert m.world.order().review_reasons == []
+    [line] = m.lines()
+    assert line.product_id == {"P-1001": piece, "P-1013": box}[chosen]
+    assert [c["code"] for c in line.match_candidates] == [chosen]
+    assert m.runs()[0].output["lines"][0]["method"] == "name"
+    assert m.llm.embed_calls == []
+
+
+@pytest.mark.parametrize(
+    ("unit", "price"),
+    [
+        (None, None),  # 単位が読めていない
+        ("ケース", None),  # どちらの単位とも違う
+        ("本", 15),  # 単位は1つに合うが、単価がその品番と違う
+        ("本", 1100),  # 単価は箱に合うが、単位は本
+    ],
+    ids=["no_unit", "other_unit", "price_differs", "price_of_the_other"],
+)
+def test_same_name_products_not_told_apart_still_need_review(
+    m: M, unit: str | None, price: int | None
+) -> None:
+    _same_name_pair(m)
+    m.llm.add_vectors({query_text(None, BOLT): QUERY})
+    m.reach_matching((None, BOLT, 10, price), units=[unit])
+
+    assert m.world.deliver_next() == "committed"
+
+    order = m.world.order()
+    assert (order.stage, order.status) == ("matching", "needs_review")
+    assert order.review_reasons == [UNDECIDED_1]
+    [line] = m.lines()
+    assert line.product_id is None
+    assert _candidates(line) == [("P-1013", 0.807), ("P-1001", 0.802), ("P-1008", 0.765)]
+    assert m.runs()[0].output["lines"][0]["method"] == "undecided"
+
+
+def test_same_unit_on_both_same_name_products_still_needs_review(m: M) -> None:
+    m.product("P-1001", BOLT, unit="本", unit_price=12, vector=vec(0.802))
+    m.product("P-1013", BOLT, unit="本", unit_price=1100, vector=vec(0.807, -1))
+    m.llm.add_vectors({query_text(None, BOLT): QUERY})
+    m.reach_matching((None, BOLT, 10, None), units=["本"])
+
+    m.world.deliver_next()
+
+    assert m.world.order().review_reasons == [UNDECIDED_1]
+    assert m.lines()[0].product_id is None
 
 
 def test_low_similarity_needs_review(m: M) -> None:

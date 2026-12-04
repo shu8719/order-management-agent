@@ -1,7 +1,9 @@
 """照合係（設計書7.1）: 明細の品番・品名を品番マスタと照らし、品番を決める。
 
 1. 読み取った品番を正規化して、品番マスタの品番（同じく正規化）と1件だけ一致すれば決める。
-2. 次に品名を正規化して、品名と1件だけ一致すれば決める。
+2. 次に品名を正規化して、品名と1件だけ一致すれば決める。同じ品名の品番が2件以上あれば、そのうち
+   明細の単位（`normalize_name` で比べる）と、明細に単価があれば単価も同じ品番が1件だけのときに
+   決める（段4の評価の原因3。単位が読めない・合う品番が0件か2件以上なら、今までどおり次へ）。
 3. どちらでも決まらなければ「品番 品名」を埋め込み（`query`）、その会社の品番の埋め込みと
    cosine 類似度を比べる（索引は使わず、会社で絞って全件と比べる。設計書8.1）。上位3件を候補に
    し、1位が `review_criteria.match_similarity_min` 以上で、2位との差が
@@ -105,6 +107,7 @@ class _Line:
     raw_code: str | None
     raw_name: str
     quantity: int | None
+    unit: str | None
     unit_price: int | None
     locked: bool
     product_id: UUID | None
@@ -116,6 +119,7 @@ class _Product:
     code: str
     name: str
     unit_price: int | None
+    unit: str | None = None  # 検索の問い合わせの候補には要らない（単位で選ぶのは品名の一致だけ）
 
 
 @dataclass(frozen=True)
@@ -139,15 +143,32 @@ def _unique[K](index: dict[K, list[_Product]], key: K) -> _Product | None:
     return found[0] if len(found) == 1 else None
 
 
+def _by_unit(line: _Line, same_name: Sequence[_Product]) -> _Product | None:
+    """同じ品名の品番のうち、明細の単位（と、明細に単価があれば単価）が同じ品番が1件だけならそれ。"""
+    if line.unit is None or not (unit := normalize_name(line.unit)):
+        return None
+    fits = [
+        p
+        for p in same_name
+        if p.unit is not None
+        and normalize_name(p.unit) == unit
+        and (line.unit_price is None or p.unit_price == line.unit_price)
+    ]
+    return fits[0] if len(fits) == 1 else None
+
+
 def _exact(
     line: _Line, by_code: dict[str, list[_Product]], by_name: dict[str, list[_Product]]
 ) -> _Match | None:
-    """正規化した品番、次に品名で、1件だけ一致する品番。"""
+    """正規化した品番、次に品名で、1件だけ一致する品番。品名が2件以上と一致したら単位で選ぶ。"""
     code = normalize_code(line.raw_code or "")
     if code and (found := _unique(by_code, code)) is not None:
         return _Match("code", found.id, [_candidate(found, 1.0)])
     name = normalize_name(line.raw_name)
-    if name and (found := _unique(by_name, name)) is not None:
+    if name and (
+        (found := _unique(by_name, name)) is not None
+        or (found := _by_unit(line, by_name.get(name, []))) is not None
+    ):
         return _Match("name", found.id, [_candidate(found, 1.0)])
     return None
 
@@ -286,6 +307,7 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
                     ln.raw_code,
                     ln.raw_name,
                     ln.quantity,
+                    ln.unit,
                     ln.unit_price,
                     ln.product_locked,
                     ln.product_id,
@@ -297,11 +319,11 @@ def matching_handler(deps: "WorkerDeps", llm: Llm) -> StageHandler:
                 )
             ]
             products = {
-                row.id: _Product(row.id, row.code, row.name, row.unit_price)
+                row.id: _Product(row.id, row.code, row.name, row.unit_price, row.unit)
                 for row in session.execute(
-                    select(Product.id, Product.code, Product.name, Product.unit_price).where(
-                        Product.tenant_id == ctx.tenant_id
-                    )
+                    select(
+                        Product.id, Product.code, Product.name, Product.unit_price, Product.unit
+                    ).where(Product.tenant_id == ctx.tenant_id)
                 )
             }
 

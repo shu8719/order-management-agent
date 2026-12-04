@@ -63,6 +63,9 @@ class SetConfig:
 
 SETS: dict[str, SetConfig] = {
     "v1": SetConfig(seed=20261205, count=50, issue_from=date(2026, 11, 2), per_customer=5),
+    # v1 に合わせ込みすぎていないかを確かめる組（段4の Task 6）。v1 と別の seed で、
+    # 取引先10社に2枚ずつ
+    "v1-holdout": SetConfig(seed=20261206, count=20, issue_from=date(2026, 11, 2), per_customer=2),
 }
 
 

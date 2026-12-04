@@ -14,7 +14,7 @@ import pytest
 from PIL import Image, ImageDraw
 from test_eval_score import REPO, g_line, result, stage_run, t_line, truth
 
-from juhacchu.pipeline import extraction, matching
+from juhacchu.pipeline import matching
 
 sys.path.insert(0, str(REPO / "data" / "eval"))
 
@@ -87,7 +87,7 @@ def small_run() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     - 0001: 2行目の照合の1位が誤り（0.82 対 0.80）。3行目は品名が読めず対応づかない（採点の外れ）
     - 0002: 1行目の照合の1位は正しいが、差 0.03 で決めきれない
     - 0003: 注文番号の確信度 0.9（値は正しい）
-    - 0004: 印字の無い品番に確信度 0（読取で止まる不具合）
+    - 0004: 印字の無い品番に確信度 0（値が無いので読取は止めない。品名で照合して決まる）
     - 0005: 1行目の数量の読み違い（確信度 0.9）
     - 0006: 誤りも低い確信度も無い
     """
@@ -158,8 +158,8 @@ def small_run() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
 
     t = truth("order-0004.pdf", [bolt, bearing])
     got = [
-        g_line(1, "六角ボルト M8x30", "P-1001", price=None),
-        g_line(2, "ベアリング 6204ZZ", None, price=None),
+        g_line(1, "六角ボルト M8x30", "P-1001", price=None, product="P-1001"),
+        g_line(2, "ベアリング 6204ZZ", None, price=None, product="P-2001"),
     ]
     truths.append(t)
     results.append(
@@ -167,9 +167,8 @@ def small_run() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             t,
             got,
             raw=raw_of(got, {(2, "raw_code"): 0.0}),
-            match=None,
-            final=("extraction", "needs_review"),
-            reasons=[extraction.LOW_CONFIDENCE.format(subject="2行目の品番")],
+            match=matching_run(("code", [("P-1001", 1.0)]), ("name", [("P-2001", 1.0)])),
+            final=("done", "awaiting_approval"),
         )
     )
 
@@ -228,9 +227,10 @@ def test_tune_table_from_recorded_scores() -> None:
     # 今の基準での試算は、記録の止まった段階と合う
     assert t.mismatches == []
     now = _row(t.confidence_rows, 0.85, 0.5, 0.05)
-    assert (now.orders, now.stopped, now.unknown) == (6, 3, 0)
-    assert now.stopped_by == {"extraction": 1, "matching": 2}
-    assert now.bug_only == 1  # 0004: 印字の無い品番への指摘だけで止まる（基準の効き目ではない）
+    assert (now.orders, now.stopped, now.unknown) == (6, 2, 0)
+    assert now.stopped_by == {"matching": 2}
+    # 0004: 印字の無い品番（値が無い）は、確信度 0 でも、どの基準でも指摘しない
+    assert now.bug_only == 0
     # 読取の誤り: 0005 の数量（見逃し）。対応づけの外れ（0001 の3行目の品名・品番・数量・単位）は
     # 「すべて」にだけ入る
     assert now.errors[("extraction", "aligned")] == (0, 1)
@@ -243,17 +243,17 @@ def test_tune_table_from_recorded_scores() -> None:
     assert now.miss("matching", "all") == 0.5
 
     strict = _row(t.confidence_rows, 0.95, 0.5, 0.05)
-    assert strict.stopped == 5  # 0003・0005 も読取で止まる
+    assert strict.stopped == 4  # 0003・0005 も読取で止まる（0004 は止まらない）
     assert strict.errors[("extraction", "aligned")] == (1, 1)
     assert strict.errors[("matching", "aligned")] == (1, 1)  # 0001 は照合まで進んで知らせる
 
     # 差 0.03: 0002 は決まり（止まらない）、0001 の2行目（差 0.02）は決めずに知らせる
     loose = _row(t.matching_rows, 0.85, 0.5, 0.03)
-    assert (loose.stopped, loose.errors[("matching", "aligned")]) == (2, (1, 1))
+    assert (loose.stopped, loose.errors[("matching", "aligned")]) == (1, (1, 1))
     # 差 0.02: 0001 の2行目も誤った品番に決まる（見逃し）
     looser = _row(t.matching_rows, 0.85, 0.5, 0.02)
-    assert (looser.stopped, looser.errors[("matching", "aligned")]) == (1, (0, 1))
-    assert _row(t.matching_rows, 0.85, 0.8, 0.03).stopped == 2
+    assert (looser.stopped, looser.errors[("matching", "aligned")]) == (0, (0, 1))
+    assert _row(t.matching_rows, 0.85, 0.8, 0.03).stopped == 1
 
     # 1.0 はすべての注文を止める（見逃しは 0 でも、確かめる意味が無いので推奨しない）
     everything = _row(t.confidence_rows, 1.0, 0.5, 0.05)
@@ -265,10 +265,10 @@ def test_tune_table_from_recorded_scores() -> None:
     assert t.matching_pick is not None
     assert t.matching_pick.criteria == tune.Criteria(0.85, 0.5, 0.03)
     assert t.joint.criteria == tune.Criteria(0.95, 0.5, 0.03)
-    assert t.joint.stopped == 4  # 0001（照合）・0003・0004・0005（読取）
+    assert t.joint.stopped == 3  # 0001（照合）・0003・0005（読取）
 
     md = tune.render(t, run={"set": "v1", "label": "toy", "dir": "x"}, skew=None)
-    assert "| 0.85（今の値） | 3/6（50.0%） |" in md
+    assert "| 0.85（今の値） | 2/6（33.3%） |" in md
     assert "印字の無い項目への指摘だけ" in md
 
 
