@@ -154,6 +154,8 @@ export function OfficeRoom({
           <button
             type="button"
             className="room-art room-pause"
+            aria-label="動きを止める"
+            title="動きを止める"
             aria-pressed={pausedByUser}
             onClick={togglePaused}
           >
@@ -168,7 +170,6 @@ export function OfficeRoom({
             >
               <path d="M5 3v10M11 3v10" />
             </svg>
-            <span>動きを止める</span>
           </button>
         </div>
       </div>

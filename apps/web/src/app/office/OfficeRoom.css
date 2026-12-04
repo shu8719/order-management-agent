@@ -151,18 +151,17 @@
     inset-block-start: var(--s-space-layout-xs);
     inset-inline-end: var(--s-space-layout-xs);
     z-index: 6;
-    display: flex;
-    align-items: center;
-    gap: var(--s-space-layout-xs);
-    min-block-size: 44px;
-    padding-inline: var(--s-space-layout-sm);
+
+    /* II の印だけのボタン。名前は aria-label (と title) で持つ */
+    display: grid;
+    place-items: center;
+    inline-size: 44px;
+    block-size: 44px;
+    padding: 0;
     border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-sm);
     background-color: var(--s-color-surface-base);
     color: var(--s-color-text-primary);
-    font: inherit;
-    font-size: var(--s-font-size-sm);
-    font-weight: var(--s-font-weight-bold);
     box-shadow: var(--s-shadow-hard-sm);
     cursor: pointer;
   }

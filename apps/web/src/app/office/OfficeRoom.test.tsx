@@ -258,4 +258,20 @@ describe('OfficeRoom', () => {
     expect(container.querySelectorAll('[data-alert]')).toHaveLength(1);
     expect(container.querySelector('[data-paused="true"]')).not.toBeNull();
   });
+
+  it('「動きを止める」は II の印だけを見せ、名前は読み上げ用に持つ', () => {
+    render(
+      <OfficeRoom
+        agents={agentIds.map((agent) => agentState(agent, 'idle'))}
+        manager={manager}
+        onSelectAgent={vi.fn()}
+        onSelectManager={vi.fn()}
+        summaries={[]}
+        dark={false}
+      />,
+    );
+    const pause = screen.getByRole('button', { name: '動きを止める' });
+    expect(pause).toHaveTextContent(/^$/);
+    expect(pause.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
 });
