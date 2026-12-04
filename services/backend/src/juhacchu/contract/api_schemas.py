@@ -373,8 +373,12 @@ class DiscardImportRequest(BaseModel):
 
 
 class ApplyImportRequest(BaseModel):
+    """反映の体。`rows` は品番 code と `new` だけを見る（`product_id`・`current`・`unchanged` は
+    サーバーが決め直す）。`as_of` が無ければ今。時刻帯の無い日時は日本時間として読む。"""
+
+    version: int
     rows: list[InventoryDiffRow]
-    as_of: date
+    as_of: datetime | None = None
     reflected_export_ids: list[UUID]
 
 

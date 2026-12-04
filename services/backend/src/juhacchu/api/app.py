@@ -1,7 +1,7 @@
 import logging
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, NoReturn
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile
@@ -79,10 +79,6 @@ class ApiDeps:
 Viewer = Annotated[Principal, Depends(require_role("viewer"))]
 Approver = Annotated[Principal, Depends(require_role("approver"))]
 Admin = Annotated[Principal, Depends(require_role("admin"))]
-
-
-def _not_implemented() -> NoReturn:
-    raise HTTPException(status_code=501, detail="not implemented")
 
 
 def _error(status_code: int, code: str, message: str) -> JSONResponse:
@@ -457,11 +453,29 @@ def create_api(deps: ApiDeps) -> FastAPI:
             body_out = ConflictResponse(code=e.code, current_version=e.current_version)
             return JSONResponse(status_code=409, content=body_out.model_dump())
 
-    @app.post("/inventory/imports/{import_id}/apply", response_model=InventoryImportDraft)
-    def apply_inventory_import(
+    @app.post(
+        "/inventory/imports/{import_id}/apply",
+        response_model=InventoryImportDraft,
+        responses={**_CONFLICT, **_ROW_ERRORS},
+    )
+    def apply_inventory_import(  # pyright: ignore[reportUnusedFunction]
         principal: Admin, import_id: UUID, body: ApplyImportRequest
-    ) -> InventoryImportDraft:  # pyright: ignore[reportUnusedFunction]
-        _not_implemented()
+    ) -> InventoryImportDraft | JSONResponse:
+        try:
+            with tenant_session(_engine(), principal.tenant_id) as session:
+                return inventory_imports.apply(
+                    session,
+                    principal.tenant_id,
+                    import_id,
+                    body,
+                    uid=principal.uid,
+                    now=deps.clock.now(),
+                )
+        except inventory_imports.ImportNotFound:
+            raise HTTPException(status_code=404, detail="not found") from None
+        except inventory_imports.ImportConflict as e:
+            body_out = ConflictResponse(code=e.code, current_version=e.current_version)
+            return JSONResponse(status_code=409, content=body_out.model_dump())
 
     @app.get("/settings", response_model=TenantSettings)
     def get_settings(principal: Viewer) -> TenantSettings:  # pyright: ignore[reportUnusedFunction]

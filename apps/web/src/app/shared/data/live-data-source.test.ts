@@ -626,6 +626,7 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
       () => source.createInventoryImport(file),
       () =>
         source.applyInventoryImport('i1', {
+          version: 1,
           as_of: '2026-12-02',
           reflected_export_ids: [],
           rows: [],

@@ -84,6 +84,7 @@ export function importReducer(state: ImportState, action: ImportAction): ImportS
 /** 反映のリクエスト (直した差分と、選んだ CSV 出力)。 */
 export function applyRequestOf(state: Extract<ImportState, { step: 'review' }>): ApplyRequest {
   return {
+    version: state.draft.version,
     as_of: state.asOf,
     rows: [...state.rows],
     reflected_export_ids: [...state.reflectedExportIds],

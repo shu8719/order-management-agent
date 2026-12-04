@@ -122,11 +122,13 @@ export async function readInventoryFile(file: File): Promise<string> {
   return isExcel(file.name) ? excelSample : file.text();
 }
 
-/** 反映する。在庫数を置き換え、反映済みの CSV 出力に入っていた分だけ仮引当を減らす。 */
+/** 反映する。在庫数を置き換え、反映済みの CSV 出力に入っていた分だけ仮引当を減らす。
+ * 時点 (`as_of`) が無ければ `asOf` (今日) にする。 */
 export function applyStock(
   stock: ReadonlyMap<string, StockState>,
   request: ApplyImportRequest,
   releasedByProduct: ReadonlyMap<string, number>,
+  asOf: string,
 ): Map<string, StockState> {
   const next = new Map(stock);
   const update = (productId: string | null, change: (state: StockState) => StockState) => {
@@ -134,7 +136,7 @@ export function applyStock(
     if (productId !== null && state) next.set(productId, change(state));
   };
   for (const row of request.rows) {
-    update(row.product_id, (state) => ({ ...state, onHand: row.new, asOf: request.as_of }));
+    update(row.product_id, (state) => ({ ...state, onHand: row.new, asOf: request.as_of ?? asOf }));
   }
   for (const [productId, released] of releasedByProduct) {
     update(productId, (state) => ({

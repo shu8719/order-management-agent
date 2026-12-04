@@ -143,17 +143,20 @@ export function createMasterStore(context: MasterContext): MasterMethods {
     applyInventoryImport: async (id, request) => {
       const draft = drafts.get(id);
       if (!draft || draft.status !== 'draft') throw new Error(`取り込み ${id} は反映できない`);
+      const asOf = request.as_of ?? today(context.now()).toString();
       stock = applyStock(
         stock,
         request,
         releasedByProduct(context.exportedLines(request.reflected_export_ids)),
+        asOf,
       );
       context.markReflected(request.reflected_export_ids, id);
       const applied = {
         ...draft,
         rows: [...request.rows],
-        as_of: request.as_of,
+        as_of: asOf,
         status: 'applied' as const,
+        version: draft.version + 1,
       };
       drafts.set(id, applied);
       return applied;

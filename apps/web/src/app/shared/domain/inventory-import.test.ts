@@ -65,6 +65,7 @@ describe('在庫の取り込みの手順 (ファイル選択 → 差分の確認
     state = importReducer(state, { type: 'export/toggled', exportId: 'e1', checked: true });
     if (state.step !== 'review') throw new Error();
     expect(applyRequestOf(state)).toEqual({
+      version: 1,
       as_of: '2026-12-02',
       rows: [
         { product_id: 'p1', product_code: 'HB-M8-30', current: 120, new: 300, unchanged: false },

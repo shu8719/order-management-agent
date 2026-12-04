@@ -101,6 +101,7 @@ describe('架空データ版の入口: 在庫の取り込み', () => {
     const draft = await source.createInventoryImport(csvFile(stockCsv));
     expect((await source.listInventory('HB-M8-30'))[0]).toEqual(before);
     await source.applyInventoryImport(draft.id, {
+      version: draft.version,
       as_of: '2026-12-02',
       rows: draft.rows,
       reflected_export_ids: [],
@@ -127,6 +128,7 @@ describe('架空データ版の入口: 在庫の取り込み', () => {
     )!.provisional!;
     const draft = await source.createInventoryImport(csvFile('品番,在庫数\nHB-M8-30,1'));
     await source.applyInventoryImport(draft.id, {
+      version: draft.version,
       as_of: '2026-12-02',
       rows: draft.rows,
       reflected_export_ids: [exported.id],

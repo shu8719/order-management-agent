@@ -371,17 +371,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** ApplyImportRequest */
+        /**
+         * ApplyImportRequest
+         * @description 反映の体。`rows` は品番 code と `new` だけを見る（`product_id`・`current`・`unchanged` は
+         *     サーバーが決め直す）。`as_of` が無ければ今。時刻帯の無い日時は日本時間として読む。
+         */
         ApplyImportRequest: {
-            /**
-             * As Of
-             * Format: date
-             */
-            as_of: string;
+            /** As Of */
+            as_of?: string | null;
             /** Reflected Export Ids */
             reflected_export_ids: string[];
             /** Rows */
             rows: components["schemas"]["InventoryDiffRow"][];
+            /** Version */
+            version: number;
         };
         /** ApproveRequest */
         ApproveRequest: {
@@ -1517,13 +1520,22 @@ export interface operations {
                     "application/json": components["schemas"]["InventoryImportDraft"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["RowErrorsOut"];
                 };
             };
         };

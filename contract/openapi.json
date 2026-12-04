@@ -2,11 +2,19 @@
   "components": {
     "schemas": {
       "ApplyImportRequest": {
+        "description": "反映の体。`rows` は品番 code と `new` だけを見る（`product_id`・`current`・`unchanged` は\nサーバーが決め直す）。`as_of` が無ければ今。時刻帯の無い日時は日本時間として読む。",
         "properties": {
           "as_of": {
-            "format": "date",
-            "title": "As Of",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
           },
           "reflected_export_ids": {
             "items": {
@@ -22,11 +30,15 @@
             },
             "title": "Rows",
             "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
+          "version",
           "rows",
-          "as_of",
           "reflected_export_ids"
         ],
         "title": "ApplyImportRequest",
@@ -2518,15 +2530,25 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RowErrorsOut"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "security": [
