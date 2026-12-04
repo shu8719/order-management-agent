@@ -83,6 +83,16 @@ describe('「!」の位置', () => {
     expect(box[1] + box[3]).toBeLessThanOrEqual(roomSize.height);
     for (const bubble of bubbles) expect(overlaps(box, bubble.box)).toBe(false);
     for (const pc of pcs) expect(overlaps(box, pc)).toBe(false);
+    for (const desk of ids) {
+      for (let index = 0; index < paperLimit; index += 1) {
+        const spot = paperSpot(desk, index);
+        expect(
+          overlaps(box, [spot.left, spot.top, paperArt.width, paperArt.height]),
+          `${id} の「!」と ${desk} の ${index + 1} 枚目の紙`,
+        ).toBe(false);
+      }
+      expect(overlaps(box, tagBox(desk)), `${id} の「!」と ${desk} の札`).toBe(false);
+    }
   });
 
   it.each(ids)('%s: 本人の顔の位置の近く (人の枠の横) にある', (id) => {

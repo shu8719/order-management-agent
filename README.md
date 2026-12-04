@@ -137,4 +137,4 @@ make check
 
 ## ライセンス
 
-MIT（[LICENSE](LICENSE)）。画面の開発の仕組みの一部は、MIT ライセンスのハーネスを元にしています（著作権表示は LICENSE に残しています）。
+MIT（[LICENSE](LICENSE)）。画面の開発の仕組みの一部は、MIT ライセンスのハーネスを元にしています。AI オフィスのドット絵は、pixel-agents（MIT）の素材から組み立て、その人物の絵のもとは Metro City by JIK-A-4（CC0）です。どちらも著作権表示と許諾文は LICENSE に残し、画面にも [許諾文](apps/web/public/licenses/pixel-agents.txt) へのリンクを出しています。

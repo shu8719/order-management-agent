@@ -49,7 +49,7 @@
     block-size: var(--art-h);
     max-inline-size: none;
 
-    /* 絵は 2 コマの横並び (128×64 ×2)。枠 (64×128) に 1 コマ目だけを見せる。object-position のずらしでコマを変える */
+    /* 絵は 64×128 の 2 コマの横並び (128×128)。枠 (64×128) に 1 コマ目だけを見せる。object-position のずらしでコマを変える */
     object-fit: none;
     object-position: 0 0;
   }
@@ -193,7 +193,7 @@
 
   @keyframes room-type {
     to {
-      object-position: -128px 0;
+      object-position: calc(-2 * var(--art-w)) 0;
     }
   }
 

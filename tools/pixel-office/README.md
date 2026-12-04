@@ -15,6 +15,7 @@ uv run --with pillow python -I tools/pixel-office/build.py --preview  # 承認�
 - 書き出すもの: `room-back-{day,night}.png`（部屋の奥。人の後ろのものすべて。不透明）、`room-front-{day,night}.png`（部屋の手前。人の前に来る机の縁・パソコン・椅子の背もたれだけの透明の重ね）、`crew-<id>-seat.png`（部屋の中の座った姿。タイピングの 2 コマの横並び）、`crew-<id>-portrait.png`（正面向きの立ち姿、3 倍。カードと確認画面に使う）、`paper.png`、`layout.json`。
 - `--check` で確かめること: 16 色（SWEETIE 16）以外の色と半透明の画素が無い。奥＋人（1 コマ目）＋手前を重ねると、見本 `docs/superpowers/plans/pixel-office-v2-preview/room-day.png`・`room-night.png` と画素単位で同じ。`layout.json` に必須の項目があり、見本の `layout.json` と同じ値。画像の大きさが `layout.json` のとおり。
 - 見本の `--preview` は、人も焼き込んだ部屋の絵・注記付きの絵・`layout.json` を書き直す。部屋の絵を変えたら、見た目を確かめてから `--preview` で見本も書き直し、`--check` を通す。
+- `--check` は、`build.py` が今組み立てる絵と `layout.json` (メモリ上＝一時フォルダ) を、書き出し済みのファイルと 1 バイトずつ比べ、ずれがあれば失敗する。何も書き換えない。見本の `room-day-annotated.png` の注記の字は macOS のフォントを使うので、他の環境では同じ絵にならず、`--check` の対象外。
 - `layout.json` は prettier の書式で書き出す（`apps/web` の `pnpm format:check` に掛からない）。
 
 ### 層の分け方
@@ -30,7 +31,7 @@ uv run --with pillow python -I tools/pixel-office/build.py --preview  # 承認�
 
 - リポジトリ: https://github.com/pixel-agents-hq/pixel-agents （`main` のコミット `4dd14d612fd37d89ffbbc977959f572395c4eec8`）
 - ライセンス: MIT。`Copyright (c) 2026 Pablo De Lucca`。全文は `LICENSE-pixel-agents.txt`。
-- `gh api "repos/pixel-agents-hq/pixel-agents/contents/<path>"` で PNG と JSON だけを取り、使うものだけを `sources/` に置いた。`sources/` の下の道筋は元のリポジトリと同じ（例: `sources/webview-ui/public/assets/furniture/DESK/DESK_FRONT.png` は元の `webview-ui/public/assets/furniture/DESK/DESK_FRONT.png`）。pixel-agents のコードは実行していない。
+- `gh api "repos/pixel-agents-hq/pixel-agents/contents/<path>"` で PNG と JSON だけを取り、使うものだけを `sources/` に置いた。`sources/` の下の道筋は元のリポジトリと同じ（例: `sources/webview-ui/public/assets/furniture/DESK/DESK_FRONT.png` は元の `webview-ui/public/assets/furniture/DESK/DESK_FRONT.png`）。pixel-agents のコードは実行していない。`sources/` の `manifest.json` は元のリポジトリの付属情報として置いてあるだけで、`build.py` は読まない（寸法や色は `build.py` に書いてある）。
 
 取ったファイル:
 

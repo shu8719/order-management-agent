@@ -13,7 +13,7 @@
 | --- | --- |
 | `room-day.png` | 昼（Light）。**768×624**。16px タイル、原寸 192×156 を整数 4 倍（最近傍）に拡大 |
 | `room-night.png` | 夜（Dark）。同じ配置で、部屋を暗くし、窓は夜景、モニターと課長の卓上ライトが光る |
-| `room-day-annotated.png` | 吹き出しの領域（赤枠）、人物の見えている範囲（緑枠）、PC（水色の枠と中心線）、席の名前、紙の置き場（黄色）、課長席、一時停止ボタンの領域。きれいな絵には枠を描いていません |
+| `room-day-annotated.png`（注記の字は macOS のフォントを使うので、他の環境では同じ絵にならない。`--check` の対象外） | 吹き出しの領域（赤枠）、人物の見えている範囲（緑枠）、PC（水色の枠と中心線）、席の名前、紙の置き場（黄色）、課長席、一時停止ボタンの領域。きれいな絵には枠を描いていません |
 | `layout.json` | 768×624 の座標（CSS px、左上原点、`[x, y, w, h]`）。`canvas`（幅・**高さ 624**・倍率 4）、`bubble_size`、`pause_button`、人物ごとの `sprite_visible`（見えている範囲）、`sprite_frame`（16×32 のコマの 4 倍＝64×128 の枠。下半分は机に隠れる）、`bubble`（`box`、しっぽの向き `tail.direction`（`down` / `up`）と辺 `tail.edge` と位置 `tail.x`、指す先 `anchor`）、`seat`（座った姿の画像と位置）、`portrait`（正面の顔と、42×36 の窓の `faceLeft`・`faceTop`）、`desk`、`pc`（`box`、`center_x`、向き）、`paper_spot`（24×32＝紙 6×8 の 4 倍） |
 
 ## 配置
@@ -103,7 +103,7 @@ pixel-agents の着せ替えと同じく、どの部品も 128×96 のシート�
 
 ## ライセンス
 
-- **pixel-agents:** MIT License。`Copyright (c) 2026 Pablo De Lucca`。家具・床・人物の部品を含め、リポジトリ全体が MIT（家具や床について別の出典やライセンスの表記は見当たらない）。この絵を使うときは、MIT の著作権表示と許諾文を一緒に置く。
+- **pixel-agents:** MIT License。`Copyright (c) 2026 Pablo De Lucca`。家具・床・人物の部品を含め、リポジトリ全体が MIT（家具や床について別の出典やライセンスの表記は見当たらない）。この絵を使うときは、MIT の著作権表示と許諾文を一緒に置く（全文: `tools/pixel-office/LICENSE-pixel-agents.txt`、リポジトリの `LICENSE`、アプリに同梱の `apps/web/public/licenses/pixel-agents.txt`）。
 - **人物の絵の元（JIK-A-4「MetroCity - Free Top Down Character Pack」 https://jik-a-4.itch.io/metrocity-free-topdown-character-pack ）:** pixel-agents の README に「The pixel art is based on the amazing work of JIK-A-4, Metro City」とある。itch.io のページ（2026-12-04 に確認）の記載:
   - 本文: 「This is a completely free asset pack for top down games.」「You can use it as you wish.」「Credits are not necessary but would be appreciated.」
   - More information の「Asset license」: 「Creative Commons Zero v1.0 Universal」（CC0）

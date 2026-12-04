@@ -1,7 +1,7 @@
 """Build the AI office pixel art (island office) from pixel-agents assets.
 
     uv run --with pillow python -I tools/pixel-office/build.py            # write apps/web/src/assets/office/
-    uv run --with pillow python -I tools/pixel-office/build.py --check    # verify the written files
+    uv run --with pillow python -I tools/pixel-office/build.py --check    # verify the written files (and that build.py still builds them byte for byte)
     uv run --with pillow python -I tools/pixel-office/build.py --preview  # rewrite the approved preview
 
 Only PNG/JSON data from pixel-agents (MIT) is read (tools/pixel-office/sources/); none of its code is run.
@@ -10,6 +10,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 
 from PIL import Image, ImageDraw
 
@@ -33,9 +34,6 @@ FUR = os.path.join(ASSETS, 'furniture')
 W, H, S = 192, 156, 4
 
 # ---------------------------------------------------------------- palette
-PAL_HEX = ['1a1c2c', '5d275d', 'b13e53', 'ef7d57', 'ffcd75', 'a7f070', '38b764', '257179',
-           '29366f', '3b5dc9', '41a6f6', '73eff7', 'f4f4f4', '94b0c2', '566c86', '333c57']
-PAL = [tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) for h in PAL_HEX]
 C = {h: p for h, p in zip(PAL_HEX, PAL)}
 INK, PLUM, RED, ORANGE, YELLOW, LIME, GREEN, TEAL = (C[h] for h in PAL_HEX[:8])
 NAVY, BLUE, SKY, CYAN, WHITE, LGRAY, GRAY, DGRAY = (C[h] for h in PAL_HEX[8:])
@@ -368,7 +366,6 @@ THEMES = {
 
 WALL_H = 32
 ISLAND_X, DESK_W = 48, 48
-ISLAND_W = 2 * DESK_W
 DESK_D = 20                     # depth of one desk top
 I_TOP = 66                      # island top y
 ISLAND_BOTTOM = I_TOP + 2 * DESK_D
@@ -477,16 +474,6 @@ def paper_sprite():
         'kwggwk',
         'kkkkkk'], {'k': DGRAY, 'w': WHITE, 'g': LGRAY})
 
-
-WALL_H = 32
-ISLAND_X, DESK_W = 48, 48
-DESK_D = 20                     # depth of one desk top
-I_TOP = 66                      # island top y
-ISLAND_BOTTOM = I_TOP + 2 * DESK_D
-SEAT_X = {'intake': 72, 'extraction': 120, 'allocation': 72, 'matching': 120}
-MGR_X = 96
-MGR_DESK_Y = 42
-MGR_DESK_W, MGR_DESK_D = 32, 14
 
 FACING = {'manager': 'down', 'intake': 'down', 'extraction': 'down',
           'allocation': 'up', 'matching': 'up', 'reply': 'right'}
@@ -865,22 +852,22 @@ def write_json(path, obj):
         f.write(dump_json(obj) + '\n')
 
 
-def build_app():
-    os.makedirs(OUT_APP, exist_ok=True)
+def build_app(out=OUT_APP):
+    os.makedirs(out, exist_ok=True)
     for th in ('day', 'night'):
         _, back, front = split_layers(th)
-        to_image(back).save(os.path.join(OUT_APP, f'room-back-{th}.png'), optimize=True)
-        to_image(front).save(os.path.join(OUT_APP, f'room-front-{th}.png'), optimize=True)
+        to_image(back).save(os.path.join(out, f'room-back-{th}.png'), optimize=True)
+        to_image(front).save(os.path.join(out, f'room-front-{th}.png'), optimize=True)
     for cid in CREW_IDS:
         frames, _ = crew_frames(cid)
         strip = Image.new('RGBA', (FRAME_W * S * len(frames), FRAME_H * S), (0, 0, 0, 0))
         for i, sp in enumerate(frames):
             strip.alpha_composite(sprite_image(sp, S), (i * FRAME_W * S, 0))
-        strip.save(os.path.join(OUT_APP, f'crew-{cid}-seat.png'), optimize=True)
+        strip.save(os.path.join(out, f'crew-{cid}-seat.png'), optimize=True)
         trimmed, _ = portrait(cid)
-        sprite_image(trimmed, PORTRAIT_SCALE).save(os.path.join(OUT_APP, f'crew-{cid}-portrait.png'), optimize=True)
-    sprite_image(paper_sprite(), S).save(os.path.join(OUT_APP, 'paper.png'), optimize=True)
-    write_json(os.path.join(OUT_APP, 'layout.json'), build_layout())
+        sprite_image(trimmed, PORTRAIT_SCALE).save(os.path.join(out, f'crew-{cid}-portrait.png'), optimize=True)
+    sprite_image(paper_sprite(), S).save(os.path.join(out, 'paper.png'), optimize=True)
+    write_json(os.path.join(out, 'layout.json'), build_layout())
 
 
 def build_preview():
@@ -958,6 +945,19 @@ def check():
         if not cond:
             problems.append(msg)
         return cond
+
+    # build.py and the committed files must not have drifted: rebuild in memory (a temp dir) and compare bytes
+    with tempfile.TemporaryDirectory() as tmp:
+        build_app(tmp)
+        for name in sorted(os.listdir(tmp)):
+            committed = os.path.join(OUT_APP, name)
+            if not need(os.path.exists(committed), f'drift: {name} is built but not committed'):
+                continue
+            with open(os.path.join(tmp, name), 'rb') as f1, open(committed, 'rb') as f2:
+                need(f1.read() == f2.read(), f'drift: {name} differs from what build.py builds')
+        for name in sorted(os.listdir(OUT_APP)):
+            if name.endswith(('.png', '.json')):
+                need(os.path.exists(os.path.join(tmp, name)), f'drift: {name} is committed but not built')
 
     layout_path = os.path.join(OUT_APP, 'layout.json')
     if not need(os.path.exists(layout_path), f'missing {layout_path}'):
