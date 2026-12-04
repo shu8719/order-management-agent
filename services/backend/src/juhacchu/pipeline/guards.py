@@ -7,6 +7,7 @@
 手がかりが足りなければ何も言わない（重複だけは手がかりの数に関わらず見る）。
 """
 
+import unicodedata
 from collections.abc import Sequence
 
 # 注文番号の形・単価の有無を見るのに要る、確定した注文の数の下限
@@ -29,8 +30,8 @@ def _shape_char(c: str) -> str:
 
 def order_number_shape(s: str) -> str:
     """注文番号の形: 数字は 9、英大文字は A、英小文字は a、かな・漢字は あ、記号と空白はそのまま。
-    連続はまとめない（桁数の違いも形の違いとして見るため）。"""
-    return "".join(_shape_char(c) for c in s)
+    連続はまとめない（桁数の違いも形の違いとして見るため）。先に NFKC で全角・半角をそろえる。"""
+    return "".join(_shape_char(c) for c in unicodedata.normalize("NFKC", s))
 
 
 def order_number_reasons(
@@ -65,11 +66,11 @@ def duplicate_order_number_reasons(
 
     今回の注文自体と差し戻した注文は、呼ぶ側が除いて渡す。
     """
-    number = (current or "").strip()
+    number = unicodedata.normalize("NFKC", (current or "").strip())
     if not number:
         return []
     for other, receipt_no in existing:
-        if other.strip() == number:
+        if unicodedata.normalize("NFKC", other.strip()) == number:
             return [
                 f"この取引先から同じ注文番号の注文（#{receipt_no}）がすでにあります。"
                 "重複していないか確かめてください。"

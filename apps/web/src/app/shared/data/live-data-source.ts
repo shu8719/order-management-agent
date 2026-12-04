@@ -145,10 +145,21 @@ function rowsError(error: ApiError): Error {
   return new InvalidRowsError(detail.map(rowFieldErrorOf));
 }
 
+const importRejectCodes: ReadonlySet<string> = new Set<ImportRejectCode>([
+  'unsupported_type',
+  'too_large',
+  'too_many_rows',
+  'no_header',
+  'empty',
+]);
+
 /** 在庫表のファイルを断る 400 は ImportRejectedError (code は ImportRejectedResponse.code) */
 function importRejectedError(error: ApiError): Error {
   const code = error.status === 400 ? errorCodeOf(error.body) : null;
-  return code === null ? error : new ImportRejectedError(code as ImportRejectCode);
+  // 知らない理由は ApiError のまま (画面は汎用の文にする)
+  return code !== null && importRejectCodes.has(code)
+    ? new ImportRejectedError(code as ImportRejectCode)
+    : error;
 }
 
 /** 取り込みの下書きへの操作の 409 (version_conflict・invalid_state) は ImportConflictError */

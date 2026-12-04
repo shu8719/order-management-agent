@@ -9,6 +9,7 @@ import {
   type InventoryRow,
   type Role,
 } from '../shared/data/data-source';
+import { ApiError } from '../shared/live/api-client';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 
 const now = () => Temporal.Instant.from('2026-12-02T01:00:00Z');
@@ -499,9 +500,35 @@ describe('品番マスタ・在庫: 在庫の取り込みを断られたとき',
     await user.click(dialog.getByRole('button', { name: '差分を見る' }));
     await dialog.findByRole('table', { name: '在庫の差分' });
     await user.click(dialog.getByRole('button', { name: '反映' }));
-    expect(await dialog.findByRole('alert')).toHaveTextContent(
-      'すでに反映されたか取り消されています',
-    );
+    expect(await dialog.findByRole('alert')).toHaveTextContent('選んだ CSV 出力がすでに反映済み');
+  });
+
+  it.each([
+    ['アップロード', 'createInventoryImport'],
+    ['反映', 'applyInventoryImport'],
+  ] as const)(
+    '%s が 5xx・通信の失敗でも、汎用の文を出し、未処理の拒否にしない',
+    async (_name, method) => {
+      const { user } = renderWith({
+        [method]: () => Promise.reject(new ApiError(503, null)),
+      });
+      const dialog = await chooseFile(user);
+      await user.click(dialog.getByRole('button', { name: '差分を見る' }));
+      if (method === 'applyInventoryImport') {
+        await dialog.findByRole('table', { name: '在庫の差分' });
+        await user.click(dialog.getByRole('button', { name: '反映' }));
+      }
+      expect(await dialog.findByRole('alert')).toHaveTextContent('取り込めませんでした');
+    },
+  );
+
+  it('知らない理由の 400 でも、空でない文を出す', async () => {
+    const { user } = renderWith({
+      createInventoryImport: () => Promise.reject(new ImportRejectedError('nope' as never)),
+    });
+    const dialog = await chooseFile(user);
+    await user.click(dialog.getByRole('button', { name: '差分を見る' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('取り込めませんでした');
   });
 
   it('行の誤り (422) は、直し方の文で出す', async () => {

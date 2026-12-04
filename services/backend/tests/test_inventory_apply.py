@@ -316,6 +316,7 @@ def test_only_selected_exports_release_allocations(
     other_export = _order(operator_engine, make_order, t, p, 1)
     not_exported = _order(operator_engine, make_order, t, p, 1)
     processing = _order(operator_engine, make_order, t, p, 1, status="awaiting_approval")
+    rejected = _order(operator_engine, make_order, t, p, 1, status="rejected")
     chosen = _export(operator_engine, t, uid, [*selected, already_cleared])
     not_chosen = _export(operator_engine, t, uid, [other_export])
 
@@ -328,7 +329,7 @@ def test_only_selected_exports_release_allocations(
         assert _allocations(operator_engine, o) == [NOW]
         assert _outcome(operator_engine, o) is None
     assert _allocations(operator_engine, already_cleared) == [EARLIER]  # 戻した時刻はそのまま
-    for o in (other_export, not_exported, processing):
+    for o in (other_export, not_exported, processing, rejected):
         assert _allocations(operator_engine, o) == [None]
         assert _outcome(operator_engine, o) == "allocated"
     assert _reflected(operator_engine, chosen) == UUID(draft["id"])

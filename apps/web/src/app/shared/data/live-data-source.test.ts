@@ -667,6 +667,14 @@ describe('本物版の入口: 品番マスタ・在庫と利用者の API', () =
       },
     );
 
+    it('知らない理由の 400 は ImportRejectedError にせず ApiError のまま', async () => {
+      const { source } = setup(() => json({ code: 'something_new' }, 400));
+      await expect(source.createInventoryImport(file)).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 400,
+      });
+    });
+
     it('反映は POST /inventory/imports/{id}/apply に版・時点 (オフセット付き)・行・出力を送る', async () => {
       const { source, requests } = setup(() => json({ ...draft, status: 'applied' }));
       expect((await source.applyInventoryImport('i1', request)).status).toBe('applied');

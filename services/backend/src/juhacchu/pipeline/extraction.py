@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, literal_column, select
 from sqlalchemy.orm import Session
 
 from juhacchu.db.engine import tenant_session
@@ -272,6 +272,11 @@ class _History:
     same_number: list[tuple[str, int]]  # 差し戻し以外で同じ注文番号の注文（注文番号, 受注番号）
 
 
+def _nfkc(value: Any) -> Any:
+    """全角・半角をそろえて比べる（`guards.py` の重複の見方と同じ NFKC）。"""
+    return func.normalize(value, literal_column("NFKC"))
+
+
 def _history(session: Session, order: Order, number: str | None) -> _History:
     """この取引先の過去の注文（この注文自身は除く）。注文番号を読み取れていれば、同じ番号も引く。"""
     base = (Order.customer_id == order.customer_id, Order.id != order.id)
@@ -292,7 +297,11 @@ def _history(session: Session, order: Order, number: str | None) -> _History:
             (n, r)
             for n, r in session.execute(
                 select(Order.order_number, Order.receipt_no)
-                .where(*base, Order.status != "rejected", Order.order_number == number.strip())
+                .where(
+                    *base,
+                    Order.status != "rejected",
+                    _nfkc(Order.order_number) == _nfkc(number.strip()),
+                )
                 .order_by(Order.receipt_no.desc())
             ).all()
             if n is not None

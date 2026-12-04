@@ -614,6 +614,19 @@ def test_duplicate_order_number_flagged(ex: Ex) -> None:
     ]
 
 
+def test_duplicate_order_number_ignores_width(ex: Ex) -> None:
+    """過去の注文が全角の番号でも、半角で読み取った同じ番号は重複として拾う。"""
+    w = ex.world
+    receipt_no = ex.past(ex.customer(), "ＰＯ－１００１", status="needs_review")
+    ex.script(response("clean"))
+    ex.start()
+    w.deliver_next()
+    assert w.order().review_reasons == [
+        f"この取引先から同じ注文番号の注文（#{receipt_no}）がすでにあります。"
+        "重複していないか確かめてください。"
+    ]
+
+
 def test_duplicate_order_number_ignores_rejected_orders(ex: Ex) -> None:
     w = ex.world
     ex.past(ex.customer(), "PO-1001", status="rejected")

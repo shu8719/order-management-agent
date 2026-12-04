@@ -17,14 +17,24 @@ from juhacchu.pipeline.guards import (
         ("po-1001", "aa-9999"),
         ("PO 1001", "AA 9999"),
         ("注文書No.12", "あああAa.99"),
-        # 全角の英字はかな・漢字と同じ扱い。全角の数字は数字
-        ("ＰＯ-１００１", "ああ-9999"),
+        # 全角は半角にそろえてから見る（NFKC）
+        ("ＰＯ-１００１", "AA-9999"),
+        ("ＡＢ", "AA"),
         ("", ""),
         ("A1b2", "A9a9"),
     ],
 )
 def test_order_number_shape(text: str, shape: str) -> None:
     assert order_number_shape(text) == shape
+
+
+def test_order_number_shape_ignores_width() -> None:
+    assert order_number_shape("ＡＢ") == order_number_shape("AB")
+
+
+def test_order_number_guard_ignores_width() -> None:
+    history = ["KK-001", "KK-002", "KK-003"]
+    assert order_number_reasons("ＫＫ－００４", history) == []
 
 
 def test_order_number_shape_keeps_length() -> None:
@@ -67,6 +77,11 @@ def test_duplicate_order_number_flagged() -> None:
     assert duplicate_order_number_reasons("PO-7", existing) == [
         "この取引先から同じ注文番号の注文（#12）がすでにあります。重複していないか確かめてください。"
     ]
+
+
+def test_duplicate_order_number_ignores_width() -> None:
+    assert duplicate_order_number_reasons("KK－01", [("KK-01", 4)]) != []
+    assert duplicate_order_number_reasons("KK-01", [("ＫＫ-０１", 4)]) != []
 
 
 def test_duplicate_order_number_not_flagged_without_a_match() -> None:
