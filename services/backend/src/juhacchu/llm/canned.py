@@ -101,7 +101,7 @@ class CannedLlm:
             # 注文書ごとに注文番号を変える（同じ書類は同じ番号で、重複の確かめ（guards）が働く）。
             # 数字だけにして、番号の形はいつも同じ
             digest = int(hashlib.sha256(images[0]).hexdigest(), 16)
-            value.order_number.value = f"KK-2026-1203-{digest % 10000:04d}"
+            value.order_number.value = f"KK-2026-1203-{digest % 10**8:08d}"
         return LlmResult(value, "canned", 0, 0)
 
     def embed(

@@ -150,7 +150,7 @@ def test_canned_extraction_reads_the_sample_order_with_sample_master_values() ->
         .generate(model="gemini-3.1-pro", prompt="", images=[b""], schema=ExtractionOutput)
         .value
     )
-    assert re.fullmatch(r"KK-2026-1203-\d{4}", str(out.order_number.value))
+    assert re.fullmatch(r"KK-2026-1203-\d{8}", str(out.order_number.value))
     assert str(out.requested_date.value) == "2026-12-18"
     with (SAMPLES / "products.csv").open(encoding="utf-8") as f:
         master = {r["code"]: r for r in csv.DictReader(f)}
@@ -318,7 +318,7 @@ def test_canned_llm_embed_is_deterministic_normalized_and_similar_for_similar_te
 
 def test_canned_order_number_follows_the_document() -> None:
     """注文書ごとに注文番号が変わる（読取の重複の確かめで、2通目以降が止まらない）。同じ書類は同じ
-    番号（重複の確かめが働く）。番号の形はいつも同じ（数字4桁）。"""
+    番号（重複の確かめが働く）。番号の形はいつも同じ（数字8桁）。"""
 
     def number(image: bytes) -> str:
         out = CannedLlm().generate(model="m", prompt="", images=[image], schema=ExtractionOutput)
@@ -327,4 +327,4 @@ def test_canned_order_number_follows_the_document() -> None:
     a, b = number(b"page-a"), number(b"page-b")
     assert a != b
     assert number(b"page-a") == a
-    assert all(re.fullmatch(r"KK-2026-1203-\d{4}", n) for n in (a, b))
+    assert all(re.fullmatch(r"KK-2026-1203-\d{8}", n) for n in (a, b))
