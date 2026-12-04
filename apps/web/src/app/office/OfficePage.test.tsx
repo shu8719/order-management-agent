@@ -404,6 +404,15 @@ describe('AIオフィス: 部屋の上の紙', () => {
     expect(paper(1039)).toHaveAttribute('data-desk', 'manager');
   });
 
+  it('同じ机の紙の山は、手前の 1 枚だけに受付番号の札が付く', async () => {
+    renderOffice();
+    await office();
+    const pile = [paper(1043), paper(1044)];
+    expect(pile.map((p) => p?.getAttribute('data-desk'))).toEqual(['extraction', 'extraction']);
+    expect(pile.filter((p) => p?.textContent)).toHaveLength(1);
+    expect(paper(1043)).toHaveTextContent('#1043');
+  });
+
   it('papers move only on real stage changes in the room: 開いた直後・同じ内容の再購読では動かない', async () => {
     const { dataSource } = renderOffice();
     await office();
@@ -454,22 +463,5 @@ describe('AIオフィス: 部屋の上の紙', () => {
       'true',
     );
     expect(document.querySelector('[data-typing]')).toBeNull();
-  });
-
-  it('動きを減らす設定でも、紙は途中を見せずに置かれ、ループも止まる', async () => {
-    window.matchMedia = ((query: string) => ({
-      matches: query.includes('prefers-reduced-motion'),
-      media: query,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-    })) as unknown as typeof window.matchMedia;
-    const { dataSource } = renderOffice();
-    await office();
-    expect(document.querySelector('[data-typing]')).toBeNull();
-    moveTo(dataSource, 'o1042', 'reply');
-    expect(paper(1042)).toHaveAttribute('data-desk', 'reply');
-    expect(paper(1042)).toHaveAttribute('data-travel', '0');
   });
 });

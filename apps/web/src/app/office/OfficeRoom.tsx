@@ -1,7 +1,7 @@
 import { AnimatePresence, useReducedMotion } from 'motion/react';
 import type { CSSProperties } from 'react';
 import type { OrderSummary } from '../shared/data/data-source';
-import { deskIds } from '../shared/domain/paper';
+import { deskIds, paperLimit } from '../shared/domain/paper';
 import type { AgentState } from '../shared/domain/agent-state';
 import { CrewBubble } from './CrewBubble';
 import type { DeskView } from './office-view';
@@ -107,10 +107,18 @@ export function OfficeRoom({
                   visiblePapers(placements, desk, summaries).map((placement, index) => ({
                     placement,
                     spot: paperSpot(desk, index),
+                    index,
                   })),
                 )
-                .map(({ placement, spot }) => (
-                  <RoomPaper key={placement.id} placement={placement} spot={spot} still={paused} />
+                .map(({ placement, spot, index }) => (
+                  <RoomPaper
+                    key={placement.id}
+                    placement={placement}
+                    spot={spot}
+                    still={paused}
+                    tagged={index === 0}
+                    depth={paperLimit - index}
+                  />
                 ))}
             </AnimatePresence>
           </div>

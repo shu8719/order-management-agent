@@ -103,6 +103,11 @@
 
     /* 角ばった見た目: 角丸は 2〜4px。full は円 (点・丸い印) だけに使う */
     --p-radius-xs: 2px;
+
+    /* 部屋の絵 (768px 固定) の中の札。画面の幅で伸び縮みしない大きさ */
+    --p-scene-tag-font-size: 13px;
+    --p-scene-tag-line-height: 18px;
+    --p-scene-tag-padding: 5px;
     --p-radius-s: 2px;
     --p-radius-m: 4px;
     --p-radius-l: 4px;

@@ -76,19 +76,24 @@
     gap: var(--s-border-width-thin);
   }
 
+  /* 課長の机は、右に札を置くと部屋からはみ出すので、札を紙の左に置く */
+  .room-paper[data-tag-side='left'] {
+    flex-direction: row-reverse;
+  }
+
   .room-paper-image {
     image-rendering: pixelated;
   }
 
   .room-paper-tag {
-    padding-inline: var(--s-space-layout-xs);
+    padding-inline: var(--s-space-scene-tag);
     border-radius: var(--s-radius-xs);
     background-color: var(--s-color-outline);
     color: var(--s-color-text-inverse);
-    font-size: var(--s-font-size-xs);
+    font-size: var(--s-font-size-scene-tag);
     font-weight: var(--s-font-weight-bold);
-    line-height: var(--s-line-height-none);
-    padding-block: var(--s-border-width-thin);
+    line-height: var(--s-line-height-scene-tag);
+    white-space: nowrap;
   }
 
   .room-paper[data-failed='true'] .room-paper-tag {

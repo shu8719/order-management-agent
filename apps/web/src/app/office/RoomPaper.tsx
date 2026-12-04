@@ -5,7 +5,11 @@ import type { PaperPlacement } from './paper-plan';
 interface RoomPaperProps {
   placement: PaperPlacement;
   /** 部屋の上の位置 (px)。左上が原点 */
-  spot: { readonly left: number; readonly top: number };
+  spot: { readonly left: number; readonly top: number; readonly tagSide: 'right' | 'left' };
+  /** 数字の札を付ける (山の先頭の紙だけ) */
+  tagged: boolean;
+  /** 重なりの順 (大きいほど手前) */
+  depth: number;
   /** 「動きを止める」か動きを減らす設定。途中を見せずに置く */
   still: boolean;
 }
@@ -15,7 +19,8 @@ const stepFrames = 8;
 const steps8 = (progress: number) => Math.floor(progress * stepFrames) / stepFrames;
 // Motion は関数のイージングをブラウザのアニメーション (WAAPI) の linear() に変換し、段の継ぎ目が
 // 1〜2 フレームのなだらかな傾きになる。onUpdate があると Motion が自分でフレームごとに値を置くので、
-// 段が切れ目なく 8 コマに見える。
+// 段が切れ目なく 8 コマに見える (motion 14.14 の内部の判定 hasOnUpdate / supportsBrowserAnimation による。Motion を上げたら、
+// 8 コマの全フレーム記録をやり直して確かめる)。
 const mainThread = () => undefined;
 
 /**
@@ -24,10 +29,9 @@ const mainThread = () => undefined;
  * 色・余白・枠は CSS、Motion には位置と透明度だけを任せる。
  * data-* は、紙が今どの机にいて、どれだけかけて移ったかを確かめるためのもの。
  */
-export function RoomPaper({ placement, spot, still }: RoomPaperProps) {
+export function RoomPaper({ placement, spot, still, tagged, depth }: RoomPaperProps) {
   const { receiptNo, desk, failed, entered } = placement;
-  const duration = still ? 0 : placement.duration;
-  const delay = still ? 0 : placement.delay;
+  const { duration, delay } = still ? { duration: 0, delay: 0 } : placement;
   const target = { x: spot.left, y: spot.top, opacity: 1 };
   return (
     <m.div
@@ -36,6 +40,8 @@ export function RoomPaper({ placement, spot, still }: RoomPaperProps) {
       data-desk={desk}
       data-travel={duration}
       data-failed={failed}
+      data-tag-side={spot.tagSide}
+      style={{ zIndex: depth }}
       initial={entered && !still ? { ...target, opacity: 0 } : false}
       animate={target}
       exit={{ opacity: 0, transition: { duration: 0 } }}
@@ -48,7 +54,7 @@ export function RoomPaper({ placement, spot, still }: RoomPaperProps) {
         width={paperArt.width}
         height={paperArt.height}
       />
-      <span className="room-paper-tag">#{receiptNo}</span>
+      {tagged && <span className="room-paper-tag">#{receiptNo}</span>}
     </m.div>
   );
 }

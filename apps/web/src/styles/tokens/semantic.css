@@ -177,6 +177,9 @@
     --s-font-family-sans: var(--s-font-family-body);
     --s-font-family-mono: var(--p-font-mono);
 
+    --s-font-size-scene-tag: var(--p-scene-tag-font-size);
+    --s-line-height-scene-tag: var(--p-scene-tag-line-height);
+    --s-space-scene-tag: var(--p-scene-tag-padding);
     --s-font-size-2xs: var(--p-step-n2);
     --s-font-size-xs: var(--p-step-n1);
     --s-font-size-sm: var(--p-step-n1);

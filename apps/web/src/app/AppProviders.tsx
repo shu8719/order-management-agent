@@ -6,7 +6,8 @@ import { DataSourceProvider } from './shared/data/data-source-context';
 import { systemClock, type Clock } from './shared/time/clock';
 import { ClockProvider } from './shared/time/clock-context';
 
-// 紙の移動の layoutId は domAnimation に無く domMax にある。最初のバンドルを増やさないよう後から読む。
+// 機能は domMax (layout アニメーションを含む。今の紙の移動は animate の x / y で domAnimation でも足りるが、
+// 今後の layout 系の動きのために domMax を使う)。最初のバンドルを増やさないよう後から読む。
 const loadMotionFeatures = () =>
   import('./shared/motion/motion-features').then((module) => module.motionFeatures);
 

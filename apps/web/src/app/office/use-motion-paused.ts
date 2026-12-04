@@ -8,12 +8,11 @@ const listeners = new Set<() => void>();
 
 function read(): boolean {
   try {
-    const stored = localStorage.getItem(motionPausedStorageKey);
-    if (stored !== null) return stored === 'true';
+    return localStorage.getItem(motionPausedStorageKey) === 'true';
   } catch {
-    // メモリの値を使う
+    // 保存先が使えないときだけ、メモリの値を使う
+    return memory;
   }
-  return memory;
 }
 
 function subscribe(onChange: () => void): () => void {
@@ -26,9 +25,10 @@ function subscribe(onChange: () => void): () => void {
 }
 
 function toggle() {
-  memory = !read();
+  const next = !read();
+  memory = next;
   try {
-    localStorage.setItem(motionPausedStorageKey, String(memory));
+    localStorage.setItem(motionPausedStorageKey, String(next));
   } catch {
     // 保存できなくても、その場の表示には反映する
   }

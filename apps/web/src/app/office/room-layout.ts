@@ -79,18 +79,35 @@ export const crewLayout: readonly CrewLayout[] = [
   },
 ];
 
-/** 紙 (注文書) を机の上に置く基準の位置。モックの在庫係と回答係の机の前と、課長の「確認待ちの箱」の値に、同じ並びで上段の机を足した */
-export const paperSpots: Readonly<Record<CrewId, { readonly left: number; readonly top: number }>> =
-  {
-    intake: { left: 204, top: 324 },
-    extraction: { left: 453, top: 324 },
-    matching: { left: 636, top: 324 },
-    allocation: { left: 204, top: 510 },
-    reply: { left: 453, top: 510 },
-    manager: { left: 690, top: 512 },
-  };
+export interface PaperDesk {
+  readonly left: number;
+  readonly top: number;
+  /** 受付番号の札を紙のどちらに置くか */
+  readonly tagSide: 'right' | 'left';
+  /**
+   * 札が右 (tagSide right) なら、紙と札が右へ伸びてよい限界 (次のキャラの左端か部屋の右端)。
+   * 左 (tagSide left) なら、札が左へ伸びてよい限界 (課長のキャラと「!」の右端)
+   */
+  readonly limit: number;
+}
 
-/** 同じ机に何枚もあるときは、モックの課長の机の紙の山のように、1 枚ごとに右上へ少しずらして重ねる */
+/** 受付番号の札 (4 桁の #1041) の幅の上限と、紙との間 (px)。部屋の絵の中の固定の大きさ */
+export const paperTag = { maxWidth: 48, gap: 2 } as const;
+
+/**
+ * 紙 (注文書) を机の上に置く基準の位置。下段は見本のモックの在庫係・回答係の机の前と課長の「確認待ちの箱」
+ * (札がキャラに掛からないよう、左へ 6px 寄せた)。上段は同じ並びで足した。
+ */
+export const paperSpots: Readonly<Record<CrewId, PaperDesk>> = {
+  intake: { left: 198, top: 324, tagSide: 'right', limit: 279 },
+  extraction: { left: 447, top: 324, tagSide: 'right', limit: 534 },
+  matching: { left: 636, top: 324, tagSide: 'right', limit: roomSize.width },
+  allocation: { left: 198, top: 510, tagSide: 'right', limit: 282 },
+  reply: { left: 447, top: 510, tagSide: 'right', limit: 537 },
+  manager: { left: 690, top: 512, tagSide: 'left', limit: 603 },
+};
+
+/** 同じ机に何枚もあるときは、モックの課長の机の紙の山のように、1 枚ごとに右上へ少しずらして重ねる。数字の札は先頭 (いちばん手前) の紙だけ */
 export const paperStackOffset = { left: 4, top: -5 } as const;
 
 export function paperSpot(desk: CrewId, index: number) {
@@ -98,5 +115,6 @@ export function paperSpot(desk: CrewId, index: number) {
   return {
     left: base.left + paperStackOffset.left * index,
     top: base.top + paperStackOffset.top * index,
+    tagSide: base.tagSide,
   };
 }
