@@ -5,7 +5,6 @@
 PostgreSQL、AI は決まった応答（`--llm canned`）。組は Pillow の既定の書体で描いた3枚。
 """
 
-import hashlib
 import json
 import sys
 from collections.abc import Mapping
@@ -21,7 +20,6 @@ from sqlalchemy import text
 from juhacchu.llm.canned import CannedLlm
 from juhacchu.llm.port import Llm
 from juhacchu.pipeline.build import build_handlers
-from juhacchu.pipeline.extraction import ExtractionOutput
 from juhacchu.pipeline.handlers import StageContext, StageHandler, StageResult
 from juhacchu.pipeline.runner import RunOutcome
 from juhacchu.pipeline.stages import Stage
@@ -37,22 +35,6 @@ import run_eval  # noqa: E402
 TOKYO = ZoneInfo("Asia/Tokyo")
 SMALL = make_set.SetConfig(seed=7, count=3, issue_from=date(2026, 11, 2), per_customer=1)
 STOPPED = {"needs_review", "awaiting_approval", "failed"}
-
-
-@pytest.fixture(autouse=True)
-def _distinct_order_numbers(monkeypatch: pytest.MonkeyPatch) -> None:
-    """決まった応答は、どの注文書にも同じ注文番号を返す。同じ取引先に同じ注文番号の注文があると、
-    読取の係の重複の確かめ（pipeline/guards.py）で止まるので、注文書ごとに番号を変える。"""
-    real = CannedLlm.generate
-
-    def generate(self: CannedLlm, **kwargs: Any) -> Any:
-        result = real(self, **kwargs)
-        if isinstance(result.value, ExtractionOutput):
-            suffix = hashlib.sha1(kwargs["images"][0]).hexdigest()[:6]
-            result.value.order_number.value = f"KK-2026-1203-{suffix}"
-        return result
-
-    monkeypatch.setattr(CannedLlm, "generate", generate)
 
 
 @pytest.fixture(scope="module")

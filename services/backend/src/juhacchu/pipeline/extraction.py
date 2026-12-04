@@ -282,7 +282,7 @@ def _history(session: Session, order: Order, number: str | None) -> _History:
             .where(OrderLine.order_id == Order.id, OrderLine.unit_price.is_not(None))
             .exists(),
         )
-        .where(*base, Order.status == "confirmed", Order.order_number.is_not(None))
+        .where(*base, Order.status == "confirmed")
         .order_by(Order.confirmed_at.desc().nulls_last(), Order.receipt_no.desc())
         .limit(HISTORY_LIMIT)
     ).all()
@@ -298,7 +298,9 @@ def _history(session: Session, order: Order, number: str | None) -> _History:
             if n is not None
         ]
     return _History(
-        [n for n, _ in confirmed if n is not None], [bool(p) for _, p in confirmed], same
+        [n for n, _ in confirmed if n is not None],  # 注文番号が無い注文は形の手がかりにしない
+        [bool(p) for _, p in confirmed],  # 単価は注文番号に関わらず、新しい20件で見る
+        same,
     )
 
 

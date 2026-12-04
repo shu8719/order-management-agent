@@ -2,6 +2,7 @@
 
 import io
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -544,7 +545,7 @@ FORM_REASON = (
 )
 
 
-def _history(ex: Ex, customer_id: UUID, numbers: list[str], **kw: Any) -> None:
+def _history(ex: Ex, customer_id: UUID, numbers: Sequence[str | None], **kw: Any) -> None:
     for days_ago, n in enumerate(numbers, start=1):  # 先頭がいちばん新しい
         ex.past(customer_id, n, days_ago=days_ago, **kw)
 
@@ -654,6 +655,20 @@ def test_price_column_guard(ex: Ex) -> None:
     assert order.review_reasons == [
         "この取引先の注文書にはいつも単価がありますが、今回は読み取れませんでした。確かめてください。"
     ]
+
+
+def test_price_column_guard_counts_confirmed_orders_without_an_order_number(ex: Ex) -> None:
+    """注文番号が読めなかった確定の注文も、単価の手がかり（新しい20件）に数える。"""
+    w = ex.world
+    _history(ex, ex.customer(), [None, None, None])
+    data = _clean_json()
+    for line in data["lines"]:
+        line["unit_price"] = {"value": None, "confidence": 0.0}
+    ex.script(json.dumps(data))
+    ex.start()
+    w.deliver_next()
+    assert len(w.order().review_reasons) == 1
+    assert "いつも単価があります" in w.order().review_reasons[0]
 
 
 def test_price_column_guard_is_quiet_for_a_customer_without_prices(ex: Ex) -> None:
