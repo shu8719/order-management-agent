@@ -32,6 +32,17 @@
     flex-direction: column;
   }
 
+  .review-queue-list {
+    inline-size: 100%;
+  }
+
+  /* 確認待ちの行 (受付番号・取引先・待ち時間、その下に理由) と活動ログの行。
+     li の読みやすい行長 (max-inline-size) は、パネルの幅いっぱいに広げる行には掛けない */
+  .review-queue-item,
+  .activity-log-item {
+    max-inline-size: none;
+  }
+
   .review-queue-item {
     display: grid;
     grid-template-areas:
@@ -40,7 +51,10 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--s-space-layout-3xs) var(--s-space-layout-xs);
     padding-block: var(--s-space-layout-2xs);
-    border-block-end: var(--s-divider-width-thin) solid var(--s-color-border-subtle);
+
+    & + & {
+      border-block-start: var(--s-divider-width-thick) dashed var(--s-color-border-subtle);
+    }
   }
 
   .review-queue-number {
@@ -48,6 +62,7 @@
     color: var(--s-color-primary-strong);
     font-weight: var(--s-font-weight-bold);
     font-variant-numeric: tabular-nums;
+    text-decoration: underline;
   }
 
   .review-queue-customer {
@@ -58,32 +73,52 @@
 
   .review-queue-wait {
     grid-area: wait;
-    color: var(--s-color-state-waiting-text);
+    color: var(--s-color-text-secondary);
     font-weight: var(--s-font-weight-bold);
     font-variant-numeric: tabular-nums;
+
+    /* 長く待たせている行だけ強調する */
+    &[data-late='true'] {
+      color: var(--s-color-danger-text);
+    }
   }
 
   .review-queue-reason {
     grid-area: reason;
     color: var(--s-color-text-secondary);
     font-size: var(--s-font-size-sm);
+
+    @supports (word-break: auto-phrase) {
+      word-break: auto-phrase;
+    }
+  }
+
+  /* 活動ログ: 時刻・係名・文の 3 列 */
+  .activity-log-list {
+    gap: var(--s-space-layout-2xs);
   }
 
   .activity-log-item {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-columns: 2.75rem 3.75rem minmax(0, 1fr);
     align-items: baseline;
     gap: var(--s-space-layout-xs);
-    padding-block: var(--s-space-layout-3xs);
     font-size: var(--s-font-size-sm);
+    line-height: var(--s-line-height-snug);
   }
 
   .activity-log-time {
-    color: var(--s-color-text-tertiary);
+    color: var(--s-color-text-secondary);
+    font-variant-numeric: tabular-nums;
   }
 
   .activity-log-agent {
-    font-family: var(--s-font-family-display);
     font-weight: var(--s-font-weight-bold);
+  }
+
+  .activity-log-message {
+    @supports (word-break: auto-phrase) {
+      word-break: auto-phrase;
+    }
   }
 }

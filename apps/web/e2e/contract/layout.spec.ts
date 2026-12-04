@@ -32,3 +32,52 @@ test.describe('office room @contract', () => {
     });
   }
 });
+
+// 画面の並びは、AIオフィスの幅 (コンテナ) で変わる。部屋の絵の幅 (772px = 768px + 枠) より狭ければ、
+// 部屋はカードになり、確認待ち → 部屋 → 活動ログの順に積む
+test.describe('office layout @contract', () => {
+  async function fitOfficeWidth(page: import('@playwright/test').Page, width: number) {
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.goto('/');
+    await expect(page.getByRole('list', { name: '係の状態' })).toBeVisible();
+    const chrome = await page.evaluate(
+      () => window.innerWidth - (document.querySelector('.office-page')?.clientWidth ?? 0),
+    );
+    await page.setViewportSize({ width: width + chrome, height: 900 });
+  }
+
+  const top = (page: import('@playwright/test').Page, name: string | RegExp) =>
+    page
+      .getByRole('region', { name })
+      .evaluate((element) => element.getBoundingClientRect().top + window.scrollY);
+
+  test('office layout at the room breakpoint and on phones', async ({ page }) => {
+    await fitOfficeWidth(page, 772);
+    await expect(page.locator('img[src*="room-"]')).toBeVisible();
+    expect(await top(page, /^確認待ち/)).toBeGreaterThanOrEqual(await top(page, 'オフィス'));
+
+    await fitOfficeWidth(page, 771);
+    await expect(page.locator('img[src*="room-"]')).toBeHidden();
+    expect(await top(page, /^確認待ち/)).toBeLessThan(await top(page, 'オフィス'));
+    expect(await top(page, '活動ログ')).toBeGreaterThan(await top(page, 'オフィス'));
+  });
+
+  test('on a phone the review panel comes first, the room next, the activity log last', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page.getByRole('list', { name: '係の状態' })).toBeVisible();
+    const [review, room, log] = await Promise.all([
+      top(page, /^確認待ち/),
+      top(page, 'オフィス'),
+      top(page, '活動ログ'),
+    ]);
+    expect(review).toBeLessThan(room);
+    expect(room).toBeLessThan(log);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});

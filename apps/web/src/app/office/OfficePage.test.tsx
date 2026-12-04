@@ -296,7 +296,7 @@ describe('AIオフィス: 部屋の絵はテーマの選択に従う', () => {
 describe('AIオフィス: 右のパネル', () => {
   it('確認待ちの注文を、注文番号・取引先・理由・待ち時間とともに待ち時間の長い順に並べる', async () => {
     renderOffice();
-    const panel = within(await screen.findByRole('region', { name: '確認待ち' }));
+    const panel = within(await screen.findByRole('region', { name: /^確認待ち/ }));
     const items = panel.getAllByRole('listitem');
     expect(items[0]).toHaveTextContent('#1039');
     expect(items[0]).toHaveTextContent('西川商店');
@@ -311,14 +311,14 @@ describe('AIオフィス: 右のパネル', () => {
   it('「確認を始める」で、いちばん長く待っている注文の確認画面へ移る', async () => {
     const user = userEvent.setup();
     const { router } = renderOffice();
-    const panel = within(await screen.findByRole('region', { name: '確認待ち' }));
+    const panel = within(await screen.findByRole('region', { name: /^確認待ち/ }));
     await user.click(panel.getByRole('link', { name: '確認を始める' }));
     expect(router.state.location.pathname).toBe('/orders/o1039/review');
   });
 
   it('確認待ちがなければ「確認待ちの注文はありません」を出し、「確認を始める」を出さない', async () => {
     renderOffice({ orderSummaries: [] });
-    const panel = within(await screen.findByRole('region', { name: '確認待ち' }));
+    const panel = within(await screen.findByRole('region', { name: /^確認待ち/ }));
     expect(panel.getByText('確認待ちの注文はありません')).toBeInTheDocument();
     expect(panel.queryByRole('link', { name: '確認を始める' })).not.toBeInTheDocument();
   });
@@ -463,5 +463,60 @@ describe('AIオフィス: 部屋の上の紙', () => {
       'true',
     );
     expect(document.querySelector('[data-typing]')).toBeNull();
+  });
+});
+
+describe('AIオフィス: 確認待ちの読み上げと素材の表記', () => {
+  const extra = orderSummary({
+    id: 'o1046',
+    receiptNo: 1046,
+    customerName: '北浜工業',
+    stage: 'extraction',
+    status: 'needs_review',
+    reviewReason: '読み取れない文字があります',
+    updatedAt: '2026-12-02T00:55:00Z',
+  });
+
+  function announcement() {
+    return screen.getByRole('status');
+  }
+
+  it('announces only when the review count increases', async () => {
+    const { dataSource } = renderOffice();
+    await office();
+    expect(announcement()).toBeEmptyDOMElement();
+    act(() => dataSource.setOrderSummaries([...summaries, extra]));
+    expect(announcement()).toHaveTextContent('読取係が #1046 の確認をお願いしました');
+    const first = announcement().textContent;
+    act(() => dataSource.setOrderSummaries(summaries));
+    expect(announcement()).toHaveTextContent(first ?? '');
+    act(() =>
+      dataSource.setOrderSummaries([...summaries, { ...extra, id: 'o1047', receiptNo: 1047 }]),
+    );
+    expect(announcement()).toHaveTextContent('読取係が #1047 の確認をお願いしました');
+  });
+
+  it('does not announce what is already waiting when the screen first loads', async () => {
+    renderOffice();
+    await office();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('is a visually hidden status region', async () => {
+    renderOffice();
+    await office();
+    expect(screen.getByRole('status')).toHaveClass('visually-hidden');
+  });
+
+  it('credits the pixel art', async () => {
+    renderOffice();
+    expect(
+      await screen.findByText('ドット絵素材: Pixel Office by 2dPig（CC0）'),
+    ).toBeInTheDocument();
+  });
+
+  it('titles the review panel with the count', async () => {
+    renderOffice();
+    expect(await screen.findByRole('region', { name: '確認待ち 2件' })).toBeInTheDocument();
   });
 });

@@ -19,6 +19,7 @@ import { OfficeRoom } from './OfficeRoom';
 import { ReviewQueuePanel } from './ReviewQueuePanel';
 import { TodayStats } from './TodayStats';
 import { useEffectiveDark } from './use-effective-dark';
+import { useReviewAnnouncement } from './use-review-announcement';
 
 const reviewPanelLimit = 5;
 const activityLimit = 8;
@@ -37,6 +38,7 @@ export function OfficePage() {
 
   const agents = deriveAgentStates(summaries, now);
   const queue = reviewQueue(summaries, now);
+  const announcement = useReviewAnnouncement(summaries.length > 0, queue.orders);
   const manager = managerDesk(deriveManagerState(summaries), user.role);
 
   // 確認待ちの係はその注文の確認画面へ移る。ほかの係は、持っている注文の一覧を開く
@@ -51,6 +53,9 @@ export function OfficePage() {
 
   return (
     <div className="office-page">
+      <p role="status" className="visually-hidden">
+        {announcement}
+      </p>
       <TodayStats items={statItems(stats, queue)} />
       <div className="office-page-main">
         <section className="office-page-room" aria-labelledby="office-floor-title">
@@ -69,11 +74,13 @@ export function OfficePage() {
         <div className="office-page-side">
           <ReviewQueuePanel
             items={reviewItems(queue.orders.slice(0, reviewPanelLimit), now)}
+            count={queue.count}
             hidden={Math.max(queue.count - reviewPanelLimit, 0)}
           />
           <ActivityLog entries={activityEntries(activity.slice(0, activityLimit))} />
         </div>
       </div>
+      <p className="office-page-credit">ドット絵素材: Pixel Office by 2dPig（CC0）</p>
       <AgentOrdersDialog
         ref={dialogRef}
         agentName={agentLabels[dialogAgent].name}

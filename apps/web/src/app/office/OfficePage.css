@@ -1,5 +1,7 @@
 @layer components {
+  /* 画面の幅 (コンテナ) で並びを変える。部屋が絵の幅 (768px + 枠) に満たない幅が「スマホの並び」 */
   .office-page {
+    container: office / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-md);
@@ -25,5 +27,35 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-md);
+  }
+
+  .office-page-credit {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  /* スマホの並び: 確認待ち → 部屋 (カード) → 活動ログ。
+     DOM は部屋 → 確認待ち → 活動ログのまま (広い幅で、タブの順が見た目の左から右と合うように)、並べ替えは CSS だけで行う */
+  @container office (width < 772px) {
+    .office-page-main {
+      flex-flow: column nowrap;
+      align-items: stretch;
+    }
+
+    .office-page-room {
+      flex: none;
+    }
+
+    .office-page-side {
+      display: contents;
+    }
+
+    .review-queue-panel {
+      order: -1;
+    }
+
+    .activity-log-panel {
+      order: 1;
+    }
   }
 }

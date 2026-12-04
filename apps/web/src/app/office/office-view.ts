@@ -93,6 +93,9 @@ function reviewReason(summary: OrderSummary): string {
   return summary.reviewReason ?? '確認が必要です';
 }
 
+/** この秒数以上待たせた確認待ちは、待ち時間を強調する。 */
+const lateWaitSeconds = 15 * 60;
+
 export function reviewItems(
   orders: readonly OrderSummary[],
   now: Temporal.Instant,
@@ -103,6 +106,7 @@ export function reviewItems(
     customerName: order.customerName ?? unknownCustomer,
     reason: reviewReason(order),
     wait: formatWait(waitSeconds(order, now)),
+    late: waitSeconds(order, now) >= lateWaitSeconds,
   }));
 }
 

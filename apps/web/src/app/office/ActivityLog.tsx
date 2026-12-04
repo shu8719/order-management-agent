@@ -15,7 +15,7 @@ interface ActivityLogProps {
 
 export function ActivityLog({ entries }: ActivityLogProps) {
   return (
-    <section className="side-panel" aria-labelledby="activity-log-title">
+    <section className="side-panel activity-log-panel" aria-labelledby="activity-log-title">
       <h2 id="activity-log-title" className="side-panel-title">
         活動ログ
       </h2>
