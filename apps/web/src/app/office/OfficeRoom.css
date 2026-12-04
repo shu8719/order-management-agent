@@ -1,0 +1,103 @@
+@layer components {
+  /* 部屋の枠。幅は部屋の絵の幅 (768px) まで */
+  .office-room {
+    max-inline-size: calc(768px + 2 * var(--s-border-width-thick));
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-sunken);
+    box-shadow: var(--s-shadow-hard-md);
+    overflow: hidden;
+  }
+
+  /* 部屋の幅 (コンテナの幅) が 768px 未満なら、絵を消してカードのリストにする */
+  .office-room-stage {
+    container: room / inline-size;
+  }
+
+  .office-room-scene {
+    position: relative;
+    inline-size: var(--room-width);
+    block-size: var(--room-height);
+  }
+
+  /* ドット絵はにじませない */
+  .room-art,
+  .crew-avatar {
+    image-rendering: pixelated;
+  }
+
+  .room-background,
+  .room-sprite {
+    position: absolute;
+    inset-block-start: var(--art-y, 0);
+    inset-inline-start: var(--art-x, 0);
+  }
+
+  /* 確認待ちの机の上の「!」 (弾むのは繰り返しの小さな動きなので CSS) */
+  .room-alert {
+    position: absolute;
+    inset-block-start: var(--art-y);
+    inset-inline-start: var(--art-x);
+    box-sizing: border-box;
+    border: var(--s-border-width-thick) solid var(--s-color-outline);
+    border-radius: var(--s-radius-xs);
+    background-color: var(--s-color-state-waiting);
+    color: var(--s-color-outline);
+    font-family: var(--s-font-family-display);
+    font-size: var(--s-font-size-sm);
+    font-weight: var(--s-font-weight-extrabold);
+    line-height: var(--s-line-height-none);
+    text-align: center;
+    padding-block-start: var(--s-border-width-thin);
+    animation: room-hop 0.8s steps(1, end) infinite;
+  }
+
+  .room-sprite[data-typing] {
+    animation: room-type 0.5s steps(1, end) infinite;
+  }
+
+  .office-room[data-paused='true'] .room-alert {
+    animation: none;
+  }
+
+  /* 吹き出しは絶対配置なので、リスト自体は部屋いっぱいに広げて大きさを持たせる */
+  .crew-list {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @keyframes room-type {
+    50% {
+      translate: 0 -3px;
+    }
+  }
+
+  @keyframes room-hop {
+    50% {
+      translate: 0 -6px;
+    }
+  }
+
+  @container room (width < 768px) {
+    .office-room-scene {
+      inline-size: auto;
+      block-size: auto;
+      padding: var(--s-space-layout-sm);
+      background-color: var(--s-color-surface-base);
+    }
+
+    .room-art {
+      display: none;
+    }
+
+    .crew-list {
+      position: static;
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-space-layout-sm);
+    }
+  }
+}

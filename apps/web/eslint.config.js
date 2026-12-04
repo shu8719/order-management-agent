@@ -59,8 +59,9 @@ export default defineConfig([
         {
           patterns: [
             {
-              regex: '^\\.\\./(?!app-state$|shared/)',
-              message: 'feature は app-state.tsx と shared/ にだけ依存する。',
+              regex: '^\\.\\./(?!app-state$|shared/|\\.\\./assets/)',
+              message:
+                'feature は app-state.tsx と shared/ (と src/assets/ の素材) にだけ依存する。',
             },
           ],
         },
@@ -77,7 +78,7 @@ export default defineConfig([
         {
           patterns: [
             {
-              regex: '^\\.\\./(?!app-state$|shared/|\\.\\./test/)',
+              regex: '^\\.\\./(?!app-state$|shared/|\\.\\./(test|assets)/)',
               message:
                 'feature は app-state.tsx と shared/ にだけ依存する (テストは src/test/ も可)。',
             },

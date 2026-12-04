@@ -13,25 +13,17 @@ import { useNow } from '../shared/time/clock-context';
 import { agentLabels } from '../shared/ui/agent-labels';
 import { ActivityLog } from './ActivityLog';
 import { AgentOrdersDialog } from './AgentOrdersDialog';
-import { Desk } from './Desk';
-import {
-  activityEntries,
-  heldOrders,
-  managerDesk,
-  reviewItems,
-  statItems,
-  workerDesk,
-} from './office-view';
+import { activityEntries, heldOrders, managerDesk, reviewItems, statItems } from './office-view';
 import './OfficePage.css';
-import { visiblePapers } from './paper-plan';
+import { OfficeRoom } from './OfficeRoom';
 import { ReviewQueuePanel } from './ReviewQueuePanel';
 import { TodayStats } from './TodayStats';
-import { usePaperPlacements } from './use-paper-placements';
+import { useEffectiveDark } from './use-effective-dark';
 
 const reviewPanelLimit = 5;
 const activityLimit = 8;
 
-/** AIオフィス (ホーム)。4 つの数字、オフィスの机、確認待ちのパネル、活動ログ。 */
+/** AIオフィス (ホーム)。4 つの数字、ドット絵の部屋、確認待ちのパネル、活動ログ。 */
 export function OfficePage() {
   const navigate = useNavigate();
   const user = useDataSource().getCurrentUser();
@@ -39,13 +31,12 @@ export function OfficePage() {
   const stats = useStats();
   const activity = useActivity();
   const now = useNow();
-  const placements = usePaperPlacements(summaries);
+  const dark = useEffectiveDark();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [dialogAgent, setDialogAgent] = useState<AgentId>('intake');
 
   const agents = deriveAgentStates(summaries, now);
   const queue = reviewQueue(summaries, now);
-  const presentPaperIds = new Set(Object.keys(placements));
   const manager = managerDesk(deriveManagerState(summaries), user.role);
 
   // 確認待ちの係はその注文の確認画面へ移る。ほかの係は、持っている注文の一覧を開く
@@ -66,25 +57,13 @@ export function OfficePage() {
           <h2 id="office-floor-title" className="visually-hidden">
             オフィス
           </h2>
-          <div className="office-floor-desks">
-            {agents.map((state) => (
-              <Desk
-                key={state.agent}
-                {...workerDesk(state)}
-                agentColor={`--s-color-agent-${state.agent}`}
-                papers={visiblePapers(placements, state.agent, summaries)}
-                presentPaperIds={presentPaperIds}
-                onSelect={() => selectAgent(state)}
-              />
-            ))}
-            <Desk
-              {...manager}
-              agentColor={null}
-              papers={visiblePapers(placements, 'manager', summaries)}
-              presentPaperIds={presentPaperIds}
-              onSelect={() => void navigate('/reviews')}
-            />
-          </div>
+          <OfficeRoom
+            agents={agents}
+            manager={manager}
+            onSelectAgent={selectAgent}
+            onSelectManager={() => void navigate('/reviews')}
+            dark={dark}
+          />
         </section>
         <div className="office-page-side">
           <ReviewQueuePanel

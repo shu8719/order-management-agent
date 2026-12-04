@@ -9,7 +9,7 @@
 
   .office-page-main {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 18rem);
     align-items: start;
     gap: var(--s-space-layout-md);
   }
@@ -22,33 +22,6 @@
 
   @container office-page (width < 62rem) {
     .office-page-main {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  /* オフィスの床。机は 3 列 × 2 行で、オフィスの幅が狭いと列を減らす */
-  .office-floor {
-    container: office-floor / inline-size;
-    padding: var(--s-space-layout-md);
-    border: var(--s-border-width-thick) solid var(--s-color-border-default);
-    border-radius: var(--s-radius-lg);
-    background-image: linear-gradient(var(--s-color-office-floor), var(--s-color-office-floor-end));
-  }
-
-  .office-floor-desks {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--s-space-layout-sm) var(--s-space-layout-md);
-  }
-
-  @container office-floor (width < 40rem) {
-    .office-floor-desks {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @container office-floor (width < 24rem) {
-    .office-floor-desks {
       grid-template-columns: minmax(0, 1fr);
     }
   }

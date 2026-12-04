@@ -1,0 +1,132 @@
+@layer components {
+  /* 部屋の中の吹き出し。座標は --bubble-x / --bubble-y (部屋の下端からの高さ) */
+  .crew-bubble {
+    position: absolute;
+    inset-block-end: var(--bubble-y);
+    inset-inline-start: var(--bubble-x);
+    display: flex;
+    gap: var(--s-space-layout-xs);
+    align-items: flex-start;
+    box-sizing: border-box;
+    inline-size: var(--bubble-width);
+    padding-block: var(--s-space-layout-2xs);
+    padding-inline: var(--s-space-layout-xs);
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
+    border-radius: var(--s-radius-sm);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-hard-sm);
+    color: var(--s-color-text-primary);
+
+    &:hover {
+      background-color: var(--s-color-primary-soft);
+    }
+
+    &:has(.crew-name:focus-visible) {
+      outline: var(--s-border-width-thick) solid var(--s-color-focus);
+      outline-offset: 2px;
+    }
+
+    /* 確認待ちは黄色の面と、橙の太い枠 */
+    &[data-status='waiting'] {
+      border-color: var(--s-color-state-waiting);
+      background-color: var(--s-color-state-waiting-bg);
+      color: var(--s-color-state-waiting-text);
+    }
+  }
+
+  .crew-avatar {
+    display: none;
+    flex: none;
+  }
+
+  .crew-body {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .crew-head {
+    display: flex;
+    column-gap: var(--s-space-layout-3xs);
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* 係名のボタン。当たりを吹き出し全体へ広げる */
+  .crew-name {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-family: var(--s-font-family-display);
+    font-size: var(--s-font-size-sm);
+    font-weight: var(--s-font-weight-bold);
+    text-align: start;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &::after {
+      position: absolute;
+      inset: 0;
+      content: '';
+    }
+
+    &:focus-visible {
+      outline: none;
+    }
+  }
+
+  .crew-text,
+  .crew-others {
+    margin-block: var(--s-space-layout-3xs) 0;
+    font-size: var(--s-font-size-sm);
+    line-height: var(--s-line-height-snug);
+
+    @supports (word-break: auto-phrase) {
+      word-break: auto-phrase;
+    }
+
+    @supports (text-wrap: pretty) {
+      text-wrap: pretty;
+    }
+  }
+
+  .crew-others {
+    margin-block-start: 0;
+    color: var(--s-color-text-secondary);
+  }
+
+  .crew-bubble[data-status='waiting'] .crew-others {
+    color: inherit;
+  }
+
+  /* 吹き出しのしっぽ (キャラの方へ向く) */
+  .crew-tail {
+    position: absolute;
+    inset-block-end: -9px;
+    inset-inline-start: 24px;
+    inline-size: 14px;
+    block-size: 14px;
+    border-block-end: var(--s-border-width-thick) solid var(--s-color-border-default);
+    border-inline-end: var(--s-border-width-thick) solid var(--s-color-border-default);
+    background-color: inherit;
+    rotate: 45deg;
+  }
+
+  .crew-bubble[data-status='waiting'] .crew-tail {
+    border-color: var(--s-color-state-waiting);
+  }
+
+  @container room (width < 768px) {
+    .crew-bubble {
+      position: relative;
+      inset: auto;
+      inline-size: auto;
+    }
+
+    .crew-avatar {
+      display: block;
+    }
+  }
+}

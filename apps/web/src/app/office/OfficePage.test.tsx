@@ -138,77 +138,71 @@ describe('AIオフィス: 4 つの数字', () => {
   });
 });
 
-describe('AIオフィス: 机', () => {
-  it('6 つの机が、受付係・読取係・照合係・在庫係・回答係・課長の順にネイティブのボタンで並ぶ', async () => {
+describe('AIオフィス: 部屋と係の状態', () => {
+  async function crew() {
+    return within(await screen.findByRole('list', { name: '係の状態' }));
+  }
+
+  it('6 人が、受付係・読取係・照合係・在庫係・回答係・課長の順にリストの項目として並び、名前はネイティブのボタン', async () => {
     renderOffice();
-    const desks = (await office()).getAllByRole('button');
+    const items = (await crew()).getAllByRole('listitem');
     const names = ['受付係', '読取係', '照合係', '在庫係', '回答係', '課長（あなた）'];
-    expect(desks).toHaveLength(names.length);
-    desks.forEach((desk, index) => {
-      expect(desk.tagName).toBe('BUTTON');
-      expect(desk).toHaveAccessibleName(new RegExp(`^${names[index]}、`));
+    expect(items).toHaveLength(names.length);
+    items.forEach((item, index) => {
+      const button = within(item).getByRole('button');
+      expect(button.tagName).toBe('BUTTON');
+      expect(button).toHaveAccessibleName(names[index]!);
     });
   });
 
-  it('読み上げで、係名・状態・主な作業・ほかの件数が読める', async () => {
+  it('各項目で、係名・状態の文字・ひとこと・ほかの件数が読める', async () => {
     renderOffice();
-    const desks = await office();
-    expect(
-      desks.getByRole('button', { name: '照合係、確認待ち、#1042 品番の候補が2件' }),
-    ).toBeInTheDocument();
-    expect(
-      desks.getByRole('button', { name: '読取係、作業中、#1043 2/3枚を読取中、ほか1件' }),
-    ).toBeInTheDocument();
-    expect(desks.getByRole('button', { name: /^在庫係、完了、/ })).toBeInTheDocument();
-    expect(desks.getByRole('button', { name: /^受付係、作業中、/ })).toBeInTheDocument();
-  });
-
-  it('状態を文字でも出し、複数の注文を持つ係の吹き出しに「ほか{N}件」を出す', async () => {
-    renderOffice();
-    const desks = await office();
-    const reader = desks.getByRole('button', { name: /^読取係/ });
-    expect(within(reader).getByText('作業中')).toBeInTheDocument();
-    expect(within(reader).getByText('ほか1件')).toBeInTheDocument();
-    const matcher = desks.getByRole('button', { name: /^照合係/ });
-    expect(within(matcher).getByText('確認待ち')).toBeInTheDocument();
+    const items = (await crew()).getAllByRole('listitem');
+    expect(items[2]).toHaveTextContent('照合係');
+    expect(within(items[2]!).getByText('確認待ち')).toBeInTheDocument();
+    expect(items[2]).toHaveTextContent('#1042 品番の候補が2件');
+    expect(items[1]).toHaveTextContent('読取係');
+    expect(within(items[1]!).getByText('作業中')).toBeInTheDocument();
+    expect(items[1]).toHaveTextContent('#1043 2/3枚を読取中');
+    expect(items[1]).toHaveTextContent('ほか1件');
+    expect(within(items[3]!).getByText('完了')).toBeInTheDocument();
+    expect(items[0]).toHaveTextContent('#1045 注文書を1件受け取りました');
   });
 
   it.each([
     ['approver', '課長（あなた）'],
     ['admin', '課長（あなた）'],
     ['viewer', '課長'],
-  ] as const)('%s には課長の机の名前を「%s」と出す', async (role, name) => {
+  ] as const)('%s には課長の名前を「%s」と出す', async (role, name) => {
     renderOffice({ role });
-    const desks = await office();
-    expect(desks.getByRole('button', { name: new RegExp(`^${name}、`) })).toBeInTheDocument();
+    expect((await crew()).getByRole('button', { name })).toBeInTheDocument();
   });
 
-  it('課長の机は needs_review と awaiting_approval の件数を出す', async () => {
+  it('課長は needs_review と awaiting_approval の件数を出す', async () => {
     renderOffice();
-    const manager = (await office()).getByRole('button', { name: /^課長/ });
-    expect(manager).toHaveAccessibleName(
-      '課長（あなた）、確認待ち、止まった注文 1件・最終承認待ち 1件',
-    );
+    const items = (await crew()).getAllByRole('listitem');
+    expect(items[5]).toHaveTextContent('止まった注文 1件・最終承認待ち 1件');
+    expect(within(items[5]!).getByText('確認待ち')).toBeInTheDocument();
   });
 
-  it('確認待ちの係の机を押すと、その注文の確認画面へ移る', async () => {
+  it('確認待ちの係の名前を押すと、その注文の確認画面へ移る', async () => {
     const user = userEvent.setup();
     const { router } = renderOffice();
-    await user.click((await office()).getByRole('button', { name: /^照合係/ }));
+    await user.click((await crew()).getByRole('button', { name: '照合係' }));
     expect(router.state.location.pathname).toBe('/orders/o1042/review');
   });
 
-  it('課長の机を押すと、確認待ち (/reviews) へ移る', async () => {
+  it('課長の名前を押すと、確認待ち (/reviews) へ移る', async () => {
     const user = userEvent.setup();
     const { router } = renderOffice();
-    await user.click((await office()).getByRole('button', { name: /^課長/ }));
+    await user.click((await crew()).getByRole('button', { name: /^課長/ }));
     expect(router.state.location.pathname).toBe('/reviews');
   });
 
-  it('ほかの机を押すと、その係が持つ注文の一覧が開き、注文から確認画面へ移れる', async () => {
+  it('ほかの係の名前を押すと、その係が持つ注文の一覧が開き、注文から確認画面へ移れる', async () => {
     const user = userEvent.setup();
     const { router } = renderOffice();
-    await user.click((await office()).getByRole('button', { name: /^読取係/ }));
+    await user.click((await crew()).getByRole('button', { name: '読取係' }));
     const dialog = await screen.findByRole('dialog', { name: '読取係の注文' });
     const links = within(dialog).getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual([
@@ -217,73 +211,85 @@ describe('AIオフィス: 机', () => {
     ]);
     await user.click(within(dialog).getByRole('button', { name: '閉じる' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await user.click((await office()).getByRole('button', { name: /^読取係/ }));
+    await user.click((await crew()).getByRole('button', { name: '読取係' }));
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('link', { name: /#1044/ }),
     );
     expect(router.state.location.pathname).toBe('/orders/o1044/review');
   });
 
-  it('注文を持たない係の机を押すと、注文がないことを一覧に出す', async () => {
+  it('注文を持たない係の名前を押すと、注文がないことを一覧に出す', async () => {
     const user = userEvent.setup();
     renderOffice();
-    await user.click((await office()).getByRole('button', { name: /^在庫係/ }));
+    await user.click((await crew()).getByRole('button', { name: '在庫係' }));
     const dialog = await screen.findByRole('dialog', { name: '在庫係の注文' });
     expect(within(dialog).getByText('いま持っている注文はありません')).toBeInTheDocument();
   });
 
-  it('キーボードだけで机を選べる', async () => {
+  it('キーボードだけで係を選べる', async () => {
     const user = userEvent.setup();
     const { router } = renderOffice();
-    const matcher = (await office()).getByRole('button', { name: /^照合係/ });
-    matcher.focus();
+    (await crew()).getByRole('button', { name: '照合係' }).focus();
     await user.keyboard('{Enter}');
     expect(router.state.location.pathname).toBe('/orders/o1042/review');
   });
 });
 
-describe('AIオフィス: 紙', () => {
-  it('進行中の注文の紙を、その注文がいる段階の机の上に置く (awaiting_approval は課長の机)', async () => {
-    renderOffice();
-    const desks = await office();
-    expect(within(desks.getByRole('button', { name: /^照合係/ })).getByText('#1042')).toBeVisible();
-    expect(within(desks.getByRole('button', { name: /^課長/ })).getByText('#1039')).toBeVisible();
+describe('AIオフィス: 部屋の絵はテーマの選択に従う', () => {
+  const originalMatchMedia = window.matchMedia;
+
+  function stubOsScheme(dark: boolean) {
+    const listeners = new Set<() => void>();
+    let matches = dark;
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return matches;
+      },
+      media: query,
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    })) as unknown as typeof window.matchMedia;
+    return (next: boolean) => {
+      matches = next;
+      listeners.forEach((listener) => listener());
+    };
+  }
+
+  function roomArt() {
+    return screen
+      .getAllByRole('presentation')
+      .map((image) => image.getAttribute('src') ?? '')
+      .find((src) => /room-(day|night)/.test(src));
+  }
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    localStorage.clear();
   });
 
-  it('紙が段階を飛んで移る間も、係の状態と吹き出しは本当の値を出す', async () => {
-    const { dataSource } = renderOffice();
-    const desks = await office();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      act(() => {
-        dataSource.setOrderSummaries(
-          summaries.map((s) =>
-            s.id === 'o1043'
-              ? { ...s, stage: 'reply', progressText: '回答を作成中', updatedAt: now }
-              : s,
-          ),
-        );
-      });
-      // 状態はすぐに本当の値 (読取係は 1 件、回答係は 2 件)
-      expect(
-        desks.getByRole('button', { name: '読取係、作業中、#1044 1/1枚を読取中' }),
-      ).toBeInTheDocument();
-      expect(
-        desks.getByRole('button', { name: /^回答係、作業中、.*ほか1件$/ }),
-      ).toBeInTheDocument();
-      // 紙はまず飛ばした机 (照合係) を経由する
-      expect(
-        within(desks.getByRole('button', { name: /^照合係/ })).getByText('#1043'),
-      ).toBeVisible();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      expect(
-        within(desks.getByRole('button', { name: /^回答係/ })).getByText('#1043'),
-      ).toBeVisible();
-    } finally {
-      vi.useRealTimers();
-    }
+  it('room art follows the theme preference: テーマ「ダーク」なら OS がライトでも夜の絵', async () => {
+    stubOsScheme(false);
+    localStorage.setItem('juhacchu-ai:theme', 'dark');
+    renderOffice();
+    await screen.findByRole('list', { name: '係の状態' });
+    expect(roomArt()).toContain('room-night');
+  });
+
+  it('テーマ「ライト」なら OS がダークでも昼の絵', async () => {
+    stubOsScheme(true);
+    localStorage.setItem('juhacchu-ai:theme', 'light');
+    renderOffice();
+    await screen.findByRole('list', { name: '係の状態' });
+    expect(roomArt()).toContain('room-day');
+  });
+
+  it('テーマ「OSに合わせる」なら OS に従い、OS の変化にもすぐ追従する', async () => {
+    const setOsDark = stubOsScheme(false);
+    renderOffice();
+    await screen.findByRole('list', { name: '係の状態' });
+    expect(roomArt()).toContain('room-day');
+    act(() => setOsDark(true));
+    expect(roomArt()).toContain('room-night');
   });
 });
 
@@ -330,7 +336,7 @@ describe('AIオフィス: 右のパネル', () => {
 describe('AIオフィス: 更新', () => {
   it('入口の更新で、再読み込みなしに机・数字・パネル・ログが変わる', async () => {
     const { dataSource } = renderOffice();
-    const desks = await office();
+    await office();
     act(() => {
       dataSource.setOrderSummaries(
         summaries.map((s) =>
@@ -354,8 +360,10 @@ describe('AIオフィス: 更新', () => {
         message: '#1042 を在庫係へ渡しました',
       });
     });
-    expect(desks.getByRole('button', { name: /^照合係、完了、/ })).toBeInTheDocument();
-    expect(desks.getByRole('button', { name: /^在庫係、作業中、#1042/ })).toBeInTheDocument();
+    const items = within(screen.getByRole('list', { name: '係の状態' })).getAllByRole('listitem');
+    expect(items[2]).toHaveTextContent('完了');
+    expect(items[3]).toHaveTextContent('作業中');
+    expect(items[3]).toHaveTextContent('#1042 在庫を確認中');
     const list = await statsList();
     expect(list.getByText('本日の受信').nextElementSibling).toHaveTextContent('13');
     expect(list.getByText('確認待ち').nextElementSibling).toHaveTextContent('1件');

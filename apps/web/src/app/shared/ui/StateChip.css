@@ -1,0 +1,43 @@
+@layer components {
+  /* 状態は色・アイコン・文字で示す (作業中=青、確認待ち=橙、完了=緑、待機=灰) */
+  .state-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-space-layout-3xs);
+    padding-block: 0;
+    padding-inline: var(--s-space-layout-3xs);
+    border: var(--s-border-width-thin) solid transparent;
+    border-radius: var(--s-radius-xs);
+    font-size: var(--s-font-size-xs);
+    font-weight: var(--s-font-weight-bold);
+    line-height: var(--s-line-height-base);
+    white-space: nowrap;
+
+    &[data-status='working'] {
+      background-color: var(--s-color-state-working-bg);
+      color: var(--s-color-state-working-text);
+    }
+
+    &[data-status='waiting'] {
+      border-color: var(--s-color-outline);
+      background-color: var(--s-color-state-waiting);
+      color: var(--s-color-outline);
+    }
+
+    &[data-status='done'] {
+      background-color: var(--s-color-state-done-bg);
+      color: var(--s-color-state-done-text);
+    }
+
+    &[data-status='idle'] {
+      background-color: var(--s-color-state-idle-bg);
+      color: var(--s-color-state-idle-text);
+    }
+  }
+
+  .state-chip-icon {
+    flex: none;
+    fill: currentcolor;
+    stroke: currentcolor;
+  }
+}
