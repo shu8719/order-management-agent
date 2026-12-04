@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
+import layout from '../../src/assets/office/layout.json' with { type: 'json' };
 import { appRoutes } from '../support/routes';
 
 // 幅 1280px の画面をページズーム 200% にしたときの CSS px の幅 (640px) で、
@@ -16,4 +19,343 @@ test.describe('layout @contract', () => {
       expect(overflow).toBeLessThanOrEqual(0);
     });
   }
+});
+
+// ドット絵の部屋は、ノート PC の幅 (1280px) でも絵のまま (カードに落ちない)。右のパネルが部屋の下へ折り返す
+test.describe('office room @contract', () => {
+  for (const width of [1280, 1366]) {
+    test(`/ は幅 ${width}px で部屋の絵を出す (768px のまま)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/');
+      const list = page.getByRole('list', { name: '係の状態' });
+      await expect(list).toBeVisible();
+      const art = page.locator('img.room-back');
+      await expect(art).toBeVisible();
+      expect((await art.boundingBox())?.width).toBe(768);
+      expect((await art.boundingBox())?.height).toBe(624);
+    });
+  }
+
+  // 重なりの順は 奥 → 人 → 手前 → 「!」→ 紙 → 吹き出し → 「動きを止める」(z-index が小から大へ)
+  test('/ は 奥 → 人 → 手前 → 紙 → 吹き出し → 「動きを止める」の順に重なる', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('img.room-back')).toBeVisible();
+    const order = await page.evaluate(() =>
+      [
+        '.room-back',
+        '.room-sprite',
+        '.room-front',
+        '.room-alert',
+        '.room-papers',
+        '.crew-list',
+        '.room-pause',
+      ].map((selector) => Number(getComputedStyle(document.querySelector(selector)!).zIndex)),
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(new Set(order).size).toBe(order.length);
+  });
+
+  // 座った姿の枠は layout.json の seat と同じ位置・大きさ (reset.css の img { block-size: auto } に負けて 64×64 に縮むと、頭や体が切れる)
+  test('座った姿の枠は、layout.json の seat (64×128) と部屋の中の同じ位置にある', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('img.room-back')).toBeVisible();
+    const boxes = await page.evaluate(() => {
+      const scene = document.querySelector('.office-room-scene')!.getBoundingClientRect();
+      return [...document.querySelectorAll('.room-sprite')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.left - scene.left, r.top - scene.top, r.width, r.height];
+      });
+    });
+    const expected = Object.values(layout.people).map(({ seat }) => [
+      seat.left,
+      seat.top,
+      seat.width,
+      seat.height,
+    ]);
+    expect(boxes).toEqual(expected);
+  });
+
+  // 紙・吹き出し・「!」・「動きを止める」を隠すと、奥 + 人 (1 コマ目) + 手前は、承認された見本の絵と 1 画素も違わない
+  for (const [scheme, preview] of [
+    ['light', 'room-day.png'],
+    ['dark', 'room-night.png'],
+  ] as const) {
+    test(`部屋だけを撮ると、見本の ${preview} と画素が一致する (${scheme})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await page.goto('/');
+      await expect(page.locator('img.room-back')).toBeVisible();
+      await page.addStyleTag({
+        content: `.room-papers, .crew-list, .room-pause, .room-alert { display: none !important; }
+          .office-room-scene { position: fixed !important; inset: 0 auto auto 0 !important; z-index: 99999 !important; }`,
+      });
+      const shot = await page.screenshot({ clip: { x: 0, y: 0, width: 768, height: 624 } });
+      const expected = readFileSync(
+        resolve(process.cwd(), '../../docs/superpowers/plans/pixel-office-v2-preview', preview),
+      );
+      const differing = await page.evaluate(
+        async ([a, b]) => {
+          const decode = async (base64: string) => {
+            const bitmap = await createImageBitmap(
+              await (await fetch(`data:image/png;base64,${base64}`)).blob(),
+            );
+            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+            const context = canvas.getContext('2d')!;
+            context.drawImage(bitmap, 0, 0);
+            return context.getImageData(0, 0, bitmap.width, bitmap.height);
+          };
+          const [x, y] = [await decode(a!), await decode(b!)];
+          if (x.width !== y.width || x.height !== y.height) return -1;
+          let count = 0;
+          for (let i = 0; i < x.data.length; i += 4) {
+            if (
+              x.data[i] !== y.data[i] ||
+              x.data[i + 1] !== y.data[i + 1] ||
+              x.data[i + 2] !== y.data[i + 2]
+            )
+              count += 1;
+          }
+          return count;
+        },
+        [shot.toString('base64'), expected.toString('base64')],
+      );
+      expect(differing).toBe(0);
+    });
+  }
+
+  // 吹き出しは 231×80 の固定。中身 (「ほか N 件」が付く場合も) が枠の下端を越えず、しっぽの先は layout.json の位置に届く
+  test('吹き出しの中身は 80px の枠に収まり、しっぽの先は layout.json のとおり', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('img.room-back')).toBeVisible();
+    const tails = Object.values(layout.people).map(({ bubble }) => bubble.tail.x);
+    const result = await page.evaluate((tailXs) => {
+      const problems: string[] = [];
+      [...document.querySelectorAll<HTMLElement>('.crew-bubble')].forEach((li, index) => {
+        const box = li.getBoundingClientRect();
+        if (box.width !== 231 || box.height !== 80)
+          problems.push(`${index}: 大きさ ${box.width}×${box.height}`);
+        const tail = li.querySelector('.crew-tail')!.getBoundingClientRect();
+        const tip = tail.left + tail.width / 2 - box.left;
+        if (Math.abs(tip - tailXs[index]!) > 1) problems.push(`${index}: しっぽの先 ${tip}`);
+        // 「ほか N 件」が付く場合も確かめる (ひとことは 1 行になる)
+        li.setAttribute('data-others', '');
+        const body = li.querySelector<HTMLElement>('.crew-body')!;
+        if (!body.querySelector('.crew-others')) {
+          const others = document.createElement('p');
+          others.className = 'crew-others';
+          others.textContent = 'ほか2件';
+          body.append(others);
+        }
+        const text = li.querySelector('.crew-text')!.getBoundingClientRect();
+        const last = body.lastElementChild!.getBoundingClientRect();
+        if (last.bottom > box.bottom) problems.push(`${index}: ほか付きで枠の外`);
+        if (text.bottom > box.bottom) problems.push(`${index}: ひとことが枠の外`);
+        if (body.scrollHeight > body.clientHeight) problems.push(`${index}: 中身が切れる`);
+      });
+      return problems;
+    }, tails);
+    expect(result).toEqual([]);
+  });
+
+  // 座った姿の 2 コマはその場で切り替わる (位置は動かない。動くと手前の層とずれる)
+  test('タイピングは 2 コマをその場で切り替え、人は動かない', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/');
+    const typing = page.locator('.room-sprite[data-typing]').first();
+    await expect(typing).toBeAttached();
+    const frames = await typing.evaluate(async (el) => {
+      const seen = new Set<string>();
+      const boxes = new Set<string>();
+      const end = performance.now() + 1500;
+      while (performance.now() < end) {
+        seen.add(getComputedStyle(el).objectPosition);
+        const r = el.getBoundingClientRect();
+        boxes.add(`${r.left},${r.top}`);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      return { positions: [...seen], boxes: boxes.size };
+    });
+    expect(frames.positions).toHaveLength(2);
+    expect(frames.boxes).toBe(1);
+  });
+});
+
+// 紙の札は room-layout.ts の paperTag.maxWidth (60px) の予算に収まり、キャラ・パソコン・「!」・部屋の外に掛からない。
+// 札の幅は max-inline-size で切られた値ではなく、切らない自然な幅で測る (切られた値は予算を超えられないので、
+// 測っても何も確かめられない)。5 桁の受付番号 (小さい字) でも、いちばん幅の広い数字でも
+test.describe('paper tags @contract', () => {
+  const settle = async (page: import('@playwright/test').Page) => {
+    await page.goto('/');
+    await expect(page.locator('img.room-back')).toBeVisible();
+    await expect(page.locator('.room-paper-tag').first()).toBeAttached();
+    // 紙が机へ着くまで (Motion の移動) 待つ。位置が 2 回続けて同じなら着いたとする
+    let previous = '';
+    await expect
+      .poll(async () => {
+        const now = await page.evaluate(() =>
+          [...document.querySelectorAll('.room-paper-tag')]
+            .map((tag) => JSON.stringify(tag.getBoundingClientRect()))
+            .join(),
+        );
+        const settled = now === previous;
+        previous = now;
+        return settled;
+      })
+      .toBe(true);
+  };
+
+  test('札の自然な幅が、予算 (--s-size-scene-tag-max = paperTag.maxWidth = 60px) に収まる', async ({
+    page,
+  }) => {
+    await settle(page);
+    const { budget, widths } = await page.evaluate(() => {
+      const probe = document.createElement('div');
+      probe.style.inlineSize = 'var(--s-size-scene-tag-max)';
+      document.body.append(probe);
+      const budget = probe.getBoundingClientRect().width;
+      probe.remove();
+      const widths: Record<string, number> = {};
+      for (const tag of document.querySelectorAll<HTMLElement>('.room-paper-tag')) {
+        tag.style.maxInlineSize = 'none';
+        for (const text of ['#1042', '#8888', '#10000', '#88888']) {
+          tag.textContent = text;
+          tag.dataset['compact'] = String(text.length >= 6);
+          widths[text] = Math.max(widths[text] ?? 0, tag.getBoundingClientRect().width);
+        }
+      }
+      return { budget, widths };
+    });
+    expect(budget, '--s-size-scene-tag-max は paperTag.maxWidth').toBe(60);
+    expect(Object.keys(widths)).toHaveLength(4);
+    for (const [text, width] of Object.entries(widths)) {
+      expect(width, `${text} の自然な幅`).toBeGreaterThan(30);
+      expect(width, `${text} の自然な幅`).toBeLessThanOrEqual(60);
+    }
+  });
+
+  for (const text of ['#1042', '#8888', '#10000', '#88888']) {
+    test(`${text} の札は、部屋の中に収まり、キャラ・パソコン・「!」に掛からない`, async ({
+      page,
+    }) => {
+      await settle(page);
+      const pcs = Object.values(layout.people).flatMap(({ pc, sprite_frame }) => [
+        pc.box,
+        sprite_frame,
+      ]);
+      const problems = await page.evaluate(
+        ({ label, pcs }) => {
+          const scene = document.querySelector('.office-room-scene')!.getBoundingClientRect();
+          const obstacles = [
+            ...[...document.querySelectorAll('.room-sprite, .room-alert')].map((el) =>
+              el.getBoundingClientRect(),
+            ),
+            ...pcs.map(([x, y, w, h]) =>
+              DOMRect.fromRect({ x: scene.left + x!, y: scene.top + y!, width: w!, height: h! }),
+            ),
+          ];
+          const found: string[] = [];
+          const tags = document.querySelectorAll<HTMLElement>('.room-paper-tag');
+          for (const tag of tags) {
+            tag.style.maxInlineSize = 'none';
+            tag.textContent = label;
+            tag.dataset['compact'] = String(label.length >= 6);
+            const r = tag.getBoundingClientRect();
+            const desk = tag.closest('.room-paper')?.getAttribute('data-desk');
+            if (
+              r.left < scene.left ||
+              r.right > scene.right ||
+              r.top < scene.top ||
+              r.bottom > scene.bottom
+            )
+              found.push(`${desk}: 部屋の外`);
+            for (const o of obstacles) {
+              const overlap =
+                r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top;
+              if (overlap) found.push(`${desk}: キャラかパソコンか「!」に掛かる`);
+            }
+          }
+          return [tags.length > 0 ? '' : '札が無い', ...found].filter(Boolean);
+        },
+        { label: text, pcs },
+      );
+      expect(problems).toEqual([]);
+    });
+  }
+
+  test('課長の机の先頭の紙は、机の場所 (部屋の x=416) にあり、札は紙の右端にそろって左へ伸びる', async ({
+    page,
+  }) => {
+    await settle(page);
+    const manager = page.locator('.room-paper[data-desk="manager"]').first();
+    await expect(manager).toBeAttached();
+    const { image, tag } = await manager.evaluate((paper) => {
+      const scene = document.querySelector('.office-room-scene')!.getBoundingClientRect();
+      const img = paper.querySelector('.room-paper-image')!.getBoundingClientRect();
+      const label = paper.querySelector('.room-paper-tag')!.getBoundingClientRect();
+      return {
+        image: { left: img.left - scene.left, right: img.right - scene.left },
+        tag: label.right - scene.left,
+      };
+    });
+    expect(image.left).toBe(416);
+    expect(image.right - image.left).toBe(24);
+    expect(tag).toBe(image.right);
+  });
+});
+
+// 画面の並びは、AIオフィスの幅 (コンテナ) で変わる。部屋の絵の幅 (772px = 768px + 枠) より狭ければ、
+// 部屋はカードになり、確認待ち → 部屋 → 活動ログの順に積む
+test.describe('office layout @contract', () => {
+  async function fitOfficeWidth(page: import('@playwright/test').Page, width: number) {
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.goto('/');
+    await expect(page.getByRole('list', { name: '係の状態' })).toBeVisible();
+    const chrome = await page.evaluate(
+      () => window.innerWidth - (document.querySelector('.office-page')?.clientWidth ?? 0),
+    );
+    await page.setViewportSize({ width: width + chrome, height: 900 });
+  }
+
+  const top = (page: import('@playwright/test').Page, name: string | RegExp) =>
+    page
+      .getByRole('region', { name })
+      .evaluate((element) => element.getBoundingClientRect().top + window.scrollY);
+
+  test('office layout at the room breakpoint and on phones', async ({ page }) => {
+    await fitOfficeWidth(page, 772);
+    await expect(page.locator('img.room-back')).toBeVisible();
+    expect(await top(page, /^確認待ち/)).toBeGreaterThanOrEqual(await top(page, 'オフィス'));
+
+    await fitOfficeWidth(page, 771);
+    await expect(page.locator('img.room-back')).toBeHidden();
+    expect(await top(page, /^確認待ち/)).toBeLessThan(await top(page, 'オフィス'));
+    expect(await top(page, '活動ログ')).toBeGreaterThan(await top(page, 'オフィス'));
+  });
+
+  test('on a phone the review panel comes first, the room next, the activity log last', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page.getByRole('list', { name: '係の状態' })).toBeVisible();
+    const [review, room, log] = await Promise.all([
+      top(page, /^確認待ち/),
+      top(page, 'オフィス'),
+      top(page, '活動ログ'),
+    ]);
+    expect(review).toBeLessThan(room);
+    expect(room).toBeLessThan(log);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
 });

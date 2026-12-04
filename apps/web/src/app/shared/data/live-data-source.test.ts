@@ -154,12 +154,33 @@ describe('本物版の入口: Firestore の購読', () => {
     active!.push(moved);
     today!.push(moved);
     expect(received).toHaveLength(1);
+    today!.push(moved);
+    expect(received).toHaveLength(1);
     // 新しい版が片方のクエリにだけ先に届いたら、新しい版を採る
     const next = [{ id: 'b', data: { ...moved[0]!.data, stage: 'matching', version: 3 } }];
     today!.push(next);
     active!.push(next);
     expect(received.map((value) => value[0]?.stage)).toEqual(['extraction', 'matching']);
   });
+
+  it.each([
+    ['進行中のクエリが先に届く', 0],
+    ['今日のクエリが先に届く', 1],
+  ] as const)(
+    '注文の要約は、2 つのクエリの最初のスナップショットがそろうまで渡さない (%s)',
+    (_name, firstIndex) => {
+      const { source, firestore } = setup();
+      const received: (readonly OrderSummary[])[] = [];
+      source.subscribeOrderSummaries((value) => received.push(value));
+      const first = firestore.queries[firstIndex]!;
+      const second = firestore.queries[1 - firstIndex]!;
+      first.push([{ id: 'a', data: summaryDoc(1001, '2026-12-02T00:10:00Z', 'needs_review') }]);
+      expect(received).toEqual([]);
+      second.push([{ id: 'b', data: summaryDoc(1002, '2026-12-02T00:20:00Z', 'processing') }]);
+      expect(received).toHaveLength(1);
+      expect(received[0]!.map((s) => s.id)).toEqual(['b', 'a']);
+    },
+  );
 
   it('本日の数字は stats/today を読み、文書が無いか日付が今日でなければ null', () => {
     const { source, firestore } = setup();

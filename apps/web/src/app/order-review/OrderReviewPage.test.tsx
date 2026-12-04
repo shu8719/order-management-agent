@@ -110,6 +110,49 @@ describe('注文の確認: 内容', () => {
     ).toBeInTheDocument();
   });
 
+  it('せりふの横に、その係のドット絵のキャラが飾りとして出る', async () => {
+    renderReview('o1042');
+    const speech = await screen.findByRole('figure', { name: '照合係より' });
+    const image = speech.querySelector('img');
+    expect(image).not.toBeNull();
+    expect(image).toHaveAttribute('alt', '');
+    expect(image?.getAttribute('src')).toContain('crew-matching-portrait');
+    expect(image?.getAttribute('width')).toBe('42');
+    expect(image?.getAttribute('height')).toBe('84');
+  });
+
+  it('段階の進み具合の各係に、ドット絵の顔が飾りとして付く', async () => {
+    renderReview('o1042');
+    const progress = await screen.findByRole('list', { name: '段階の進み具合' });
+    const sources = [...progress.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+    expect(sources).toHaveLength(5);
+    expect(sources[2]).toContain('crew-matching-portrait');
+    expect([...progress.querySelectorAll('img')].every((img) => img.alt === '')).toBe(true);
+    // 顔 (目と口) が窓 (42×36) に入るよう、正面の絵を layout.json の faceTop・faceLeft だけずらす
+    // (照合係・在庫係は 42×84 の絵を 15px 上へ、読取係は 45×90 の絵を 21px 上・2px 左へ)
+    expect(progress.querySelectorAll('img')[2]).toHaveStyle({
+      marginBlockStart: '-15px',
+      marginInlineStart: '0px',
+    });
+    expect(progress.querySelectorAll('img')[3]).toHaveStyle({ marginBlockStart: '-15px' });
+    expect(progress.querySelectorAll('img')[1]).toHaveStyle({
+      marginBlockStart: '-21px',
+      marginInlineStart: '-2px',
+    });
+  });
+
+  it('SVG のキャラクター (Character) を読み込むファイルが無い', () => {
+    const files = import.meta.glob('/src/app/**/*.{ts,tsx}', {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    }) as Record<string, string>;
+    const users = Object.entries(files)
+      .filter(([path, text]) => !path.includes('.test.') && /ui\/Character['"]/.test(text))
+      .map(([path]) => path);
+    expect(users).toEqual([]);
+  });
+
   it('理由が複数あるときは 1 つ目だけをせりふにし、残りは表の行で示す', async () => {
     renderReview('o1040');
     const speech = await screen.findByRole('figure', { name: '在庫係より' });

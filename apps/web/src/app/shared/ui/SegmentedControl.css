@@ -25,7 +25,7 @@
     padding-block: var(--s-space-layout-3xs);
     padding-inline: var(--s-space-layout-2xs);
     border: var(--s-border-width-thin) solid color-mix(in oklab, currentcolor 45%, transparent);
-    border-radius: var(--s-radius-full);
+    border-radius: var(--s-radius-xs);
     font-size: var(--s-font-size-sm);
     line-height: var(--s-line-height-tight);
 

@@ -2,7 +2,7 @@
   /* 幅で表とカードを切り替えるため、表を包む要素を容器にする (Container Queries) */
   .master-table-area {
     container: master-table / inline-size;
-    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-lg);
     background-color: var(--s-color-surface-raised);
     box-shadow: var(--s-shadow-soft);

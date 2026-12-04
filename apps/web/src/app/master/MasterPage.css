@@ -39,7 +39,7 @@
 
   .master-page-empty {
     padding: var(--s-space-layout-lg);
-    border: var(--s-border-width-thin) dashed var(--s-color-border-default);
+    border: var(--s-border-width-thick) dashed var(--s-color-border-default);
     border-radius: var(--s-radius-lg);
     color: var(--s-color-text-secondary);
     text-align: center;
@@ -71,9 +71,10 @@
 
   .master-dialog-warning {
     padding: var(--s-space-layout-3xs) var(--s-space-layout-xs);
+    border: var(--s-border-width-thin) solid var(--s-color-danger);
     border-radius: var(--s-radius-md);
-    background: var(--s-color-warning-bg);
-    color: var(--s-color-warning-text);
+    background: var(--s-color-danger-bg);
+    color: var(--s-color-danger-text);
     font-size: var(--s-font-size-sm);
   }
 
@@ -91,8 +92,8 @@
     gap: var(--s-space-layout-3xs);
     padding: var(--s-space-layout-xs);
     border-radius: var(--s-radius-md);
-    background-color: var(--s-color-warning-bg);
-    color: var(--s-color-warning-text);
+    background-color: var(--s-color-info-bg);
+    color: var(--s-color-info-text);
     font-size: var(--s-font-size-sm);
   }
 }

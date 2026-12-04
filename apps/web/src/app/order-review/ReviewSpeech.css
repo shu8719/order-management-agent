@@ -1,5 +1,5 @@
 @layer components {
-  /* 止まった係が話す: キャラクターの上半身と、そこから出る吹き出し */
+  /* 止まった係が話す: 係のドット絵 (等倍) と、そこから出る吹き出し */
   .review-speech {
     display: flex;
     align-items: end;
@@ -9,12 +9,7 @@
 
   .review-speech-character {
     flex: none;
-    inline-size: 5rem;
-
-    & .character {
-      inline-size: 100%;
-      block-size: auto;
-    }
+    image-rendering: pixelated;
   }
 
   .review-speech-bubble {

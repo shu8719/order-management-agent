@@ -1,55 +1,61 @@
 @layer components {
-  /* 画面の幅で、オフィスと右のパネルの 2 列から 1 列へ (Container Queries) */
+  /* 画面の幅 (コンテナ) で並びを変える。部屋が絵の幅 (768px + 枠) に満たない幅が「スマホの並び」 */
   .office-page {
-    container: office-page / inline-size;
+    container: office / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-md);
   }
 
+  /* 部屋はドット絵の幅 (768px + 枠) のまま。並べて収まらないときは、右のパネルが部屋の下へ折り返す。
+     部屋が絵の幅より狭くなる (部屋の列そのものが 768px 未満の) ときだけ、部屋はカードのリストになる */
   .office-page-main {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
-    align-items: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
     gap: var(--s-space-layout-md);
+  }
+
+  .office-page-room {
+    flex: 0 1 calc(768px + 2 * var(--s-border-width-thick));
+    min-inline-size: 0;
   }
 
   .office-page-side {
+    flex: 1 1 15rem;
+    min-inline-size: 0;
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-md);
   }
 
-  @container office-page (width < 62rem) {
+  .office-page-credit {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
+  }
+
+  /* スマホの並び: 確認待ち → 部屋 (カード) → 活動ログ。
+     DOM は部屋 → 確認待ち → 活動ログのまま (広い幅で、タブの順が見た目の左から右と合うように)、並べ替えは CSS だけで行う */
+  @container office (width < 772px) {
     .office-page-main {
-      grid-template-columns: minmax(0, 1fr);
+      flex-flow: column nowrap;
+      align-items: stretch;
     }
-  }
 
-  /* オフィスの床。机は 3 列 × 2 行で、オフィスの幅が狭いと列を減らす */
-  .office-floor {
-    container: office-floor / inline-size;
-    padding: var(--s-space-layout-md);
-    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
-    border-radius: var(--s-radius-lg);
-    background-image: linear-gradient(var(--s-color-office-floor), var(--s-color-office-floor-end));
-  }
-
-  .office-floor-desks {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--s-space-layout-sm) var(--s-space-layout-md);
-  }
-
-  @container office-floor (width < 40rem) {
-    .office-floor-desks {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .office-page-room {
+      flex: none;
     }
-  }
 
-  @container office-floor (width < 24rem) {
-    .office-floor-desks {
-      grid-template-columns: minmax(0, 1fr);
+    .office-page-side {
+      display: contents;
+    }
+
+    .review-queue-panel {
+      order: -1;
+    }
+
+    .activity-log-panel {
+      order: 1;
     }
   }
 }

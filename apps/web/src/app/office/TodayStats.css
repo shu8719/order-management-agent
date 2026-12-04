@@ -1,16 +1,13 @@
 @layer components {
+  /* 4 つの数字は、枠と硬い影を共有する 1 本の帯。区切りは点線 */
   .today-stats-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-    gap: var(--s-space-layout-sm);
-  }
-
-  .today-stats-value {
-    font-family: var(--s-font-family-display);
-    font-size: var(--s-font-size-2xl);
-    font-weight: var(--s-font-weight-extrabold);
-    font-variant-numeric: tabular-nums;
-    line-height: var(--s-line-height-tight);
+    display: flex;
+    flex-wrap: wrap;
+    overflow: hidden;
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
+    border-radius: var(--s-radius-lg);
+    background-color: var(--s-color-surface-raised);
+    box-shadow: var(--s-shadow-soft);
   }
 
   .today-stats-note {
@@ -20,29 +17,52 @@
 
   .today-stats-item {
     display: grid;
+    flex: 1 1 8.75rem;
     align-content: start;
     gap: var(--s-space-layout-3xs);
-    padding-block: var(--s-space-layout-sm);
+    padding-block: var(--s-space-layout-xs);
     padding-inline: var(--s-space-layout-md);
-    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
-    border-radius: var(--s-radius-lg);
-    background-color: var(--s-color-surface-raised);
-    box-shadow: var(--s-shadow-soft);
+
+    & + & {
+      border-inline-start: var(--s-divider-width-thick) dashed var(--s-color-border-subtle);
+    }
 
     & dt {
       color: var(--s-color-text-secondary);
-      font-family: var(--s-font-family-display);
       font-size: var(--s-font-size-sm);
-      font-weight: var(--s-font-weight-bold);
     }
 
-    /* 確認待ちがあるときは、橙の線と文字で目立たせる */
+    /* 確認待ちがあるときだけ、黄色の面にする (0 件のときは普通の面) */
     &[data-attention='true'] {
-      border-color: var(--s-color-state-waiting);
+      border-inline-start: var(--s-border-width-thick) solid var(--s-color-border-default);
+      background-color: var(--s-color-state-waiting-bg);
+      color: var(--s-color-state-waiting-text);
 
-      & .today-stats-value {
-        color: var(--s-color-state-waiting-text);
+      & + & {
+        border-inline-start: var(--s-border-width-thick) solid var(--s-color-border-default);
+      }
+
+      & dt,
+      & .today-stats-note {
+        color: inherit;
+      }
+
+      & dt {
+        font-weight: var(--s-font-weight-bold);
       }
     }
+
+    /* 黄色の面の次の区画の区切りも、実線 */
+    &[data-attention='true'] + & {
+      border-inline-start: var(--s-border-width-thick) solid var(--s-color-border-default);
+    }
+  }
+
+  .today-stats-value {
+    font-family: var(--s-font-family-display);
+    font-size: var(--s-font-size-2xl);
+    font-weight: var(--s-font-weight-extrabold);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--s-line-height-tight);
   }
 }

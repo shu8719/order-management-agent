@@ -1,6 +1,6 @@
 @layer components {
   .lines-table-scroll {
-    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-lg);
     background-color: var(--s-color-surface-raised);
   }
@@ -170,7 +170,7 @@
     inset-block-start: -0.7rem;
     inset-inline-end: var(--s-space-layout-xs);
     padding-inline: var(--s-space-layout-2xs);
-    border-radius: var(--s-radius-full);
+    border-radius: var(--s-radius-xs);
     background-color: var(--s-color-primary);
     color: var(--s-color-primary-contrast);
     font-family: var(--s-font-family-display);

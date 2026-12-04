@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>AIオフィス（ドット絵モック）</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.t-light{--bg:#e9eef3;--surface:#ffffff;--text:#1a1c2c;--muted:#566c86;--border:#1a1c2c;--shadow:#1a1c2c;--divider:#94b0c2;--link:#29366f;--late:#b13e53;--hover:#e9eef3;--nav:#333c57;--nav-text:#f4f4f4;--nav-muted:#c9d6e0;--room:#41a6f6;color-scheme:light}
+.t-dark{--bg:#1a1c2c;--surface:#333c57;--text:#f4f4f4;--muted:#c9d6e0;--border:#94b0c2;--shadow:#0e0f18;--divider:#566c86;--link:#73eff7;--late:#ffcd75;--hover:#29366f;--nav:#29366f;--nav-text:#f4f4f4;--nav-muted:#c9d6e0;--room:#3b5dc9;color-scheme:dark}
+a{color:var(--link)}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #41a6f6;outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
+.px{image-rendering:pixelated}
+.row-link:hover{background:var(--hover)}
+
+.nav{flex:1 1 200px;box-sizing:border-box;padding:24px 16px;display:flex;flex-direction:column;gap:28px}
+.nav-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.nav-foot{margin-top:auto;display:flex;flex-direction:column;gap:16px}
+.nav-user{display:flex;flex-direction:column;gap:2px}
+.side{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:20px}
+.paper-tag{display:flex;align-items:flex-end;gap:2px}
+.seg{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0 10px;box-sizing:border-box;border:2px solid #566c86;border-radius:4px;font-size:14px;cursor:pointer}
+.seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.seg:has(input:checked){background:#f4f4f4;color:#1a1c2c;border-color:#f4f4f4;font-weight:700}
+.seg:has(input:focus-visible){outline:3px solid #41a6f6;outline-offset:2px}
+
+.room-wrap{container-type:inline-size;container-name:room}
+.scene{position:relative;width:768px;height:600px}
+.crew{list-style:none;margin:0;padding:0}
+.bub{position:absolute;width:231px;box-sizing:border-box}
+.p1{left:21px;bottom:306px}.p2{left:270px;bottom:306px}.p3{left:519px;bottom:306px}
+.p4{left:21px;bottom:120px}.p5{left:270px;bottom:120px}.p6{left:519px;bottom:120px}
+.avatar{display:none;flex:none}
+.pause{position:absolute;right:12px;top:12px;min-height:44px;padding:0 14px;display:flex;align-items:center;gap:8px;border:2px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);font:inherit;font-size:14px;font-weight:700;box-shadow:0 3px 0 var(--shadow);cursor:pointer}
+.pause[aria-pressed="true"]{background:var(--text);color:var(--surface)}
+@container room (max-width: 767.98px){
+  .scene{width:auto;height:auto;padding:12px;background:var(--bg)}
+  .art{display:none}
+  .crew{display:flex;flex-direction:column;gap:12px}
+  .bub{position:static;width:auto}
+  .tail{display:none}
+  .avatar{display:block}
+}
+@media (max-width: 759px){
+  .nav{flex-basis:100%;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 16px}
+  .nav-list{flex-direction:row;flex-wrap:wrap}
+  .nav-foot{margin-top:0}
+  .nav-user{display:none}
+  .app{align-content:flex-start}
+  .side{display:contents}
+  .review{order:-1;flex:1 1 100%}
+  .log{order:1;flex:1 1 100%}
+}
+
+@keyframes type{0%{transform:translateY(0)}50%{transform:translateY(-3px)}100%{transform:translateY(0)}}
+@keyframes hop{0%{transform:translateY(0)}50%{transform:translateY(-6px)}100%{transform:translateY(0)}}
+.typing{animation:type .5s steps(1,end) infinite}
+.bounce{animation:hop .8s steps(1,end) infinite}
+.paper{transition:left 1.2s steps(8,end),top 1.2s steps(8,end)}
+@media (prefers-reduced-motion: reduce){.typing,.bounce{animation:none}.paper{transition:none}}
+</style>
+</helmet>
+<div class="app {{themeClass}}" style="min-height: 100vh; display: flex; flex-wrap: wrap; background: var(--bg); color: var(--text); font-family: 'BIZ UDPGothic', system-ui, sans-serif;">
+
+<nav class="nav" aria-label="メイン" style="background: var(--nav); color: var(--nav-text);">
+<p style="margin: 0; padding-inline: 8px; font-weight: 700; font-size: 24px; line-height: 1.2;">受発注AI</p>
+<ul class="nav-list">
+<li><a href="#office" aria-current="page" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 4px; background: #f4f4f4; color: #1a1c2c; font-weight: 700; text-decoration: none; box-shadow: 0 3px 0 var(--shadow);">AIオフィス</a></li>
+<li><a href="#review" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 4px; color: var(--nav-text); text-decoration: none;"><span>確認待ち</span><span style="min-width: 24px; padding: 1px 6px; box-sizing: border-box; border-radius: 2px; background: #ef7d57; color: #1a1c2c; font-size: 13px; font-weight: 700; text-align: center;">3</span></a></li>
+<li><a href="#orders" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 4px; color: var(--nav-text); text-decoration: none;">注文一覧</a></li>
+<li><a href="#master" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 4px; color: var(--nav-text); text-decoration: none;">品番マスタ・在庫</a></li>
+<li><a href="#settings" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 4px; color: var(--nav-text); text-decoration: none;">設定</a></li>
+</ul>
+<div class="nav-foot">
+<div class="nav-user" style="padding: 12px 8px 0; border-top: 2px solid #566c86;">
+<span style="font-weight: 700;">佐藤 花子</span>
+<span style="font-size: 14px; color: var(--nav-muted);">受注担当</span>
+</div>
+<fieldset style="margin: 0; padding: 0 8px; border: 0; min-width: 0;">
+<legend style="padding: 0; margin-bottom: 6px; font-size: 14px; color: var(--nav-muted);">テーマ</legend>
+<div style="display: flex; flex-wrap: wrap; gap: 4px;">
+<label class="seg"><input type="radio" name="theme" value="os" checked="{{isOs}}" onChange="{{pickOs}}"><span>OSに合わせる</span></label>
+<label class="seg"><input type="radio" name="theme" value="light" checked="{{isLight}}" onChange="{{pickLight}}"><span>ライト</span></label>
+<label class="seg"><input type="radio" name="theme" value="dark" checked="{{isDark}}" onChange="{{pickDark}}"><span>ダーク</span></label>
+</div>
+</fieldset>
+</div>
+</nav>
+
+<main id="office" style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px 40px; display: flex; flex-direction: column; gap: 20px;">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; flex: 1 1 320px;">
+<h1 style="margin: 0; font-weight: 700; font-size: 32px; line-height: 1.2;">AIオフィス</h1>
+<span style="font-size: 14px; color: var(--muted);">サンプル精工株式会社</span>
+<span style="font-size: 14px; color: var(--muted);">最終更新 12/2 18:45</span>
+</div>
+<form role="search" style="display: flex; flex: 1 1 220px; max-width: 320px;">
+<label for="q" class="sr-only">注文番号か取引先で探す</label>
+<input id="q" type="search" placeholder="注文番号・取引先で探す" style="width: 100%; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 2px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; font-size: 15px;">
+</form>
+<button type="button" style="min-height: 44px; padding: 0 18px; border: 2px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; font-size: 15px; font-weight: 700; box-shadow: 0 3px 0 var(--shadow); cursor: pointer;">注文書をアップロード</button>
+</header>
+
+<section aria-label="本日の数字" style="display: flex; flex-wrap: wrap; overflow: hidden; background: var(--surface); border: 2px solid var(--border); border-radius: 4px; box-shadow: 0 4px 0 var(--shadow);">
+<div style="flex: 1 1 140px; padding: 12px 20px; display: flex; flex-direction: column; gap: 2px;">
+<span style="font-size: 14px; color: var(--muted);">本日の受信</span>
+<span style="font-weight: 700; font-variant-numeric: tabular-nums; font-size: 28px; line-height: 1.25;">12件</span>
+<span style="font-size: 13px; color: var(--muted);">アップロード9件、メール3件</span>
+</div>
+<div style="flex: 1 1 140px; padding: 12px 20px; display: flex; flex-direction: column; gap: 2px; border-left: 2px dashed var(--divider);">
+<span style="font-size: 14px; color: var(--muted);">無修正承認率</span>
+<span style="font-weight: 700; font-variant-numeric: tabular-nums; font-size: 28px; line-height: 1.25;">83%</span>
+<span style="font-size: 13px; color: var(--muted);">人が直さずに承認できた割合</span>
+</div>
+<div style="flex: 1 1 140px; padding: 12px 20px; display: flex; flex-direction: column; gap: 2px; border-left: 2px solid var(--border); background: #ffcd75; color: #1a1c2c;">
+<span style="font-size: 14px; font-weight: 700;">確認待ち</span>
+<span style="font-weight: 700; font-variant-numeric: tabular-nums; font-size: 28px; line-height: 1.25;">3件</span>
+<span style="font-size: 13px;">いちばん長いもので26分</span>
+</div>
+<div style="flex: 1 1 140px; padding: 12px 20px; display: flex; flex-direction: column; gap: 2px; border-left: 2px dashed var(--divider);">
+<span style="font-size: 14px; color: var(--muted);">平均処理時間</span>
+<span style="font-weight: 700; font-variant-numeric: tabular-nums; font-size: 28px; line-height: 1.25;">3分20秒</span>
+<span style="font-size: 13px; color: var(--muted);">受信から確定まで</span>
+</div>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px;">
+
+<section aria-labelledby="room-h" style="flex: 0 1 772px; min-width: 0; border: 2px solid var(--border); border-radius: 4px; box-shadow: 0 4px 0 var(--shadow); background: var(--room); overflow: hidden;">
+<h2 id="room-h" class="sr-only">係の様子</h2>
+<p role="status" class="sr-only">{{announce}}</p>
+<div class="room-wrap">
+<div class="scene">
+<img class="px art" src="{{roomSrc}}" alt="" style="position: absolute; left: 0; top: 0; width: 768px; height: 600px;">
+
+<button type="button" class="pause art" aria-pressed="{{pausedStr}}" onClick="{{togglePause}}">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 3v10M11 3v10"></path></svg>
+<span>動きを止める</span>
+</button>
+
+<img class="px art" src="/_blob/a0154ee732cffe12387e3b9e7410eda7" alt="" style="position: absolute; left: 690px; top: 512px; width: 18px; height: 24px;">
+<img class="px art" src="/_blob/a0154ee732cffe12387e3b9e7410eda7" alt="" style="position: absolute; left: 694px; top: 507px; width: 18px; height: 24px;">
+<img class="px art" src="/_blob/a0154ee732cffe12387e3b9e7410eda7" alt="" style="position: absolute; left: 698px; top: 502px; width: 18px; height: 24px;">
+
+<img class="px art {{typing}}" src="/_blob/02d84933fd5d885c93fb8ed9a0267c8b" alt="" style="position: absolute; left: 36px; top: 312px; width: 45px; height: 69px;">
+<img class="px art {{typing}}" src="/_blob/1bfa6eb723edf97c1b121e64eb11c9e4" alt="" style="position: absolute; left: 279px; top: 309px; width: 57px; height: 72px;">
+<img class="px art" src="/_blob/489404a1b3f18d235062c9462956a7a9" alt="" style="position: absolute; left: 534px; top: 312px; width: 45px; height: 69px;">
+<img class="px art" src="/_blob/ea905d46b9d49e59c1380a9de02aa177" alt="" style="position: absolute; left: 33px; top: 498px; width: 51px; height: 69px;">
+<img class="px art {{typing}}" src="/_blob/c9ea18b9dfdc3c6d34fae73d18bc745e" alt="" style="position: absolute; left: 282px; top: 498px; width: 51px; height: 69px;">
+<img class="px art" src="/_blob/525deeecea094173f39de44805e370a8" alt="" style="position: absolute; left: 537px; top: 504px; width: 39px; height: 63px;">
+
+<span class="art {{bounce}}" aria-hidden="true" style="position: absolute; left: 578px; top: 306px; width: 22px; height: 22px; box-sizing: border-box; border: 2px solid #1a1c2c; border-radius: 2px; background: #ef7d57; color: #1a1c2c; font-weight: 700; font-size: 15px; line-height: 18px; text-align: center;">!</span>
+
+<div class="paper-tag art {{paperClass}}" aria-hidden="true" style="position: absolute; left: {{paperLeft}}px; top: {{paperTop}}px;">
+<img class="px" src="/_blob/a0154ee732cffe12387e3b9e7410eda7" alt="" style="width: 18px; height: 24px;">
+<span style="padding: 0 5px; border-radius: 2px; background: #1a1c2c; color: #f4f4f4; font-weight: 700; font-size: 13px; line-height: 18px;">#1041</span>
+</div>
+
+<ul class="crew" aria-label="係の状態">
+
+<li class="bub p1" style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px 10px; border: 2px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); box-shadow: 0 3px 0 var(--shadow);">
+<img class="px avatar" src="/_blob/02d84933fd5d885c93fb8ed9a0267c8b" alt="" width="45" height="69">
+<div style="flex: 1 1 auto; min-width: 0;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+<span style="font-weight: 700; font-size: 16px;">受付係</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 2px; background: #3b5dc9; color: #ffffff; font-size: 13px; font-weight: 700;"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="2" cy="6" r="1.5"></circle><circle cx="6" cy="6" r="1.5"></circle><circle cx="10" cy="6" r="1.5"></circle></svg>作業中</span>
+</div>
+<p style="margin: 4px 0 0; font-size: 15px; line-height: 1.5; word-break: auto-phrase; text-wrap: pretty;">#1045 を受け付けました</p>
+</div>
+<div class="tail art" aria-hidden="true" style="position: absolute; left: 24px; bottom: -9px; width: 14px; height: 14px; background: var(--surface); border-right: 2px solid var(--border); border-bottom: 2px solid var(--border); transform: rotate(45deg);"></div>
+</li>
+
+<li class="bub p2" style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px 10px; border: 2px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); box-shadow: 0 3px 0 var(--shadow);">
+<img class="px avatar" src="/_blob/1bfa6eb723edf97c1b121e64eb11c9e4" alt="" width="57" height="72">
+<div style="flex: 1 1 auto; min-width: 0;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+<span style="font-weight: 700; font-size: 16px;">読取係</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 2px; background: #3b5dc9; color: #ffffff; font-size: 13px; font-weight: 700;"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="2" cy="6" r="1.5"></circle><circle cx="6" cy="6" r="1.5"></circle><circle cx="10" cy="6" r="1.5"></circle></svg>作業中</span>
+</div>
+<p style="margin: 4px 0 0; font-size: 15px; line-height: 1.5; word-break: auto-phrase; text-wrap: pretty;">#1043 を読み取り中</p>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted);">3枚中2枚目</p>
+</div>
+<div class="tail art" aria-hidden="true" style="position: absolute; left: 24px; bottom: -9px; width: 14px; height: 14px; background: var(--surface); border-right: 2px solid var(--border); border-bottom: 2px solid var(--border); transform: rotate(45deg);"></div>
+</li>
+
+<li class="bub p3" style="display: flex; align-items: flex-start; gap: 10px; padding: 7px 11px 9px; border: 3px solid #1a1c2c; border-radius: 4px; background: #ffcd75; color: #1a1c2c; box-shadow: 0 3px 0 var(--shadow);">
+<img class="px avatar" src="/_blob/489404a1b3f18d235062c9462956a7a9" alt="" width="45" height="69">
+<div style="flex: 1 1 auto; min-width: 0;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+<span style="font-weight: 700; font-size: 16px;">照合係</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 2px; background: #ef7d57; color: #1a1c2c; font-size: 13px; font-weight: 700; border: 1px solid #1a1c2c;"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 1.5v5.5M6 10v.5"></path></svg>確認待ち</span>
+</div>
+<p style="margin: 4px 0 0; font-size: 15px; line-height: 1.5; word-break: auto-phrase; text-wrap: pretty;">#1042 品番の候補が2件あります</p>
+</div>
+<div class="tail art" aria-hidden="true" style="position: absolute; left: 23px; bottom: -10px; width: 14px; height: 14px; background: #ffcd75; border-right: 3px solid #1a1c2c; border-bottom: 3px solid #1a1c2c; transform: rotate(45deg);"></div>
+</li>
+
+<li class="bub p4" style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px 10px; border: 2px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); box-shadow: 0 3px 0 var(--shadow);">
+<img class="px avatar" src="/_blob/ea905d46b9d49e59c1380a9de02aa177" alt="" width="51" height="69">
+<div style="flex: 1 1 auto; min-width: 0;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+<span style="font-weight: 700; font-size: 16px;">在庫係</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 2px; background: #38b764; color: #1a1c2c; font-size: 13px; font-weight: 700;"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l2.5 2.5L10 3"></path></svg>完了</span>
+</div>
+<p style="margin: 4px 0 0; font-size: 15px; line-height: 1.5; word-break: auto-phrase; text-wrap: pretty;">#1041 を回答係へ渡しました</p>
+</div>
+<div class="tail art" aria-hidden="true" style="position: absolute; left: 24px; bottom: -9px; width: 14px; height: 14px; background: var(--surface); border-right: 2px solid var(--border); border-bottom: 2px solid var(--border); transform: rotate(45deg);"></div>
+</li>
+
+<li class="bub p5" style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px 10px; border: 2px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); box-shadow: 0 3px 0 var(--shadow);">
+<img class="px avatar" src="/_blob/c9ea18b9dfdc3c6d34fae73d18bc745e" alt="" width="51" height="69">
+<div style="flex: 1 1 auto; min-width: 0;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+<span style="font-weight: 700; font-size: 16px;">回答係</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 2px; background: #3b5dc9; color: #ffffff; font-size: 13px; font-weight: 700;"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="2" cy="6" r="1.5"></circle><circle cx="6" cy="6" r="1.5"></circle><circle cx="10" cy="6" r="1.5"></circle></svg>作業中</span>
+</div>
+<p style="margin: 4px 0 0; font-size: 15px; line-height: 1.5; word-break: auto-phrase; text-wrap: pretty;">#1041 の回答を作成中</p>
+</div>
+<div class="tail art" aria-hidden="true" style="position: absolute; left: 24px; bottom: -9px; width: 14px; height: 14px; background: var(--surface); border-right: 2px solid var(--border); border-bottom: 2px solid var(--border); transform: rotate(45deg);"></div>
+</li>
+
+<li class="bub p6" style="display: flex; align-items: flex-start; gap: 10px; padding: 7px 11px 9px; border: 3px solid #1a1c2c; border-radius: 4px; background: #ffcd75; color: #1a1c2c; box-shadow: 0 3px 0 var(--shadow);">
+<img class="px avatar" src="/_blob/525deeecea094173f39de44805e370a8" alt="" width="39" height="63">
+<div style="flex: 1 1 auto; min-width: 0;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+<span style="font-weight: 700; font-size: 16px;">課長（あなた）</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 2px; background: #ef7d57; color: #1a1c2c; font-size: 13px; font-weight: 700; border: 1px solid #1a1c2c;"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 1.5v5.5M6 10v.5"></path></svg>確認待ち</span>
+</div>
+<p style="margin: 4px 0 0; font-size: 15px; line-height: 1.5; word-break: auto-phrase; text-wrap: pretty;">止まった注文1件、承認待ち2件</p>
+</div>
+<div class="tail art" aria-hidden="true" style="position: absolute; left: 23px; bottom: -10px; width: 14px; height: 14px; background: #ffcd75; border-right: 3px solid #1a1c2c; border-bottom: 3px solid #1a1c2c; transform: rotate(45deg);"></div>
+</li>
+
+</ul>
+</div>
+</div>
+</section>
+
+<div class="side">
+
+<section id="review" class="review" aria-labelledby="review-h" style="padding: 16px 18px 18px; border: 2px solid var(--border); border-radius: 4px; background: var(--surface); box-shadow: 0 4px 0 var(--shadow); display: flex; flex-direction: column; gap: 10px;">
+<h2 id="review-h" style="margin: 0; font-weight: 700; font-size: 20px;">確認待ち 3件</h2>
+<ul style="list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column;">
+<li style="border-bottom: 2px dashed var(--divider);">
+<a class="row-link" href="#o1038" style="min-height: 44px; box-sizing: border-box; padding: 10px 8px; border-radius: 4px; display: flex; flex-direction: column; gap: 2px; color: var(--text); text-decoration: none;">
+<span style="display: flex; align-items: baseline; gap: 10px;"><span style="font-weight: 700; font-size: 16px; color: var(--link); text-decoration: underline;">#1038</span><span style="font-weight: 700; font-size: 16px;">中央機工</span><span style="margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 16px; color: var(--late);">26分</span></span>
+<span style="font-size: 14px; color: var(--muted);">最終承認待ち</span>
+</a>
+</li>
+<li style="border-bottom: 2px dashed var(--divider);">
+<a class="row-link" href="#o1039" style="min-height: 44px; box-sizing: border-box; padding: 10px 8px; border-radius: 4px; display: flex; flex-direction: column; gap: 2px; color: var(--text); text-decoration: none;">
+<span style="display: flex; align-items: baseline; gap: 10px;"><span style="font-weight: 700; font-size: 16px; color: var(--link); text-decoration: underline;">#1039</span><span style="font-weight: 700; font-size: 16px;">北浜工業</span><span style="margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 16px; color: var(--late);">20分</span></span>
+<span style="font-size: 14px; color: var(--muted);">最終承認待ち</span>
+</a>
+</li>
+<li>
+<a class="row-link" href="#o1042" style="min-height: 44px; box-sizing: border-box; padding: 10px 8px; border-radius: 4px; display: flex; flex-direction: column; gap: 2px; color: var(--text); text-decoration: none;">
+<span style="display: flex; align-items: baseline; gap: 10px;"><span style="font-weight: 700; font-size: 16px; color: var(--link); text-decoration: underline;">#1042</span><span style="font-weight: 700; font-size: 16px;">東山製作所</span><span style="margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 16px; color: var(--muted);">12分</span></span>
+<span style="font-size: 14px; color: var(--muted); word-break: auto-phrase;">「六角ボルト M8」の品番の候補が2件</span>
+</a>
+</li>
+</ul>
+<button type="button" style="min-height: 48px; border: 2px solid var(--border); border-radius: 4px; background: #3b5dc9; color: #ffffff; font: inherit; font-size: 16px; font-weight: 700; box-shadow: 0 3px 0 var(--shadow); cursor: pointer;">確認を始める</button>
+</section>
+
+<section class="log" aria-labelledby="log-h" style="padding: 16px 18px; border: 2px solid var(--border); border-radius: 4px; background: var(--surface); box-shadow: 0 4px 0 var(--shadow); display: flex; flex-direction: column; gap: 10px;">
+<h2 id="log-h" style="margin: 0; font-weight: 700; font-size: 20px;">活動ログ</h2>
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.5;">
+<li style="display: grid; grid-template-columns: 46px 58px minmax(0, 1fr); gap: 6px;"><span style="font-variant-numeric: tabular-nums; color: var(--muted);">18:45</span><span style="font-weight: 700;">受付係</span><span style="word-break: auto-phrase;">#1045 を受け付けました</span></li>
+<li style="display: grid; grid-template-columns: 46px 58px minmax(0, 1fr); gap: 6px;"><span style="font-variant-numeric: tabular-nums; color: var(--muted);">18:44</span><span style="font-weight: 700;">読取係</span><span style="word-break: auto-phrase;">#1043 の読み取りを始めました</span></li>
+<li style="display: grid; grid-template-columns: 46px 58px minmax(0, 1fr); gap: 6px;"><span style="font-variant-numeric: tabular-nums; color: var(--muted);">18:43</span><span style="font-weight: 700;">在庫係</span><span style="word-break: auto-phrase;">#1041 の在庫を確保して、回答係へ渡しました</span></li>
+<li style="display: grid; grid-template-columns: 46px 58px minmax(0, 1fr); gap: 6px;"><span style="font-variant-numeric: tabular-nums; color: var(--muted);">18:34</span><span style="font-weight: 700;">照合係</span><span style="word-break: auto-phrase;">#1042 の品番の候補が2件あり、確認をお願いしました</span></li>
+<li style="display: grid; grid-template-columns: 46px 58px minmax(0, 1fr); gap: 6px;"><span style="font-variant-numeric: tabular-nums; color: var(--muted);">18:26</span><span style="font-weight: 700;">回答係</span><span style="word-break: auto-phrase;">#1039 の回答を作り、課長の確認待ちにしました</span></li>
+<li style="display: grid; grid-template-columns: 46px 58px minmax(0, 1fr); gap: 6px;"><span style="font-variant-numeric: tabular-nums; color: var(--muted);">18:06</span><span style="font-weight: 700;">課長</span><span style="word-break: auto-phrase;">#1037 を確定しました</span></li>
+</ol>
+</section>
+
+</div>
+</div>
+
+<p style="margin: 0; font-size: 13px; color: var(--muted);">ドット絵素材: Pixel Office by 2dPig（CC0）</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { handedOver: false, paused: false, theme: 'os', osDark: false, announce: '' };
+    this.timer = null;
+    this.mq = null;
+    this.onScheme = null;
+  }
+  componentDidMount() {
+    var self = this;
+    // 在庫係から回答係への受け渡し（活動ログ 18:43）を1回だけ見せる
+    this.timer = setTimeout(function () { self.setState({ handedOver: true }); }, 1200);
+    if (window.matchMedia) {
+      this.mq = window.matchMedia('(prefers-color-scheme: dark)');
+      this.onScheme = function (e) { self.setState({ osDark: e.matches }); };
+      this.setState({ osDark: this.mq.matches });
+      if (this.mq.addEventListener) this.mq.addEventListener('change', this.onScheme);
+    }
+  }
+  componentWillUnmount() {
+    if (this.timer) clearTimeout(this.timer);
+    if (this.mq && this.mq.removeEventListener) this.mq.removeEventListener('change', this.onScheme);
+  }
+  renderVals() {
+    var self = this;
+    var s = this.state;
+    var dark = s.theme === 'dark' || (s.theme === 'os' && s.osDark);
+    var at = s.handedOver ? [453, 510] : [204, 510];
+    return {
+      themeClass: dark ? 't-dark' : 't-light',
+      roomSrc: dark ? '/_blob/aeefed083f7b2c0e0aaf2a5e1dcc548f' : '/_blob/75e15cac4176848d3bf7a09e6155c880',
+      isOs: s.theme === 'os',
+      isLight: s.theme === 'light',
+      isDark: s.theme === 'dark',
+      pickOs: function () { self.setState({ theme: 'os' }); },
+      pickLight: function () { self.setState({ theme: 'light' }); },
+      pickDark: function () { self.setState({ theme: 'dark' }); },
+      typing: s.paused ? '' : 'typing',
+      bounce: s.paused ? '' : 'bounce',
+      paperClass: s.paused ? '' : 'paper',
+      paperLeft: at[0],
+      paperTop: at[1],
+      pausedStr: s.paused ? 'true' : 'false',
+      togglePause: function () { self.setState({ paused: !s.paused }); },
+      // 本実装では、確認待ちが増えたときだけ「照合係が #1042 の確認をお願いしました」のような文をここに入れて読み上げる
+      announce: s.announce
+    };
+  }
+}
+</script>
+</body>
+</html>

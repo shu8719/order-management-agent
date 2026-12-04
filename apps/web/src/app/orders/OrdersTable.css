@@ -1,6 +1,6 @@
 @layer components {
   .orders-table-scroll {
-    border: var(--s-border-width-thin) solid var(--s-color-border-subtle);
+    border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-lg);
     background-color: var(--s-color-surface-raised);
     box-shadow: var(--s-shadow-soft);
