@@ -62,7 +62,7 @@
 
     .office-page-side .review-queue-list,
     .office-page-side .activity-log-list {
-      min-block-size: 5rem;
+      min-block-size: 3rem;
       max-block-size: none;
     }
   }

@@ -417,26 +417,43 @@ test.describe('office side panels @contract', () => {
     expect(await review.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
   });
 
-  // 文字を大きくすると、横に並べる幅 (rem) も広がる。並べられる幅の手前・直後でも、右の列は潰れず、下の行に重ならない
-  for (const width of [1000, 1080, 1100, 1180]) {
-    test(`文字 20px・幅 ${width}px でも、右の列は高さがあり、部屋の下の行に重ならない`, async ({
+  // 文字 (root) を 20px にすると、横に並べる幅 (772px + 15rem + 3rem) は 1132px になる。
+  // 旧しきい値 (px) の不具合の幅 (AIオフィスの幅 1060〜1100px) は折り返し (flex)、1132px 以上は grid。
+  // AIオフィスの幅は、画面の幅 - 356px (サイドナビ 15rem = 300px + 余白 2 × 28px)。測った値でも確かめる
+  for (const [container, layout] of [
+    [1080, 'wrapped'],
+    [1100, 'wrapped'],
+    [1140, 'grid'],
+    [1200, 'grid'],
+  ] as const) {
+    test(`文字 20px・AIオフィスの幅 ${container}px (${layout}) でも、右の列は高さがあり、部屋の下の行に重ならない`, async ({
       page,
     }) => {
-      await page.setViewportSize({ width: width + 280, height: 900 });
+      await page.setViewportSize({ width: container + 356, height: 900 });
       await page.addInitScript(() => {
         document.addEventListener('DOMContentLoaded', () => {
           document.documentElement.style.fontSize = '20px';
         });
       });
       await page.goto('/');
-      await expect(page.locator('img.room-back, .crew-card').first()).toBeVisible();
+      await expect(page.locator('.office-page-room')).toBeVisible();
       const { review, log } = await fillPanels(page);
+      const measured = await page.locator('.office-page').boundingBox();
+      expect(Math.abs(measured!.width - container)).toBeLessThanOrEqual(2);
+      const isGrid = await page
+        .locator('.office-page-main')
+        .evaluate((el) => getComputedStyle(el).display === 'grid');
+      expect(isGrid).toBe(layout === 'grid');
       const main = await page.locator('.office-page-main').boundingBox();
+      const room = await page.locator('.office-page-room').boundingBox();
       const side = await page.locator('.office-page-side').boundingBox();
       const credit = await page.locator('.office-page-credit').boundingBox();
       expect(main).not.toBeNull();
       expect(side!.height).toBeGreaterThan(0);
       expect(side!.y + side!.height).toBeLessThanOrEqual(main!.y + main!.height + 1);
+      if (layout === 'grid') {
+        expect(side!.y + side!.height).toBeLessThanOrEqual(room!.y + room!.height + 1);
+      }
       expect(credit!.y).toBeGreaterThanOrEqual(main!.y + main!.height);
       for (const list of [review, log]) {
         const box = await list.boundingBox();
