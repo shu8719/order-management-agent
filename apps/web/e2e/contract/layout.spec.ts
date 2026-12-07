@@ -359,3 +359,70 @@ test.describe('office layout @contract', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 });
+
+// 右のパネル (確認待ち・活動ログ) は、行が増えてもページを伸ばさず、一覧の中でスクロールする。
+// 架空データ版の行は少ないので、既存の行を複製して増やす (見た目 = CSS だけを確かめる)
+test.describe('office side panels @contract', () => {
+  async function fillPanels(page: import('@playwright/test').Page) {
+    const review = page.getByRole('list', { name: '確認待ちの一覧' });
+    const log = page.getByRole('list', { name: '活動ログの一覧' });
+    await expect(review).toBeVisible();
+    await expect(log).toBeVisible();
+    await page.evaluate(() => {
+      for (const name of ['確認待ちの一覧', '活動ログの一覧']) {
+        const list = document.querySelector(`[aria-label="${name}"]`)!;
+        const first = list.firstElementChild!;
+        for (let i = 0; i < 40; i += 1) list.append(first.cloneNode(true));
+      }
+    });
+    return { review, log };
+  }
+
+  test('部屋の横に並ぶ幅 (1440px) では、右の列は部屋より低く、一覧がスクロールする', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    const { review, log } = await fillPanels(page);
+    const room = await page.locator('.office-page-room').boundingBox();
+    const side = await page.locator('.office-page-side').boundingBox();
+    expect(room && side && side.y + side.height).toBeLessThanOrEqual(room!.y + room!.height + 1);
+    for (const list of [review, log]) {
+      const { scrollHeight, clientHeight } = await list.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+      expect(scrollHeight).toBeGreaterThan(clientHeight);
+    }
+    // 「確認を始める」は一覧がどれだけ長くても、画面に見える位置にある
+    await expect(page.getByRole('link', { name: '確認を始める' })).toBeInViewport();
+  });
+
+  test('スマホの幅 (390px) では、一覧の高さは上限 (20rem) までで、スクロールする', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    const { review, log } = await fillPanels(page);
+    const rem = await page.evaluate(() =>
+      parseFloat(getComputedStyle(document.documentElement).fontSize),
+    );
+    for (const list of [review, log]) {
+      const box = await list.boundingBox();
+      expect(box!.height).toBeLessThanOrEqual(20 * rem + 1);
+      expect(box!.height).toBeLessThanOrEqual(844 * 0.4 + 1);
+      expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    }
+  });
+
+  test('一覧は Tab で届き、フォーカスの輪が見える', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    const { review } = await fillPanels(page);
+    await review.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(review).toBeFocused();
+    expect(await review.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+  });
+});

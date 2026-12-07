@@ -21,8 +21,8 @@ import { TodayStats } from './TodayStats';
 import { useEffectiveDark } from './use-effective-dark';
 import { useReviewAnnouncement } from './use-review-announcement';
 
-const reviewPanelLimit = 5;
-const activityLimit = 8;
+const reviewPanelLimit = 50;
+const activityLimit = 30;
 
 /** AIオフィス (ホーム)。4 つの数字、ドット絵の部屋、確認待ちのパネル、活動ログ。 */
 export function OfficePage() {

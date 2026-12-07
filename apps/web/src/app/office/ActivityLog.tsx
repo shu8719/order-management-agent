@@ -20,7 +20,8 @@ export function ActivityLog({ entries }: ActivityLogProps) {
         活動ログ
       </h2>
       {entries.length > 0 ? (
-        <ol className="activity-log-list">
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- スクロールする一覧は、キーボードで届くよう tabindex=0 が要る (axe: scrollable-region-focusable)
+        <ol className="activity-log-list" aria-label="活動ログの一覧" tabIndex={0}>
           {entries.map((entry) => (
             <li key={entry.id} className="activity-log-item">
               <time className="activity-log-time" dateTime={entry.at}>
