@@ -31,8 +31,7 @@ export function ReviewQueuePanel({ items, count, hidden }: ReviewQueuePanelProps
       </h2>
       {first ? (
         <>
-          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- スクロールする一覧は、キーボードで届くよう tabindex=0 が要る (axe: scrollable-region-focusable) */}
-          <ul className="review-queue-list" aria-label="確認待ちの一覧" tabIndex={0}>
+          <ul className="review-queue-list" aria-label="確認待ちの一覧">
             {items.map((item) => (
               <li key={item.id} className="review-queue-item">
                 <Link className="review-queue-number" to={reviewPath(item.id)}>

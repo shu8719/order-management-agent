@@ -38,6 +38,10 @@
     flex: 1 1 auto;
     min-block-size: 0;
     max-block-size: min(20rem, 40svb);
+
+    /* 論理プロパティ (overflow-block) が使えない古いブラウザ向け。縦書きにはしないので overflow-y で同じ */
+    /* stylelint-disable-next-line logical-css/require-logical-properties -- overflow-block の代わり (フォールバック) */
+    overflow-y: auto;
     overflow-block: auto;
 
     /* スクロールバーが出入りしても、行の幅が変わらない */

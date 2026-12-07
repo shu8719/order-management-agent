@@ -33,10 +33,10 @@ describe('確認待ちのパネル', () => {
     expect(screen.getByText('ほか4件')).toBeInTheDocument();
   });
 
-  it('一覧はキーボードで届くスクロール領域で、見出しと「確認を始める」はその外にある', () => {
+  it('見出しと「確認を始める」は、スクロールする一覧の外にある (行のリンクでキーボードが届くので tabindex は付けない)', () => {
     renderPanel(12);
     const list = screen.getByRole('list', { name: '確認待ちの一覧' });
-    expect(list).toHaveAttribute('tabindex', '0');
+    expect(list).not.toHaveAttribute('tabindex');
     expect(list).not.toContainElement(screen.getByRole('link', { name: '確認を始める' }));
     expect(list).not.toContainElement(screen.getByRole('heading', { name: '確認待ち 12件' }));
   });

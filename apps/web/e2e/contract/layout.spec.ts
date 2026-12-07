@@ -383,10 +383,19 @@ test.describe('office side panels @contract', () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await expect(page.locator('img.room-back')).toBeVisible();
+    const heightBefore = await page.evaluate(() => document.documentElement.scrollHeight);
     const { review, log } = await fillPanels(page);
     const room = await page.locator('.office-page-room').boundingBox();
     const side = await page.locator('.office-page-side').boundingBox();
-    expect(room && side && side.y + side.height).toBeLessThanOrEqual(room!.y + room!.height + 1);
+    expect(room).not.toBeNull();
+    expect(side).not.toBeNull();
+    expect(side!.height).toBeGreaterThan(0);
+    expect(side!.y + side!.height).toBeLessThanOrEqual(room!.y + room!.height + 1);
+    // パネルが増えても、ページは伸びない
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(
+      heightBefore,
+    );
     for (const list of [review, log]) {
       const { scrollHeight, clientHeight } = await list.evaluate((el) => ({
         scrollHeight: el.scrollHeight,
@@ -396,6 +405,60 @@ test.describe('office side panels @contract', () => {
     }
     // 「確認を始める」は一覧がどれだけ長くても、画面に見える位置にある
     await expect(page.getByRole('link', { name: '確認を始める' })).toBeInViewport();
+  });
+
+  test('確認待ちが少ないとき、確認待ちの一覧はスクロールせず、活動ログが残りを使う', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    const review = page.getByRole('list', { name: '確認待ちの一覧' });
+    await expect(review).toBeVisible();
+    expect(await review.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  });
+
+  // 文字を大きくすると、横に並べる幅 (rem) も広がる。並べられる幅の手前・直後でも、右の列は潰れず、下の行に重ならない
+  for (const width of [1000, 1080, 1100, 1180]) {
+    test(`文字 20px・幅 ${width}px でも、右の列は高さがあり、部屋の下の行に重ならない`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: width + 280, height: 900 });
+      await page.addInitScript(() => {
+        document.addEventListener('DOMContentLoaded', () => {
+          document.documentElement.style.fontSize = '20px';
+        });
+      });
+      await page.goto('/');
+      await expect(page.locator('img.room-back, .crew-card').first()).toBeVisible();
+      const { review, log } = await fillPanels(page);
+      const main = await page.locator('.office-page-main').boundingBox();
+      const side = await page.locator('.office-page-side').boundingBox();
+      const credit = await page.locator('.office-page-credit').boundingBox();
+      expect(main).not.toBeNull();
+      expect(side!.height).toBeGreaterThan(0);
+      expect(side!.y + side!.height).toBeLessThanOrEqual(main!.y + main!.height + 1);
+      expect(credit!.y).toBeGreaterThanOrEqual(main!.y + main!.height);
+      for (const list of [review, log]) {
+        const box = await list.boundingBox();
+        expect(box!.y + box!.height).toBeLessThanOrEqual(main!.y + main!.height + 1);
+      }
+    });
+  }
+
+  test('折り返す幅 (1000px) では、一覧の高さが上限 (20rem) までで、スクロールする', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await page.goto('/');
+    const { review, log } = await fillPanels(page);
+    const rem = await page.evaluate(() =>
+      parseFloat(getComputedStyle(document.documentElement).fontSize),
+    );
+    for (const list of [review, log]) {
+      const box = await list.boundingBox();
+      expect(box!.height).toBeLessThanOrEqual(20 * rem + 1);
+      expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    }
   });
 
   test('スマホの幅 (390px) では、一覧の高さは上限 (20rem) までで、スクロールする', async ({
@@ -418,7 +481,7 @@ test.describe('office side panels @contract', () => {
   test('一覧は Tab で届き、フォーカスの輪が見える', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
-    const { review } = await fillPanels(page);
+    const { log: review } = await fillPanels(page);
     await review.focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
