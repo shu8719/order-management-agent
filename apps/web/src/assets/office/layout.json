@@ -1,11 +1,11 @@
 {
   "canvas": {
     "width": 768,
-    "height": 624,
+    "height": 640,
     "scale": 4,
-    "source": [192, 156],
+    "source": [192, 160],
     "tile": 16,
-    "note": "All coordinates are CSS px in the 768x624 room (x, y, w, h from the top-left)."
+    "note": "All coordinates are CSS px in the 768x640 room (x, y, w, h from the top-left)."
   },
   "layers": {
     "order": ["back", "people", "front", "paper", "bubbles", "pause_button"],
@@ -24,22 +24,46 @@
     "height": 32
   },
   "bubble_size": [231, 80],
+  "badge_note": "bubble.badge: a 24x24 area inside the bubble top-left for the step number (drawn by HTML)",
   "pause_button": {
-    "box": [596, 12, 160, 44],
-    "css": "right:12px; top:12px; min-height:44px (width is approximate)"
+    "box": [712, 12, 44, 44],
+    "css": "right:12px; top:12px; 44x44 icon button"
   },
   "flow": ["intake", "extraction", "matching", "allocation", "reply", "manager"],
+  "flow_arrows": [
+    {
+      "direction": "right",
+      "box": [280, 312, 24, 20]
+    },
+    {
+      "direction": "left",
+      "box": [276, 392, 24, 20]
+    },
+    {
+      "direction": "right",
+      "box": [472, 312, 24, 20]
+    },
+    {
+      "direction": "left",
+      "box": [468, 392, 24, 20]
+    },
+    {
+      "direction": "down",
+      "box": [644, 348, 20, 24]
+    }
+  ],
   "people": {
     "intake": {
+      "step": 1,
       "label": "受付係",
-      "place": "island top-left",
+      "place": "island top-left (1)",
       "facing": "down",
-      "sprite_visible": [256, 188, 64, 76],
-      "sprite_frame": [256, 160, 64, 128],
+      "sprite_visible": [160, 204, 64, 76],
+      "sprite_frame": [160, 176, 64, 128],
       "seat": {
         "src": "crew-intake-seat.png",
-        "left": 256,
-        "top": 160,
+        "left": 160,
+        "top": 176,
         "width": 64,
         "height": 128,
         "frames": 2
@@ -53,32 +77,34 @@
         "faceLeft": 3
       },
       "bubble": {
-        "box": [81, 98, 231, 80],
+        "box": [18, 106, 231, 80],
         "tail": {
           "edge": "bottom",
           "direction": "down",
-          "x": 207
+          "x": 174
         },
-        "anchor": [288, 188]
+        "anchor": [192, 204],
+        "badge": [26, 114, 24, 24]
       },
-      "desk": [192, 264, 192, 80],
+      "desk": [96, 280, 192, 80],
       "pc": {
-        "box": [256, 264, 64, 68],
-        "center_x": 288,
+        "box": [160, 280, 64, 68],
+        "center_x": 192,
         "view": "back (screen faces the person)"
       },
-      "paper_spot": [336, 280, 24, 32]
+      "paper_spot": [236, 292, 24, 32]
     },
     "extraction": {
+      "step": 2,
       "label": "読取係",
-      "place": "island top-right",
+      "place": "island top-middle (2)",
       "facing": "down",
-      "sprite_visible": [448, 180, 60, 84],
-      "sprite_frame": [448, 160, 64, 128],
+      "sprite_visible": [352, 196, 60, 84],
+      "sprite_frame": [352, 176, 64, 128],
       "seat": {
         "src": "crew-extraction-seat.png",
-        "left": 448,
-        "top": 160,
+        "left": 352,
+        "top": 176,
         "width": 64,
         "height": 128,
         "frames": 2
@@ -92,32 +118,34 @@
         "faceLeft": 2
       },
       "bubble": {
-        "box": [454, 90, 231, 80],
+        "box": [268, 106, 231, 80],
         "tail": {
           "edge": "bottom",
           "direction": "down",
-          "x": 24
+          "x": 114
         },
-        "anchor": [478, 180]
+        "anchor": [382, 196],
+        "badge": [276, 114, 24, 24]
       },
-      "desk": [384, 264, 192, 80],
+      "desk": [288, 280, 192, 80],
       "pc": {
-        "box": [448, 264, 64, 68],
-        "center_x": 480,
+        "box": [352, 280, 64, 68],
+        "center_x": 384,
         "view": "back (screen faces the person)"
       },
-      "paper_spot": [528, 280, 24, 32]
+      "paper_spot": [428, 292, 24, 32]
     },
     "matching": {
+      "step": 3,
       "label": "照合係",
-      "place": "island bottom-right",
-      "facing": "up",
-      "sprite_visible": [452, 412, 56, 96],
-      "sprite_frame": [448, 404, 64, 128],
+      "place": "island top-right (3)",
+      "facing": "down",
+      "sprite_visible": [548, 204, 56, 76],
+      "sprite_frame": [544, 176, 64, 128],
       "seat": {
         "src": "crew-matching-seat.png",
-        "left": 448,
-        "top": 404,
+        "left": 544,
+        "top": 176,
         "width": 64,
         "height": 128,
         "frames": 2
@@ -131,32 +159,34 @@
         "faceLeft": 0
       },
       "bubble": {
-        "box": [456, 538, 231, 80],
+        "box": [518, 106, 231, 80],
         "tail": {
-          "edge": "top",
-          "direction": "up",
-          "x": 24
+          "edge": "bottom",
+          "direction": "down",
+          "x": 58
         },
-        "anchor": [480, 528]
+        "anchor": [576, 204],
+        "badge": [526, 114, 24, 24]
       },
-      "desk": [384, 344, 192, 104],
+      "desk": [480, 280, 192, 80],
       "pc": {
-        "box": [448, 328, 64, 92],
-        "center_x": 480,
-        "view": "front (screen faces the person)"
+        "box": [544, 280, 64, 68],
+        "center_x": 576,
+        "view": "back (screen faces the person)"
       },
-      "paper_spot": [408, 368, 24, 32]
+      "paper_spot": [620, 292, 24, 32]
     },
     "allocation": {
+      "step": 4,
       "label": "在庫係",
-      "place": "island bottom-left",
+      "place": "island bottom-right (4)",
       "facing": "up",
-      "sprite_visible": [260, 412, 56, 96],
-      "sprite_frame": [256, 404, 64, 128],
+      "sprite_visible": [548, 428, 56, 96],
+      "sprite_frame": [544, 420, 64, 128],
       "seat": {
         "src": "crew-allocation-seat.png",
-        "left": 256,
-        "top": 404,
+        "left": 544,
+        "top": 420,
         "width": 64,
         "height": 128,
         "frames": 2
@@ -170,32 +200,34 @@
         "faceLeft": 0
       },
       "bubble": {
-        "box": [81, 538, 231, 80],
+        "box": [518, 554, 231, 80],
         "tail": {
           "edge": "top",
           "direction": "up",
-          "x": 207
+          "x": 58
         },
-        "anchor": [288, 528]
+        "anchor": [576, 544],
+        "badge": [526, 562, 24, 24]
       },
-      "desk": [192, 344, 192, 104],
+      "desk": [480, 360, 192, 104],
       "pc": {
-        "box": [256, 328, 64, 92],
-        "center_x": 288,
+        "box": [544, 344, 64, 92],
+        "center_x": 576,
         "view": "front (screen faces the person)"
       },
-      "paper_spot": [336, 368, 24, 32]
+      "paper_spot": [508, 384, 24, 32]
     },
     "reply": {
+      "step": 5,
       "label": "回答係",
-      "place": "island left end (お誕生日席)",
-      "facing": "right",
-      "sprite_visible": [132, 276, 60, 108],
-      "sprite_frame": [132, 264, 64, 128],
+      "place": "island bottom-middle (5)",
+      "facing": "up",
+      "sprite_visible": [356, 428, 56, 96],
+      "sprite_frame": [352, 420, 64, 128],
       "seat": {
         "src": "crew-reply-seat.png",
-        "left": 132,
-        "top": 264,
+        "left": 352,
+        "top": 420,
         "width": 64,
         "height": 128,
         "frames": 2
@@ -209,32 +241,34 @@
         "faceLeft": 0
       },
       "bubble": {
-        "box": [4, 186, 231, 80],
+        "box": [268, 554, 231, 80],
         "tail": {
-          "edge": "bottom",
-          "direction": "down",
-          "x": 158
+          "edge": "top",
+          "direction": "up",
+          "x": 116
         },
-        "anchor": [162, 276]
+        "anchor": [384, 544],
+        "badge": [276, 562, 24, 24]
       },
-      "desk": null,
+      "desk": [288, 360, 192, 104],
       "pc": {
-        "box": [192, 272, 56, 76],
-        "center_x": 220,
-        "view": "side (screen faces 回答, to the left)"
+        "box": [352, 344, 64, 92],
+        "center_x": 384,
+        "view": "front (screen faces the person)"
       },
-      "paper_spot": [196, 368, 24, 32]
+      "paper_spot": [316, 384, 24, 32]
     },
     "manager": {
+      "step": 6,
       "label": "課長",
-      "place": "課長席 (back wall, facing the island)",
-      "facing": "down",
-      "sprite_visible": [356, 92, 56, 76],
-      "sprite_frame": [352, 64, 64, 128],
+      "place": "island bottom-left (6)",
+      "facing": "up",
+      "sprite_visible": [164, 428, 56, 96],
+      "sprite_frame": [160, 420, 64, 128],
       "seat": {
         "src": "crew-manager-seat.png",
-        "left": 352,
-        "top": 64,
+        "left": 160,
+        "top": 420,
         "width": 64,
         "height": 128,
         "frames": 2
@@ -248,21 +282,22 @@
         "faceLeft": 0
       },
       "bubble": {
-        "box": [360, 2, 231, 80],
+        "box": [18, 554, 231, 80],
         "tail": {
-          "edge": "bottom",
-          "direction": "down",
-          "x": 24
+          "edge": "top",
+          "direction": "up",
+          "x": 174
         },
-        "anchor": [384, 92]
+        "anchor": [192, 544],
+        "badge": [26, 562, 24, 24]
       },
-      "desk": [320, 168, 128, 80],
+      "desk": [96, 360, 192, 104],
       "pc": {
-        "box": [352, 156, 64, 68],
-        "center_x": 384,
-        "view": "back (screen faces 課長)"
+        "box": [160, 344, 64, 92],
+        "center_x": 192,
+        "view": "front (screen faces the person)"
       },
-      "paper_spot": [416, 184, 24, 32]
+      "paper_spot": [124, 384, 24, 32]
     }
   }
 }

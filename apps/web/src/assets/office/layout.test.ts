@@ -1,6 +1,6 @@
 import layout from './layout.json';
 
-// tools/pixel-office/build.py が書き出す座標 (島型オフィス、4 倍、768×624) の形と決まりごと
+// tools/pixel-office/build.py が書き出す座標 (3×2 の島型オフィス、4 倍、768×640) の形と決まりごと
 type Box = readonly number[];
 
 const files = import.meta.glob('./*.png');
@@ -22,8 +22,8 @@ const room: Box = [0, 0, layout.canvas.width, layout.canvas.height];
 const people = crewIds.map((id) => ({ id, ...layout.people[id] }));
 
 describe('office layout.json', () => {
-  test('the room is 768×624 at 4×, with day and night back and front layers', () => {
-    expect(layout.canvas).toMatchObject({ width: 768, height: 624, scale: 4 });
+  test('the room is 768×640 at 4×, with day and night back and front layers', () => {
+    expect(layout.canvas).toMatchObject({ width: 768, height: 640, scale: 4 });
     for (const name of [
       layout.layers.back.day,
       layout.layers.back.night,
@@ -35,9 +35,10 @@ describe('office layout.json', () => {
     }
   });
 
-  test('six people sit in the paper flow order, each with a seat strip and a portrait', () => {
+  test('six people sit in the paper flow order, numbered 1 to 6, each with a seat strip and a portrait', () => {
     expect(layout.flow).toEqual(crewIds);
-    for (const p of people) {
+    for (const [i, p] of people.entries()) {
+      expect(p.step).toBe(i + 1);
       expect(files).toHaveProperty(`./${p.seat.src}`);
       expect(files).toHaveProperty(`./${p.portrait.src}`);
       expect([p.seat.left, p.seat.top, p.seat.width, p.seat.height]).toEqual(p.sprite_frame);
@@ -47,24 +48,28 @@ describe('office layout.json', () => {
     }
   });
 
-  test('every PC is centred on its person (the end seat: in the same row)', () => {
+  test('the top row (1 to 3) faces down and the bottom row (4 to 6) faces up, opposite each other', () => {
+    const column = (id: (typeof crewIds)[number]) => layout.people[id].sprite_frame[0];
+    expect(people.map((p) => p.facing)).toEqual(['down', 'down', 'down', 'up', 'up', 'up']);
+    expect(column('allocation')).toBe(column('matching'));
+    expect(column('reply')).toBe(column('extraction'));
+    expect(column('manager')).toBe(column('intake'));
+  });
+
+  test('every PC is centred on its person', () => {
     for (const p of people) {
-      const [x, y, w, h] = p.sprite_frame as [number, number, number, number];
-      if (p.id === 'reply') {
-        const [, py, , ph] = p.pc.box as [number, number, number, number];
-        expect(py < y + h && y < py + ph).toBe(true);
-      } else {
-        expect(p.pc.center_x).toBe(x + w / 2);
-      }
+      const [x, , w] = p.sprite_frame as [number, number, number];
+      expect(p.pc.center_x).toBe(x + w / 2);
     }
   });
 
-  test('bubbles are 231×80; below the two people facing away, tails up; above the others, tails down', () => {
+  test('bubbles are 231×80 with the step badge inside; below the people facing away (tails up), above the others (tails down)', () => {
     expect(layout.bubble_size).toEqual([231, 80]);
     for (const p of people) {
       const [, , w, h] = p.bubble.box as [number, number, number, number];
       expect([w, h]).toEqual([231, 80]);
-      const below = p.id === 'matching' || p.id === 'allocation';
+      expect(contains(p.bubble.box, p.bubble.badge)).toBe(true);
+      const below = p.facing === 'up';
       expect(p.bubble.tail.direction).toBe(below ? 'up' : 'down');
       const [, by] = p.bubble.box as [number, number];
       const [, vy] = p.sprite_visible as [number, number];
@@ -81,6 +86,22 @@ describe('office layout.json', () => {
         expect(overlaps(p.bubble.box, q.sprite_visible)).toBe(false);
         expect(overlaps(p.bubble.box, q.pc.box)).toBe(false);
         expect(overlaps(p.bubble.box, q.paper_spot)).toBe(false);
+      }
+    }
+  });
+
+  test('the flow arrows sit on the island, clear of every PC and paper spot', () => {
+    expect(layout.flow_arrows.map((a) => a.direction)).toEqual([
+      'right',
+      'left',
+      'right',
+      'left',
+      'down',
+    ]);
+    for (const a of layout.flow_arrows) {
+      for (const p of people) {
+        expect(overlaps(a.box, p.pc.box)).toBe(false);
+        expect(overlaps(a.box, p.paper_spot)).toBe(false);
       }
     }
   });

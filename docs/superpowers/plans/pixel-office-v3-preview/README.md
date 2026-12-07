@@ -58,6 +58,6 @@
 
 ## 作り方
 
-`uv run --with pillow python -I tools/pixel-office/build_v3_preview.py`。`tools/pixel-office/build.py` の素材・色・部品を読み込んで使う。`build.py` の書き出し先（`apps/web/src/assets/office/` と v2 の見本）には書かない。
+`uv run --with pillow python -I tools/pixel-office/build.py --preview`（見本を作った `build_v3_preview.py` は `build.py` に取り込んで消した。アプリ用の層と `layout.json` も同じ `build.py` が書き出し、`build.py --check` がこの見本と画素単位で一致することを確かめる）。
 
 素材のライセンスは v2 と同じ: pixel-agents（MIT、`Copyright (c) 2026 Pablo De Lucca`）、人の絵のもとは JIK-A-4「Metro City」（CC0）。
