@@ -13,7 +13,7 @@
     box-sizing: border-box;
     inline-size: var(--bubble-width);
     padding-block: var(--s-border-width-thin);
-    padding-inline: var(--s-space-layout-xs) var(--s-space-layout-3xs);
+    padding-inline: var(--bubble-pad) var(--s-space-scene-bubble-end);
     border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-sm);
     background-color: var(--s-color-surface-raised);
@@ -24,8 +24,17 @@
        札の右端 (badge-x + size) から、本文の左端 (外枠 + 余白) を引いた分 (係名の字の左の余白が間になる)。カードでは 0 */
     --step-indent: calc(
       var(--badge-x) + var(--badge-size) + var(--s-space-scene-tag) - var(--s-border-width-thick) -
-        var(--s-space-layout-xs)
+        var(--bubble-pad)
     );
+
+    /* 部屋の中は、字・行の高さ・余白を画面の幅に関わらず固定する (カードでは下の @container で流動の token に戻す) */
+    --head-min: calc(
+      var(--badge-y) + var(--badge-size) - var(--s-border-width-thick) - var(--s-border-width-thin)
+    );
+    --bubble-pad: var(--s-space-scene-bubble);
+    --bubble-fs: var(--s-font-size-scene-bubble);
+    --bubble-lh: var(--s-line-height-scene-bubble);
+    --bubble-gap: var(--s-space-scene-bubble-gap);
 
     &:hover {
       background-color: var(--s-color-primary-soft);
@@ -77,6 +86,8 @@
   @container room (width >= 768px) {
     .crew-bubble .state-chip {
       flex: none;
+      font-size: var(--s-font-size-scene-bubble-chip);
+      line-height: var(--bubble-lh);
       gap: var(--s-space-scene-tag-compact);
       padding-inline: var(--s-space-scene-tag-compact);
     }
@@ -101,6 +112,9 @@
     align-items: center;
     justify-content: space-between;
     padding-inline-start: var(--step-indent);
+
+    /* 行の高さが低くても、ひとことは番号の札の下から始める */
+    min-block-size: var(--head-min);
   }
 
   /* 係名のボタン。当たりを吹き出し全体へ広げる */
@@ -111,8 +125,9 @@
     color: inherit;
     font: inherit;
     font-family: var(--s-font-family-display);
-    font-size: var(--s-font-size-sm);
+    font-size: var(--bubble-fs);
     font-weight: var(--s-font-weight-bold);
+    line-height: var(--bubble-lh);
     text-align: start;
     white-space: nowrap;
     cursor: pointer;
@@ -143,9 +158,9 @@
 
   .crew-text,
   .crew-others {
-    margin-block: var(--s-space-layout-3xs) 0;
-    font-size: var(--s-font-size-sm);
-    line-height: var(--s-line-height-snug);
+    margin-block: var(--bubble-gap) 0;
+    font-size: var(--bubble-fs);
+    line-height: var(--bubble-lh);
 
     @supports (word-break: auto-phrase) {
       word-break: auto-phrase;
@@ -211,6 +226,11 @@
       block-size: auto;
       padding-inline: var(--s-space-layout-xs);
       --step-indent: 0px;
+      --head-min: 0px;
+      --bubble-pad: var(--s-space-layout-xs);
+      --bubble-fs: var(--s-font-size-sm);
+      --bubble-lh: var(--s-line-height-snug);
+      --bubble-gap: var(--s-space-layout-3xs);
     }
 
     .crew-body {

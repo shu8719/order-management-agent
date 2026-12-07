@@ -207,28 +207,43 @@ test.describe('office room @contract', () => {
     expect(result.problems).toEqual([]);
   });
 
-  // どの吹き出しでも、状態のチップはアイコンと文字の両方があり、係名と同じ行にあって、80px の枠に収まる
-  test('状態のチップはアイコン付きで係名と同じ行に収まる', async ({ page }) => {
-    await page.setViewportSize({ width: 1366, height: 900 });
-    await page.goto('/');
-    await expect(page.locator('img.room-back')).toBeVisible();
-    const problems = await page.evaluate(() => {
-      const found: string[] = [];
-      [...document.querySelectorAll<HTMLElement>('.crew-bubble')].forEach((li, index) => {
-        const chip = li.querySelector<HTMLElement>('.state-chip')!;
-        const icon = chip.querySelector('.state-chip-icon')!.getBoundingClientRect();
-        const name = li.querySelector('.crew-name')!.getBoundingClientRect();
-        const box = li.getBoundingClientRect();
-        const c = chip.getBoundingClientRect();
-        if (icon.width === 0 || icon.height === 0) found.push(`${index}: アイコンが出ない`);
-        if (!chip.textContent?.trim()) found.push(`${index}: 文字が無い`);
-        if (c.top < name.top - 4 || c.top >= name.bottom) found.push(`${index}: 係名と別の行`);
-        if (c.right > box.right || c.bottom > box.bottom) found.push(`${index}: 枠の外`);
+  // どの幅でも (字の token は流動なので、部屋の中は固定の token にしてある)、状態のチップはアイコンと文字の両方があり、
+  // 係名と同じ行にあり、チップ・ひとことの最後の行が、はみ出しを切る .crew-body の枠に収まる
+  for (const width of [1280, 1366, 1920, 2560]) {
+    test(`幅 ${width}px: 状態のチップは係名と同じ行で、中身は切れない`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto('/');
+      await expect(page.locator('img.room-back')).toBeVisible();
+      const problems = await page.evaluate(() => {
+        const found: string[] = [];
+        const items = [...document.querySelectorAll<HTMLElement>('.crew-bubble')];
+        if (items.length !== 6) found.push('吹き出しが 6 つではない');
+        items.forEach((li, index) => {
+          const chip = li.querySelector<HTMLElement>('.state-chip')!;
+          const icon = chip.querySelector('.state-chip-icon')!.getBoundingClientRect();
+          const name = li.querySelector('.crew-name')!.getBoundingClientRect();
+          const body = li.querySelector<HTMLElement>('.crew-body')!.getBoundingClientRect();
+          const box = li.getBoundingClientRect();
+          const c = chip.getBoundingClientRect();
+          const text = li.querySelector('.crew-text')!;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const lines = [...range.getClientRects()];
+          const last = Math.max(...lines.map((r) => r.bottom), 0);
+          if (icon.width === 0 || icon.height === 0) found.push(`${index}: アイコンが出ない`);
+          if (!chip.textContent?.trim()) found.push(`${index}: 文字が無い`);
+          if (c.top < name.top - 4 || c.top >= name.bottom) found.push(`${index}: 係名と別の行`);
+          if (c.bottom > body.bottom) found.push(`${index}: チップが枠の外`);
+          if (last > body.bottom + 0.5) found.push(`${index}: ひとことの最後の行が切れる`);
+          if (li.querySelector('.crew-body')!.scrollHeight > body.height + 0.5)
+            found.push(`${index}: 中身が切れる`);
+          if (box.width !== 231 || box.height !== 80) found.push(`${index}: 吹き出しの大きさ`);
+        });
+        return found;
       });
-      return found;
+      expect(problems).toEqual([]);
     });
-    expect(problems).toEqual([]);
-  });
+  }
 
   // 座った姿の 2 コマはその場で切り替わる (位置は動かない。動くと手前の層とずれる)
   test('タイピングは 2 コマをその場で切り替え、人は動かない', async ({ page }) => {

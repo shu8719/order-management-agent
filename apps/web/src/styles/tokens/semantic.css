@@ -163,6 +163,12 @@
     --s-font-size-scene-tag-compact: var(--p-scene-tag-font-size-compact);
     --s-space-scene-tag-compact: var(--p-scene-tag-padding-compact);
     --s-size-scene-tag-max: var(--p-scene-tag-max);
+    --s-font-size-scene-bubble: var(--p-scene-bubble-font-size);
+    --s-font-size-scene-bubble-chip: var(--p-scene-bubble-chip-font-size);
+    --s-line-height-scene-bubble: var(--p-scene-bubble-line-height);
+    --s-space-scene-bubble: var(--p-scene-bubble-padding);
+    --s-space-scene-bubble-end: var(--p-scene-bubble-padding-end);
+    --s-space-scene-bubble-gap: var(--p-scene-bubble-gap);
     --s-font-size-2xs: var(--p-step-n2);
     --s-font-size-xs: var(--p-step-n1);
     --s-font-size-sm: var(--p-step-n1);
