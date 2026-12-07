@@ -21,9 +21,9 @@
     color: var(--s-color-text-primary);
 
     /* 部屋では、番号の札のぶん、係名の行を右へずらす (ひとことは番号の札の下から始まる)。
-       札の右端 (badge-x + size) から、本文の左端 (外枠 + 余白) を引いた分に、間を足す。カードでは 0 */
+       札の右端 (badge-x + size) から、本文の左端 (外枠 + 余白) を引いた分 (係名の字の左の余白が間になる)。カードでは 0 */
     --step-indent: calc(
-      var(--badge-x) + var(--badge-size) + var(--s-space-layout-3xs) - var(--s-border-width-thick) -
+      var(--badge-x) + var(--badge-size) + var(--s-space-scene-tag) - var(--s-border-width-thick) -
         var(--s-space-layout-xs)
     );
 
@@ -72,11 +72,13 @@
     pointer-events: none;
   }
 
-  /* 「課長（あなた）」+「確認待ち」は、番号の札のぶん狭くなった係名の行に、アイコンまで入れると収まらない。
-     部屋の中の札は状態の文字と面の形で示し、アイコンはカード (部屋より狭いとき) で出す */
+  /* 部屋の中の状態のチップは、番号の札のぶん狭くなった係名の行に「課長（あなた）」と並べて入れるため、
+     アイコンと文字の間・左右の余白を詰める (アイコンも文字も出す)。折り返しは安全弁として残す */
   @container room (width >= 768px) {
-    .crew-bubble .state-chip-icon {
-      display: none;
+    .crew-bubble .state-chip {
+      flex: none;
+      gap: var(--s-space-scene-tag-compact);
+      padding-inline: var(--s-space-scene-tag-compact);
     }
   }
 

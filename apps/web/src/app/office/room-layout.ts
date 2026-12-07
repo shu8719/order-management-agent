@@ -69,7 +69,7 @@ const alertSpots: Readonly<Record<CrewId, { left: number; top: number }>> = {
   matching: { left: 522, top: 212 },
   allocation: { left: 610, top: 442 },
   reply: { left: 418, top: 442 },
-  manager: { left: 222, top: 442 },
+  manager: { left: 226, top: 442 },
 };
 
 // 並びは受付係・読取係・照合係・在庫係・回答係・課長 (紙の流れの順)

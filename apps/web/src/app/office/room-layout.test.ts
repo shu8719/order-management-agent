@@ -102,7 +102,7 @@ describe('「!」の位置', () => {
     expect(box[0] + box[2]).toBeLessThanOrEqual(roomSize.width);
     expect(box[1] + box[3]).toBeLessThanOrEqual(roomSize.height);
     for (const bubble of bubbles) expect(overlaps(box, bubble.box)).toBe(false);
-    for (const other of [...pcs, ...arrows]) expect(overlaps(box, other)).toBe(false);
+    for (const other of [...pcs, ...frames, ...arrows]) expect(overlaps(box, other)).toBe(false);
     for (const desk of ids) {
       for (let index = 0; index < paperLimit; index += 1) {
         const spot = paperSpot(desk, index);
