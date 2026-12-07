@@ -77,9 +77,9 @@ export function OfficePage() {
             count={queue.count}
             hidden={Math.max(queue.count - reviewPanelLimit, 0)}
           />
-          <ActivityLog entries={activityEntries(activity.slice(0, activityLimit))} />
         </div>
       </div>
+      <ActivityLog entries={activityEntries(activity.slice(0, activityLimit))} />
       <p className="office-page-credit">
         ドット絵素材:{' '}
         <a href="/licenses/pixel-agents.txt">Pixel Agents（© 2026 Pablo De Lucca、MIT）</a>

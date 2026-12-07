@@ -456,7 +456,7 @@ test.describe('office layout @contract', () => {
   });
 });
 
-// 右のパネル (確認待ち・活動ログ) は、行が増えてもページを伸ばさず、一覧の中でスクロールする。
+// 確認待ちは部屋の右 (部屋と同じ高さ)、活動ログは部屋と右の列の下の全幅 (約 6 行の高さ)。行が増えてもページを伸ばさず、一覧の中でスクロールする。
 // 架空データ版の行は少ないので、既存の行を複製して増やす (見た目 = CSS だけを確かめる)
 test.describe('office side panels @contract', () => {
   async function fillPanels(page: import('@playwright/test').Page) {
@@ -474,24 +474,45 @@ test.describe('office side panels @contract', () => {
     return { review, log };
   }
 
-  test('部屋の横に並ぶ幅 (1440px) では、右の列は部屋より低く、一覧がスクロールする', async ({
+  test('部屋の横に並ぶ幅 (1440px) では、確認待ちは部屋と同じ高さで、活動ログは下の全幅で 1 行ずつ並ぶ', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await expect(page.locator('img.room-back')).toBeVisible();
+    const rem = await page.evaluate(() =>
+      parseFloat(getComputedStyle(document.documentElement).fontSize),
+    );
+    // 通常の長さの文は、1 行に収まる (行の高さが、文の 1 行の高さの 1.6 倍未満)
+    const rows = await page.evaluate(() => {
+      const row = document.querySelector('.activity-log-item')!.getBoundingClientRect().height;
+      const message = document.querySelector('.activity-log-message')!;
+      const lineHeight = parseFloat(getComputedStyle(message).lineHeight);
+      return { row, lineHeight };
+    });
+    expect(rows.row).toBeLessThan(rows.lineHeight * 1.6);
     const heightBefore = await page.evaluate(() => document.documentElement.scrollHeight);
     const { review, log } = await fillPanels(page);
     const room = await page.locator('.office-page-room').boundingBox();
+    const main = await page.locator('.office-page-main').boundingBox();
     const side = await page.locator('.office-page-side').boundingBox();
+    const panel = await page.locator('.review-queue-panel').boundingBox();
+    const logPanel = await page.locator('.activity-log-panel').boundingBox();
     expect(room).not.toBeNull();
     expect(side).not.toBeNull();
     expect(side!.height).toBeGreaterThan(0);
-    expect(side!.y + side!.height).toBeLessThanOrEqual(room!.y + room!.height + 1);
-    // パネルが増えても、ページは伸びない
+    expect(panel!.y + panel!.height).toBeLessThanOrEqual(room!.y + room!.height + 1);
+    expect(panel!.height).toBeGreaterThan(room!.height - 2);
+    // 活動ログは部屋の下で、部屋と右の列を合わせた幅いっぱい
+    expect(logPanel!.y).toBeGreaterThanOrEqual(room!.y + room!.height);
+    expect(Math.abs(logPanel!.x - main!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(logPanel!.width - main!.width)).toBeLessThanOrEqual(1);
+    // 行が増えても、ページは活動ログの一覧の上限 (11rem) より伸びない
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(
-      heightBefore,
+      heightBefore + 11 * rem,
     );
+    const logBox = await log.boundingBox();
+    expect(logBox!.height).toBeLessThanOrEqual(11 * rem + 1);
     for (const list of [review, log]) {
       const { scrollHeight, clientHeight } = await list.evaluate((el) => ({
         scrollHeight: el.scrollHeight,
@@ -503,9 +524,7 @@ test.describe('office side panels @contract', () => {
     await expect(page.getByRole('link', { name: '確認を始める' })).toBeInViewport();
   });
 
-  test('確認待ちが少ないとき、確認待ちの一覧はスクロールせず、活動ログが残りを使う', async ({
-    page,
-  }) => {
+  test('確認待ちが少ないとき、確認待ちの一覧はスクロールしない', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     const review = page.getByRole('list', { name: '確認待ちの一覧' });
@@ -550,21 +569,23 @@ test.describe('office side panels @contract', () => {
       if (layout === 'grid') {
         expect(side!.y + side!.height).toBeLessThanOrEqual(room!.y + room!.height + 1);
       }
-      expect(credit!.y).toBeGreaterThanOrEqual(main!.y + main!.height);
-      for (const list of [review, log]) {
-        const box = await list.boundingBox();
-        expect(box!.y + box!.height).toBeLessThanOrEqual(main!.y + main!.height + 1);
-      }
+      const logPanel = await page.locator('.activity-log-panel').boundingBox();
+      expect(logPanel!.y).toBeGreaterThanOrEqual(main!.y + main!.height);
+      expect(credit!.y).toBeGreaterThanOrEqual(logPanel!.y + logPanel!.height);
+      const box = await review.boundingBox();
+      expect(box!.y + box!.height).toBeLessThanOrEqual(main!.y + main!.height + 1);
+      expect(await log.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     });
   }
 
-  // 大きな文字 (24px) の grid: 活動ログのパネルは最小の高さを必ず持ち、最後の行までスクロールで届く
+  // 大きな文字の grid: 確認待ちのパネルは部屋の高さに収まり、「確認を始める」が全部見え、一覧の最後の行までスクロールで届く。
+  // 活動ログは下の全幅で、上限の高さ (11rem) までで、最後の行まで届く
   for (const [rootPx, viewport] of [
     [24, 1920],
     [28, 2560],
     [32, 2560],
   ] as const) {
-    test(`文字 ${rootPx}px・画面 ${viewport}px (grid) でも、活動ログの一覧は切れず、確認を始めるが全部見える`, async ({
+    test(`文字 ${rootPx}px・画面 ${viewport}px (grid) でも、確認待ちは切れず、確認を始めるが全部見える`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: viewport, height: 1200 });
@@ -581,29 +602,31 @@ test.describe('office side panels @contract', () => {
           .locator('.office-page-main')
           .evaluate((el) => getComputedStyle(el).display === 'grid'),
       ).toBe(true);
-      const panel = await page.locator('.activity-log-panel').boundingBox();
-      const logBox = await log.boundingBox();
-      expect(logBox!.height).toBeGreaterThan(0);
-      // 一覧の下端は、パネルの下の余白の内側に収まる (clip で切れない)
-      expect(logBox!.y + logBox!.height).toBeLessThanOrEqual(panel!.y + panel!.height + 0.5);
-      // 最後の行まで、スクロールで届く
-      const reachable = await log.evaluate((el) => {
-        el.scrollTop = el.scrollHeight;
-        const last = el.lastElementChild!.getBoundingClientRect();
-        const box = el.getBoundingClientRect();
-        return last.bottom <= box.bottom + 0.5 && last.top >= box.top - 0.5;
-      });
-      expect(reachable).toBe(true);
-      const start = await page.getByRole('link', { name: '確認を始める' }).boundingBox();
+      const room = await page.locator('.office-page-room').boundingBox();
       const reviewPanel = await page.locator('.review-queue-panel').boundingBox();
+      expect(reviewPanel!.y + reviewPanel!.height).toBeLessThanOrEqual(room!.y + room!.height + 1);
+      const reviewBox = await review.boundingBox();
+      expect(reviewBox!.height).toBeGreaterThan(0);
+      const start = await page.getByRole('link', { name: '確認を始める' }).boundingBox();
       expect(start!.y + start!.height).toBeLessThanOrEqual(reviewPanel!.y + reviewPanel!.height);
       expect(start!.y).toBeGreaterThanOrEqual(reviewPanel!.y);
-      const reviewBox = await review.boundingBox();
       expect(reviewBox!.y + reviewBox!.height).toBeLessThanOrEqual(start!.y);
+      for (const list of [review, log]) {
+        const reachable = await list.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+          const last = el.lastElementChild!.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return last.bottom <= box.bottom + 0.5 && last.top >= box.top - 0.5;
+        });
+        expect(reachable).toBe(true);
+      }
+      const logPanel = await page.locator('.activity-log-panel').boundingBox();
+      const logBox = await log.boundingBox();
+      expect(logBox!.y + logBox!.height).toBeLessThanOrEqual(logPanel!.y + logPanel!.height + 0.5);
     });
   }
 
-  test('折り返す幅 (1000px) では、一覧の高さが上限 (20rem) までで、スクロールする', async ({
+  test('折り返す幅 (1000px) では、一覧の高さが上限 (確認待ち 20rem・活動ログ 11rem) までで、スクロールする', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1000, height: 900 });
@@ -612,14 +635,17 @@ test.describe('office side panels @contract', () => {
     const rem = await page.evaluate(() =>
       parseFloat(getComputedStyle(document.documentElement).fontSize),
     );
-    for (const list of [review, log]) {
+    for (const [list, cap] of [
+      [review, 20],
+      [log, 11],
+    ] as const) {
       const box = await list.boundingBox();
-      expect(box!.height).toBeLessThanOrEqual(20 * rem + 1);
+      expect(box!.height).toBeLessThanOrEqual(cap * rem + 1);
       expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     }
   });
 
-  test('スマホの幅 (390px) では、一覧の高さは上限 (20rem) までで、スクロールする', async ({
+  test('スマホの幅 (390px) では、一覧の高さは上限 (確認待ち 20rem・活動ログ 11rem) までで、スクロールする', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -628,9 +654,12 @@ test.describe('office side panels @contract', () => {
     const rem = await page.evaluate(() =>
       parseFloat(getComputedStyle(document.documentElement).fontSize),
     );
-    for (const list of [review, log]) {
+    for (const [list, cap] of [
+      [review, 20],
+      [log, 11],
+    ] as const) {
       const box = await list.boundingBox();
-      expect(box!.height).toBeLessThanOrEqual(20 * rem + 1);
+      expect(box!.height).toBeLessThanOrEqual(cap * rem + 1);
       expect(box!.height).toBeLessThanOrEqual(844 * 0.4 + 1);
       expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     }

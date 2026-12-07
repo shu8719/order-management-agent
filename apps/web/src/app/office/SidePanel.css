@@ -116,9 +116,11 @@
     }
   }
 
-  /* 活動ログ: 時刻・係名・文の 3 列 */
+  /* 活動ログ: 時刻・係名・文の 3 列。部屋と右の列の下の全幅で、見える高さは約 6 行 (rem なので文字の大きさに合わせて伸びる)。古い行は中でスクロールする */
   .activity-log-list {
+    flex: none;
     gap: var(--s-space-layout-2xs);
+    max-block-size: 11rem;
   }
 
   .activity-log-item {

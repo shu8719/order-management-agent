@@ -32,7 +32,7 @@
   /* 部屋の横に並ぶ幅 (部屋 772px + 余白 + 右の列の最小 15rem が収まる幅。rem で書くので文字を大きくしても折り返しの幅に追随する) では、
      折り返さない 2 列の grid にする (折り返しが無いので、右の列が自分の行へ落ちて高さ 0 に潰れることがない)。
      右の列は size containment で中身の高さを行の高さに数えさせず、行の高さは部屋だけで決まる。
-     パネルはその高さに収まり、一覧が中でスクロールする */
+     確認待ちのパネルはその高さに収まる */
   @container office (width >= calc(772px + 15rem + 3rem)) {
     .office-page-main {
       display: grid;
@@ -50,23 +50,12 @@
       overflow: clip;
     }
 
-    /* 確認待ちは中身の高さ (列の 3/4 まで) を先に取り、活動ログが残りを使う。短い待ち行列はスクロールしない。
-       大きな文字では、活動ログのパネルの最小 (余白 2 + 見出しとの間 1 + 見出し約 2rem + 一覧の最小 3rem) を必ず残す。
-       残さないと、clip された活動ログの最後の行が見えなくなる */
+    /* 右の列は確認待ちだけ。部屋と同じ高さいっぱいに広げ、一覧が中でスクロールする (見出しと「確認を始める」は動かない) */
     .review-queue-panel {
-      flex: 0 1 auto;
-      max-block-size: min(
-        75%,
-        calc(100% - var(--s-space-layout-md) - 3 * var(--s-space-layout-sm) - 5rem)
-      );
-    }
-
-    .activity-log-panel {
       flex: 1 1 0;
     }
 
-    .office-page-side .review-queue-list,
-    .office-page-side .activity-log-list {
+    .office-page-side .review-queue-list {
       min-block-size: 3rem;
       max-block-size: none;
     }
@@ -78,7 +67,7 @@
   }
 
   /* スマホの並び: 確認待ち → 部屋 (カード) → 活動ログ。
-     DOM は部屋 → 確認待ち → 活動ログのまま (広い幅で、タブの順が見た目の左から右と合うように)、並べ替えは CSS だけで行う */
+     活動ログは部屋と右の列の下の全幅で、DOM も最後。DOM は部屋 → 確認待ち → 活動ログのまま (広い幅で、タブの順が見た目の左から右と合うように)、並べ替えは CSS だけで行う */
   @container office (width < 772px) {
     .office-page-main {
       flex-flow: column nowrap;
@@ -95,10 +84,6 @@
 
     .review-queue-panel {
       order: -1;
-    }
-
-    .activity-log-panel {
-      order: 1;
     }
   }
 }
