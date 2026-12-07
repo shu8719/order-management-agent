@@ -7,7 +7,7 @@
     gap: var(--s-space-layout-md);
   }
 
-  /* 部屋はドット絵の幅 (768px + 枠) のまま。並べて収まらないときは、右のパネルが部屋の下へ折り返す。
+  /* 部屋はドット絵の幅 (768px + 枠) のまま。並べて収まらないときは、右の列 (確認待ち) が部屋の下へ折り返す。
      部屋が絵の幅より狭くなる (部屋の列そのものが 768px 未満の) ときだけ、部屋はカードのリストになる */
   .office-page-main {
     display: flex;
@@ -26,7 +26,6 @@
     min-inline-size: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--s-space-layout-md);
   }
 
   /* 部屋の横に並ぶ幅 (部屋 772px + 余白 + 右の列の最小 15rem が収まる幅。rem で書くので文字を大きくしても折り返しの幅に追随する) では、

@@ -120,7 +120,7 @@
   .activity-log-list {
     flex: none;
     gap: var(--s-space-layout-2xs);
-    max-block-size: 11rem;
+    max-block-size: min(11rem, 40svb);
   }
 
   .activity-log-item {
@@ -147,7 +147,7 @@
     }
   }
 
-  /* パネルが細い (ノート PC で部屋の右に並ぶ) ときは、文を時刻と係名の下の 1 行にして、幅を使う */
+  /* 320px 幅のスマホなど、パネルが 16rem より細いときだけ、文を時刻と係名の下の行にして、幅を使う (広い幅では 1 行のまま) */
   @container side-panel (width < 16rem) {
     .activity-log-item {
       grid-template-columns: auto minmax(0, 1fr);

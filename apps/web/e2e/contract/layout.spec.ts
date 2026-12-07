@@ -491,7 +491,12 @@ test.describe('office side panels @contract', () => {
       return { row, lineHeight };
     });
     expect(rows.row).toBeLessThan(rows.lineHeight * 1.6);
-    const heightBefore = await page.evaluate(() => document.documentElement.scrollHeight);
+    // はじめの行は上限より少ないので、上限に届くまで増やしてから、ページの高さを測る
+    const heightBefore = await page.evaluate(() => {
+      const list = document.querySelector('[aria-label="活動ログの一覧"]')!;
+      for (let i = 0; i < 10; i += 1) list.append(list.firstElementChild!.cloneNode(true));
+      return document.documentElement.scrollHeight;
+    });
     const { review, log } = await fillPanels(page);
     const room = await page.locator('.office-page-room').boundingBox();
     const main = await page.locator('.office-page-main').boundingBox();
@@ -507,9 +512,9 @@ test.describe('office side panels @contract', () => {
     expect(logPanel!.y).toBeGreaterThanOrEqual(room!.y + room!.height);
     expect(Math.abs(logPanel!.x - main!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(logPanel!.width - main!.width)).toBeLessThanOrEqual(1);
-    // 行が増えても、ページは活動ログの一覧の上限 (11rem) より伸びない
+    // 行が増えても、ページは伸びない (活動ログの一覧は、はじめから上限の高さ)
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(
-      heightBefore + 11 * rem,
+      heightBefore + 1,
     );
     const logBox = await log.boundingBox();
     expect(logBox!.height).toBeLessThanOrEqual(11 * rem + 1);
