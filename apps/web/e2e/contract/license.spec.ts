@@ -9,4 +9,6 @@ test('/licenses/pixel-agents.txt が配信され、著作権表示と MIT の許
   const text = await response.text();
   expect(text).toContain('Pablo De Lucca');
   expect(text).toContain('MIT');
+  expect(text).toContain('Permission is hereby granted');
+  expect(text).toContain('The above copyright notice and this permission notice shall be included');
 });
