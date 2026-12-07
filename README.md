@@ -69,19 +69,12 @@
 
 ## 仕組み
 
-```
-利用者（ブラウザ）
-   │  React の画面（Firebase Hosting）  ←── Firestore の購読（係の状態をリアルタイムに表示）
-   │  /api（Hosting から Cloud Run へ中継）
-   ▼
-API（Cloud Run: api, FastAPI）── 原本を Cloud Storage に保存し、処理を Cloud Tasks に登録
-   │
-   ▼
-処理本体（Cloud Run: worker）── 係を1段ずつ実行
-   ├─ Vertex AI（Gemini 3.5 Flash・3.1 Flash-Lite、gemini-embedding-001）
-   ├─ Cloud SQL for PostgreSQL + pgvector（注文・明細・在庫・品番マスタの正本）
-   └─ Firestore（画面に出す状態の写し）
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/architecture-dark.png">
+  <img src="docs/architecture/architecture.png" alt="構成図: 利用者のブラウザは Firebase Hosting の React の画面に HTTPS でつながり、Firebase Authentication でログインする。画面の /api は Cloud Run の api（FastAPI）へ中継され、api は原本を Cloud Storage に保存し、処理を Cloud Tasks に登録する。Cloud Tasks は Cloud Run の worker を呼び、worker は Vertex AI の Gemini で係を1段ずつ実行する。api と worker は Cloud SQL（PostgreSQL + pgvector、正本）を読み書きし、Firestore（画面用の写し）に書き込む。ブラウザは Firestore を購読してリアルタイムに表示する。Cloud Scheduler が毎分 worker の見回りを呼ぶ" width="100%">
+</picture>
+
+青い線が注文の処理の流れ、灰色の線がそのほかの接続です（[図の読み方](docs/architecture/README.md)）。図は [stack-diagram](https://github.com/caru-ini/stack-diagram)（MIT）で作りました。
 
 - 正本は Cloud SQL にだけ置き、Firestore は表示用の写しです。
 - AIを呼んでいる間は DB のトランザクションを握りません。結果は「まだ同じ段階を担当しているか」を確かめてから書き込みます。送信待ちの表と1分ごとの見回りがあるので、処理の途中で落ちても、同じ注文が二重に進んだり、止まったままになったりしません。
