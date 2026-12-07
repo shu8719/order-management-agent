@@ -647,3 +647,45 @@ test.describe('office side panels @contract', () => {
     expect(await log.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
   });
 });
+
+// 最終更新の時刻は後から出る。出たときに見出しが広がって、検索とボタンが 2 段目へ折り返し、
+// 本文が下へ動いてはいけない (見えない場所取りで幅を先に取る)
+test.describe('top bar @contract', () => {
+  test('/master: 上部バーの高さは、時刻が出る前後で変わらず、CLS は 0.1 未満', async ({
+    browser,
+  }) => {
+    for (let run = 0; run < 3; run += 1) {
+      const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+      const page = await context.newPage();
+      await page.addInitScript(() => {
+        const w = window as unknown as { shifts: number; heights: number[] };
+        w.shifts = 0;
+        w.heights = [];
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries() as unknown as {
+            value: number;
+            hadRecentInput: boolean;
+          }[]) {
+            if (!entry.hadRecentInput) w.shifts += entry.value;
+          }
+        }).observe({ type: 'layout-shift', buffered: true });
+        const sample = () => {
+          const bar = document.querySelector('.top-bar');
+          if (bar) w.heights.push(bar.getBoundingClientRect().height);
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      await page.goto('/master');
+      await expect(page.locator('.top-bar time')).toBeVisible();
+      await page.waitForTimeout(500);
+      const result = await page.evaluate(() => {
+        const w = window as unknown as { shifts: number; heights: number[] };
+        return { shifts: w.shifts, heights: [...new Set(w.heights.map((h) => Math.round(h)))] };
+      });
+      expect(result.heights).toHaveLength(1);
+      expect(result.shifts).toBeLessThan(0.1);
+      await context.close();
+    }
+  });
+});

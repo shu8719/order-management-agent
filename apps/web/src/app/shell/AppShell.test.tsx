@@ -70,10 +70,12 @@ describe('共通の枠', () => {
     expect(within(banner).getByText(/最終更新/)).toBeInTheDocument();
   });
 
-  it('注文がなければ、最終更新時刻を出さない', async () => {
+  it('注文がなければ、最終更新時刻を出さず、見えない場所取りだけ置く', async () => {
     renderApp();
     const banner = await screen.findByRole('banner');
-    expect(within(banner).queryByText(/最終更新/)).not.toBeInTheDocument();
+    // 時刻は出さない。幅だけを取る見えない場所取り (aria-hidden) が残る
+    expect(banner.querySelector('time')).toBeNull();
+    expect(within(banner).queryByText(/最終更新/)).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('本文の領域 (main) がある', async () => {
