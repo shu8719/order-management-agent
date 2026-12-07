@@ -234,6 +234,16 @@ test.describe('office room @contract', () => {
           if (!chip.textContent?.trim()) found.push(`${index}: 文字が無い`);
           if (c.top < name.top - 4 || c.top >= name.bottom) found.push(`${index}: 係名と別の行`);
           if (c.bottom > body.bottom) found.push(`${index}: チップが枠の外`);
+          if (c.right > body.right + 0.5) found.push(`${index}: チップが右にはみ出す`);
+          if (icon.left < c.left - 0.5 || icon.right > c.right + 0.5)
+            found.push(`${index}: アイコンがチップの外`);
+          const step = li.querySelector<HTMLElement>('.crew-step')!;
+          const digit = document.createRange();
+          digit.selectNodeContents(step);
+          const d = digit.getBoundingClientRect();
+          const s = step.getBoundingClientRect();
+          if (d.width > s.width + 0.5 || d.height > s.height + 0.5)
+            found.push(`${index}: 番号の字が札に収まらない`);
           if (last > body.bottom + 0.5) found.push(`${index}: ひとことの最後の行が切れる`);
           if (li.querySelector('.crew-body')!.scrollHeight > body.height + 0.5)
             found.push(`${index}: 中身が切れる`);
@@ -548,6 +558,51 @@ test.describe('office side panels @contract', () => {
     });
   }
 
+  // 大きな文字 (24px) の grid: 活動ログのパネルは最小の高さを必ず持ち、最後の行までスクロールで届く
+  for (const [rootPx, viewport] of [
+    [24, 1920],
+    [28, 2560],
+    [32, 2560],
+  ] as const) {
+    test(`文字 ${rootPx}px・画面 ${viewport}px (grid) でも、活動ログの一覧は切れず、確認を始めるが全部見える`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: viewport, height: 1200 });
+      await page.addInitScript((px) => {
+        document.addEventListener('DOMContentLoaded', () => {
+          document.documentElement.style.fontSize = `${px}px`;
+        });
+      }, rootPx);
+      await page.goto('/');
+      await expect(page.locator('.office-page-room')).toBeVisible();
+      const { review, log } = await fillPanels(page);
+      expect(
+        await page
+          .locator('.office-page-main')
+          .evaluate((el) => getComputedStyle(el).display === 'grid'),
+      ).toBe(true);
+      const panel = await page.locator('.activity-log-panel').boundingBox();
+      const logBox = await log.boundingBox();
+      expect(logBox!.height).toBeGreaterThan(0);
+      // 一覧の下端は、パネルの下の余白の内側に収まる (clip で切れない)
+      expect(logBox!.y + logBox!.height).toBeLessThanOrEqual(panel!.y + panel!.height + 0.5);
+      // 最後の行まで、スクロールで届く
+      const reachable = await log.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        const last = el.lastElementChild!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        return last.bottom <= box.bottom + 0.5 && last.top >= box.top - 0.5;
+      });
+      expect(reachable).toBe(true);
+      const start = await page.getByRole('link', { name: '確認を始める' }).boundingBox();
+      const reviewPanel = await page.locator('.review-queue-panel').boundingBox();
+      expect(start!.y + start!.height).toBeLessThanOrEqual(reviewPanel!.y + reviewPanel!.height);
+      expect(start!.y).toBeGreaterThanOrEqual(reviewPanel!.y);
+      const reviewBox = await review.boundingBox();
+      expect(reviewBox!.y + reviewBox!.height).toBeLessThanOrEqual(start!.y);
+    });
+  }
+
   test('折り返す幅 (1000px) では、一覧の高さが上限 (20rem) までで、スクロールする', async ({
     page,
   }) => {
@@ -584,11 +639,11 @@ test.describe('office side panels @contract', () => {
   test('一覧は Tab で届き、フォーカスの輪が見える', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
-    const { log: review } = await fillPanels(page);
-    await review.focus();
+    const { log } = await fillPanels(page);
+    await log.focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
-    await expect(review).toBeFocused();
-    expect(await review.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+    await expect(log).toBeFocused();
+    expect(await log.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
   });
 });

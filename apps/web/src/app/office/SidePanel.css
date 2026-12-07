@@ -47,7 +47,7 @@
     /* スクロールバーが出入りしても、行の幅が変わらない */
     scrollbar-gutter: stable;
 
-    /* キーボードで届く領域の目印。白と濃紺の 2 色の輪 (CrewBubble.css と同じ) */
+    /* キーボードで届く領域 (活動ログ) の目印。白と濃紺の 2 色の輪 (CrewBubble.css と同じ) */
     &:focus-visible {
       outline: var(--s-focus-ring-width) solid var(--s-color-outline);
       outline-offset: var(--s-focus-ring-offset);

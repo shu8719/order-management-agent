@@ -50,10 +50,15 @@
       overflow: clip;
     }
 
-    /* 確認待ちは中身の高さ (列の 3/4 まで) を先に取り、活動ログが残りを使う。短い待ち行列はスクロールしない */
+    /* 確認待ちは中身の高さ (列の 3/4 まで) を先に取り、活動ログが残りを使う。短い待ち行列はスクロールしない。
+       大きな文字では、活動ログのパネルの最小 (余白 2 + 見出しとの間 1 + 見出し約 2rem + 一覧の最小 3rem) を必ず残す。
+       残さないと、clip された活動ログの最後の行が見えなくなる */
     .review-queue-panel {
       flex: 0 1 auto;
-      max-block-size: 75%;
+      max-block-size: min(
+        75%,
+        calc(100% - var(--s-space-layout-md) - 3 * var(--s-space-layout-sm) - 5rem)
+      );
     }
 
     .activity-log-panel {

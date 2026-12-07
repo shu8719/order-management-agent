@@ -1,6 +1,6 @@
 @layer components {
   /* 部屋の中の吹き出し (231×80)。座標は --bubble-x / --bubble-y (部屋の左上から)。
-     しっぽの先の位置は --tail-x (吹き出しの左端から)。照合係・在庫係は人の下に置き、しっぽを上辺に出す (data-tail="up") */
+     しっぽの先の位置は --tail-x (吹き出しの左端から)。在庫係・回答係・課長は人の下に置き、しっぽを上辺に出す (data-tail="up") */
   .crew-bubble {
     position: absolute;
     inset-block-start: var(--bubble-y);
@@ -74,7 +74,9 @@
     background-color: var(--s-color-outline);
     color: var(--s-color-text-inverse);
     font-family: var(--s-font-family-display);
-    font-size: var(--s-font-size-sm);
+
+    /* 部屋では固定の字 (枠が固定の 24px)。カードの @container で流動の token に戻る */
+    font-size: var(--bubble-fs);
     font-variant-numeric: tabular-nums;
     font-weight: var(--s-font-weight-extrabold);
     line-height: var(--s-line-height-none);
