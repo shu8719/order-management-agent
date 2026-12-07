@@ -61,11 +61,6 @@
     }
   }
 
-  .office-page-credit {
-    color: var(--s-color-text-secondary);
-    font-size: var(--s-font-size-sm);
-  }
-
   /* スマホの並び: 確認待ち → 部屋 (カード) → 活動ログ。
      活動ログは部屋と右の列の下の全幅で、DOM も最後。DOM は部屋 → 確認待ち → 活動ログのまま (広い幅で、タブの順が見た目の左から右と合うように)、並べ替えは CSS だけで行う */
   @container office (width < 772px) {

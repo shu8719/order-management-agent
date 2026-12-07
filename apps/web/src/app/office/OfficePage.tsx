@@ -80,11 +80,6 @@ export function OfficePage() {
         </div>
       </div>
       <ActivityLog entries={activityEntries(activity.slice(0, activityLimit))} />
-      <p className="office-page-credit">
-        ドット絵素材:{' '}
-        <a href="/licenses/pixel-agents.txt">Pixel Agents（© 2026 Pablo De Lucca、MIT）</a>
-        ・Metro City by JIK-A-4（CC0）
-      </p>
       <AgentOrdersDialog
         ref={dialogRef}
         agentName={agentLabels[dialogAgent].name}

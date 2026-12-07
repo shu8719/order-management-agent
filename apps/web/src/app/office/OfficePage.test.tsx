@@ -525,15 +525,11 @@ describe('AIオフィス: 確認待ちの読み上げと素材の表記', () => 
     expect(screen.getByRole('status')).toHaveClass('visually-hidden');
   });
 
-  it('credits the pixel art and links to the MIT license text', async () => {
+  it('shows no on-screen art credit (the MIT notice ships as a file instead)', async () => {
     renderOffice();
-    const link = await screen.findByRole('link', {
-      name: 'Pixel Agents（© 2026 Pablo De Lucca、MIT）',
-    });
-    expect(link).toHaveAttribute('href', '/licenses/pixel-agents.txt');
-    expect(link.closest('p')).toHaveTextContent(
-      'ドット絵素材: Pixel Agents（© 2026 Pablo De Lucca、MIT）・Metro City by JIK-A-4（CC0）',
-    );
+    await office();
+    expect(screen.queryByText(/ドット絵素材/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Pixel Agents/ })).not.toBeInTheDocument();
   });
 
   it('titles the review panel with the count', async () => {

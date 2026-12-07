@@ -562,7 +562,6 @@ test.describe('office side panels @contract', () => {
       const main = await page.locator('.office-page-main').boundingBox();
       const room = await page.locator('.office-page-room').boundingBox();
       const side = await page.locator('.office-page-side').boundingBox();
-      const credit = await page.locator('.office-page-credit').boundingBox();
       expect(main).not.toBeNull();
       expect(side!.height).toBeGreaterThan(0);
       expect(side!.y + side!.height).toBeLessThanOrEqual(main!.y + main!.height + 1);
@@ -571,7 +570,6 @@ test.describe('office side panels @contract', () => {
       }
       const logPanel = await page.locator('.activity-log-panel').boundingBox();
       expect(logPanel!.y).toBeGreaterThanOrEqual(main!.y + main!.height);
-      expect(credit!.y).toBeGreaterThanOrEqual(logPanel!.y + logPanel!.height);
       const box = await review.boundingBox();
       expect(box!.y + box!.height).toBeLessThanOrEqual(main!.y + main!.height + 1);
       expect(await log.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
