@@ -13,12 +13,19 @@
     box-sizing: border-box;
     inline-size: var(--bubble-width);
     padding-block: var(--s-border-width-thin);
-    padding-inline: var(--s-space-layout-xs);
+    padding-inline: var(--s-space-layout-xs) var(--s-space-layout-3xs);
     border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-sm);
     background-color: var(--s-color-surface-raised);
     box-shadow: var(--s-shadow-hard-sm);
     color: var(--s-color-text-primary);
+
+    /* 部屋では、番号の札のぶん、係名の行を右へずらす (ひとことは番号の札の下から始まる)。
+       札の右端 (badge-x + size) から、本文の左端 (外枠 + 余白) を引いた分に、間を足す。カードでは 0 */
+    --step-indent: calc(
+      var(--badge-x) + var(--badge-size) + var(--s-space-layout-3xs) - var(--s-border-width-thick) -
+        var(--s-space-layout-xs)
+    );
 
     &:hover {
       background-color: var(--s-color-primary-soft);
@@ -41,6 +48,38 @@
     }
   }
 
+  /* 番号 (1〜6)。部屋では吹き出しの左上の layout.json の badge の位置 (--badge-x/y、吹き出しの外枠から)。
+     色だけに頼らず数字で示す。濃紺の面に白抜き (どの吹き出しの色の上でも、昼夜とも読める) */
+  .crew-step {
+    position: absolute;
+    inset-block-start: calc(var(--badge-y) - var(--s-border-width-thick));
+    inset-inline-start: calc(var(--badge-x) - var(--s-border-width-thick));
+    z-index: 1;
+    display: grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: var(--badge-size);
+    block-size: var(--badge-size);
+    border-radius: var(--s-radius-xs);
+    background-color: var(--s-color-outline);
+    color: var(--s-color-text-inverse);
+    font-family: var(--s-font-family-display);
+    font-size: var(--s-font-size-sm);
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--s-font-weight-extrabold);
+    line-height: var(--s-line-height-none);
+    pointer-events: none;
+  }
+
+  /* 「課長（あなた）」+「確認待ち」は、番号の札のぶん狭くなった係名の行に、アイコンまで入れると収まらない。
+     部屋の中の札は状態の文字と面の形で示し、アイコンはカード (部屋より狭いとき) で出す */
+  @container room (width >= 768px) {
+    .crew-bubble .state-chip-icon {
+      display: none;
+    }
+  }
+
   .crew-avatar {
     display: none;
     flex: none;
@@ -55,10 +94,11 @@
 
   .crew-head {
     display: flex;
-    column-gap: var(--s-space-layout-3xs);
+    column-gap: 0;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    padding-inline-start: var(--step-indent);
   }
 
   /* 係名のボタン。当たりを吹き出し全体へ広げる */
@@ -167,6 +207,8 @@
       inset: auto;
       inline-size: auto;
       block-size: auto;
+      padding-inline: var(--s-space-layout-xs);
+      --step-indent: 0px;
     }
 
     .crew-body {
@@ -175,6 +217,12 @@
 
     .crew-avatar {
       display: block;
+    }
+
+    /* カードでは番号を顔の左に並べる (位置指定しない)。ずらしも要らない */
+    .crew-step {
+      position: static;
+      align-self: flex-start;
     }
 
     .crew-text,

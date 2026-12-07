@@ -32,7 +32,7 @@ test.describe('office room @contract', () => {
       const art = page.locator('img.room-back');
       await expect(art).toBeVisible();
       expect((await art.boundingBox())?.width).toBe(768);
-      expect((await art.boundingBox())?.height).toBe(624);
+      expect((await art.boundingBox())?.height).toBe(640);
     });
   }
 
@@ -93,9 +93,9 @@ test.describe('office room @contract', () => {
         content: `.room-papers, .crew-list, .room-pause, .room-alert { display: none !important; }
           .office-room-scene { position: fixed !important; inset: 0 auto auto 0 !important; z-index: 99999 !important; }`,
       });
-      const shot = await page.screenshot({ clip: { x: 0, y: 0, width: 768, height: 624 } });
+      const shot = await page.screenshot({ clip: { x: 0, y: 0, width: 768, height: 640 } });
       const expected = readFileSync(
-        resolve(process.cwd(), '../../docs/superpowers/plans/pixel-office-v2-preview', preview),
+        resolve(process.cwd(), '../../docs/superpowers/plans/pixel-office-v3-preview', preview),
       );
       const differing = await page.evaluate(
         async ([a, b]) => {
@@ -162,6 +162,49 @@ test.describe('office room @contract', () => {
       return problems;
     }, tails);
     expect(result).toEqual([]);
+  });
+
+  // 番号 (1〜6) は layout.json の badge の位置にあり、係名・状態・ひとことの文字に重ならない。読み上げには出ない
+  test('番号は badge の位置に 1〜6 の順で出て、文字に重ならず、読み上げに出ない', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('img.room-back')).toBeVisible();
+    const badges = Object.values(layout.people).map(({ bubble }) => bubble.badge);
+    const result = await page.evaluate((expected) => {
+      const scene = document.querySelector('.office-room-scene')!.getBoundingClientRect();
+      const problems: string[] = [];
+      const numbers: string[] = [];
+      [...document.querySelectorAll<HTMLElement>('.crew-bubble')].forEach((li, index) => {
+        const step = li.querySelector<HTMLElement>('.crew-step')!;
+        numbers.push(step.textContent ?? '');
+        if (step.getAttribute('aria-hidden') !== 'true')
+          problems.push(`${index}: aria-hidden が無い`);
+        const r = step.getBoundingClientRect();
+        const [x, y, w, h] = expected[index]!;
+        const got = [r.left - scene.left, r.top - scene.top, r.width, r.height];
+        // 枠の太さ (rem) は描くとき整数 px に丸まるので、0.5px までのずれは許す
+        const want = [x, y, w, h];
+        if (got.some((value, i) => Math.abs(value - want[i]!) > 0.5))
+          problems.push(`${index}: 位置 ${got.join()}`);
+        // 文字 (係名・状態・ひとこと) の行ごとの枠と重ならない
+        for (const selector of ['.crew-name', '.state-chip', '.crew-text']) {
+          for (const node of li.querySelectorAll(selector)) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const t of range.getClientRects()) {
+              const hit =
+                t.left < r.right && t.right > r.left && t.top < r.bottom && t.bottom > r.top;
+              if (hit && t.width > 0) problems.push(`${index}: ${selector} と重なる`);
+            }
+          }
+        }
+      });
+      return { problems, numbers };
+    }, badges);
+    expect(result.numbers).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(result.problems).toEqual([]);
   });
 
   // 座った姿の 2 コマはその場で切り替わる (位置は動かない。動くと手前の層とずれる)
@@ -242,14 +285,19 @@ test.describe('paper tags @contract', () => {
   });
 
   for (const text of ['#1042', '#8888', '#10000', '#88888']) {
-    test(`${text} の札は、部屋の中に収まり、キャラ・パソコン・「!」に掛からない`, async ({
+    test(`${text} の札は、部屋の中に収まり、キャラ・パソコン・吹き出し・矢印・「!」に掛からない`, async ({
       page,
     }) => {
       await settle(page);
-      const pcs = Object.values(layout.people).flatMap(({ pc, sprite_frame }) => [
-        pc.box,
-        sprite_frame,
-      ]);
+      // layout.json の、パソコン・人の枠・吹き出し (番号の札を含む)・机の継ぎ目の矢印
+      const pcs = [
+        ...Object.values(layout.people).flatMap(({ pc, sprite_frame, bubble }) => [
+          pc.box,
+          sprite_frame,
+          bubble.box,
+        ]),
+        ...layout.flow_arrows.map(({ box }) => box),
+      ];
       const problems = await page.evaluate(
         ({ label, pcs }) => {
           const scene = document.querySelector('.office-room-scene')!.getBoundingClientRect();
@@ -290,7 +338,7 @@ test.describe('paper tags @contract', () => {
     });
   }
 
-  test('課長の机の先頭の紙は、机の場所 (部屋の x=416) にあり、札は紙の右端にそろって左へ伸びる', async ({
+  test('課長の机の先頭の紙は、layout.json の paper_spot にあり、札は紙の右端にそろって左へ伸びる', async ({
     page,
   }) => {
     await settle(page);
@@ -305,7 +353,7 @@ test.describe('paper tags @contract', () => {
         tag: label.right - scene.left,
       };
     });
-    expect(image.left).toBe(416);
+    expect(image.left).toBe(layout.people.manager.paper_spot[0]);
     expect(image.right - image.left).toBe(24);
     expect(tag).toBe(image.right);
   });

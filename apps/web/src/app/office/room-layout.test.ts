@@ -29,6 +29,8 @@ const bubbles = crewLayout.map((crew) => ({
 const pcs = people.map(({ pc }) => box4(pc.box));
 const frames = people.map(({ sprite_frame }) => box4(sprite_frame));
 const visible = people.map(({ sprite_visible }) => box4(sprite_visible));
+// 机の継ぎ目の矢印は絵に描いてある。札や「!」はそこにも掛けない
+const arrows = layout.flow_arrows.map(({ box }) => box4(box));
 
 /** 先頭の紙の札が、予算いっぱい (paperTag.maxWidth) に伸びたときの枠 */
 function tagBox(desk: (typeof ids)[number]): Box {
@@ -39,18 +41,20 @@ function tagBox(desk: (typeof ids)[number]): Box {
 }
 
 describe('部屋の座標は layout.json から作る', () => {
-  it('部屋は 768×624', () => {
-    expect(roomSize).toEqual({ width: 768, height: 624 });
+  it('部屋は 768×640', () => {
+    expect(roomSize).toEqual({ width: 768, height: 640 });
   });
 
-  it('吹き出しの位置・しっぽは layout.json のとおり。照合係・在庫係は人の下でしっぽが上を向く', () => {
+  it('吹き出しの位置・しっぽは layout.json のとおり。上の列 (受付・読取・照合) は人の上でしっぽが下、下の列 (在庫・回答・課長) は人の下でしっぽが上', () => {
     for (const crew of crewLayout) {
       const { box, tail } = layout.people[crew.id].bubble;
       expect([crew.bubble.left, crew.bubble.top]).toEqual([box[0], box[1]]);
       expect(crew.bubble.tail).toEqual({ direction: tail.direction, x: tail.x });
     }
     const up = crewLayout.filter((crew) => crew.bubble.tail.direction === 'up').map((c) => c.id);
-    expect(up).toEqual(['matching', 'allocation']);
+    expect(up).toEqual(['allocation', 'reply', 'manager']);
+    // 上の列は吹き出しが y 106、下の列は y 554 (layout.json のとおり)
+    expect(crewLayout.map((crew) => crew.bubble.top)).toEqual([106, 106, 106, 554, 554, 554]);
     for (const crew of crewLayout) {
       const { seat } = crew;
       if (crew.bubble.tail.direction === 'up') expect(crew.bubble.top).toBeGreaterThan(seat.top);
@@ -73,6 +77,22 @@ describe('部屋の座標は layout.json から作る', () => {
   });
 });
 
+describe('番号 (1〜6) は紙の流れの順で、吹き出しの左上の badge にある', () => {
+  it('step は 1〜6 の並び。badge は吹き出しの左上の内側 (吹き出しからの位置)', () => {
+    expect(crewLayout.map((crew) => crew.step)).toEqual([1, 2, 3, 4, 5, 6]);
+    for (const crew of crewLayout) {
+      const { badge, box } = layout.people[crew.id].bubble;
+      expect([crew.bubble.left + crew.badge.left, crew.bubble.top + crew.badge.top]).toEqual([
+        badge[0],
+        badge[1],
+      ]);
+      expect(crew.badge.size).toBe(badge[2]);
+      expect(badge[2]).toBe(badge[3]);
+      expect(box[0]).toBe(crew.bubble.left);
+    }
+  });
+});
+
 describe('「!」の位置', () => {
   it.each(ids)('%s: 弾んでも、吹き出し・パソコン・紙の場所に掛からず、部屋に収まる', (id) => {
     const alert = crewLayout.find((crew) => crew.id === id)!.alert;
@@ -82,7 +102,7 @@ describe('「!」の位置', () => {
     expect(box[0] + box[2]).toBeLessThanOrEqual(roomSize.width);
     expect(box[1] + box[3]).toBeLessThanOrEqual(roomSize.height);
     for (const bubble of bubbles) expect(overlaps(box, bubble.box)).toBe(false);
-    for (const pc of pcs) expect(overlaps(box, pc)).toBe(false);
+    for (const other of [...pcs, ...arrows]) expect(overlaps(box, other)).toBe(false);
     for (const desk of ids) {
       for (let index = 0; index < paperLimit; index += 1) {
         const spot = paperSpot(desk, index);
@@ -133,6 +153,7 @@ describe('紙の置き場所と番号札の予算', () => {
       expect(tag[1] + tag[3]).toBeLessThanOrEqual(roomSize.height);
       for (const other of [...frames, ...pcs]) expect(overlaps(tag, other)).toBe(false);
       for (const bubble of bubbles) expect(overlaps(tag, bubble.box)).toBe(false);
+      for (const arrow of arrows) expect(overlaps(tag, arrow)).toBe(false);
     },
   );
 
