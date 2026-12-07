@@ -103,6 +103,14 @@
     --p-scene-tag-padding-compact: 3px;
     --p-scene-tag-max: 60px;
 
+    /* 部屋の中の吹き出し (231×80px 固定) の中身。画面の幅で字が大きくなると、係名と状態の札が 1 行に収まらず、2 行目が切れるので固定する */
+    --p-scene-bubble-font-size: 14px;
+    --p-scene-bubble-chip-font-size: 12px;
+    --p-scene-bubble-line-height: 19px;
+    --p-scene-bubble-padding: 12px;
+    --p-scene-bubble-padding-end: 4px;
+    --p-scene-bubble-gap: 4px;
+
     /* Motion, Shadows & Z-index */
     --p-duration-instant: 60ms;
     --p-duration-fast: 140ms;

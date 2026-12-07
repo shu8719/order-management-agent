@@ -6,7 +6,7 @@ import './TopBar.css';
 interface TopBarProps {
   title: string;
   tenantName: string;
-  /** 最終更新時刻 (ISO 8601)。注文がなければ null で、出さない */
+  /** 最終更新時刻 (ISO 8601)。読み込み中や注文がなければ null で、見えない場所取りを置く */
   lastUpdated: string | null;
   /** 「注文書をアップロード」を押したとき。null ならボタンを出さない (viewer) */
   onUpload: (() => void) | null;
@@ -25,9 +25,14 @@ export function TopBar({ title, tenantName, lastUpdated, onUpload }: TopBarProps
         <h1 className="top-bar-title">{title}</h1>
         <p className="top-bar-meta">
           <span>{tenantName}</span>
-          {lastUpdated !== null && (
+          {lastUpdated !== null ? (
             <span>
               最終更新 <time dateTime={lastUpdated}>{formatTokyoDateTime(lastUpdated)}</time>
+            </span>
+          ) : (
+            // 読み込み中は、同じ幅の見えない場所取りを置く (後から時刻が出て見出しが広がり、検索とボタンが折り返して画面が動くのを防ぐ)
+            <span className="top-bar-meta-placeholder" aria-hidden="true">
+              最終更新 00/00 00:00
             </span>
           )}
         </p>

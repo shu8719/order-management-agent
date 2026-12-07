@@ -27,10 +27,32 @@
     inline-size: 100%;
   }
 
+  /* 一覧だけがスクロールする (見出しと「確認を始める」は動かない)。
+     高さの上限: 部屋の横に並ぶときは OfficePage.css が部屋の高さに合わせ、
+     部屋の下やスマホでは、この上限 (20rem と画面の高さの 4 割の小さいほう) で止める。
+     20rem は確認待ちの行 (2 行) で約 5 件、画面の 4 割は横向きのスマホでもパネルが画面を占めきらない高さ */
   .review-queue-list,
   .activity-log-list {
     display: flex;
     flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    max-block-size: min(20rem, 40svb);
+
+    /* 論理プロパティ (overflow-block) が使えない古いブラウザ向け。縦書きにはしないので overflow-y で同じ */
+    /* stylelint-disable-next-line logical-css/require-logical-properties -- overflow-block の代わり (フォールバック) */
+    overflow-y: auto;
+    overflow-block: auto;
+
+    /* スクロールバーが出入りしても、行の幅が変わらない */
+    scrollbar-gutter: stable;
+
+    /* キーボードで届く領域 (活動ログ) の目印。白と濃紺の 2 色の輪 (CrewBubble.css と同じ) */
+    &:focus-visible {
+      outline: var(--s-focus-ring-width) solid var(--s-color-outline);
+      outline-offset: var(--s-focus-ring-offset);
+      box-shadow: 0 0 0 var(--s-focus-ring-offset) var(--s-color-text-inverse);
+    }
   }
 
   .review-queue-list {
@@ -94,9 +116,11 @@
     }
   }
 
-  /* 活動ログ: 時刻・係名・文の 3 列 */
+  /* 活動ログ: 時刻・係名・文の 3 列。部屋と右の列の下の全幅で、見える高さは約 6 行 (rem なので文字の大きさに合わせて伸びる)。古い行は中でスクロールする */
   .activity-log-list {
+    flex: none;
     gap: var(--s-space-layout-2xs);
+    max-block-size: min(11rem, 40svb);
   }
 
   .activity-log-item {
@@ -123,7 +147,7 @@
     }
   }
 
-  /* パネルが細い (ノート PC で部屋の右に並ぶ) ときは、文を時刻と係名の下の 1 行にして、幅を使う */
+  /* 320px 幅のスマホなど、パネルが 16rem より細いときだけ、文を時刻と係名の下の行にして、幅を使う (広い幅では 1 行のまま) */
   @container side-panel (width < 16rem) {
     .activity-log-item {
       grid-template-columns: auto minmax(0, 1fr);

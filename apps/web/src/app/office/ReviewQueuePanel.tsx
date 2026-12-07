@@ -31,7 +31,7 @@ export function ReviewQueuePanel({ items, count, hidden }: ReviewQueuePanelProps
       </h2>
       {first ? (
         <>
-          <ul className="review-queue-list">
+          <ul className="review-queue-list" aria-label="確認待ちの一覧">
             {items.map((item) => (
               <li key={item.id} className="review-queue-item">
                 <Link className="review-queue-number" to={reviewPath(item.id)}>

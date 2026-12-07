@@ -44,6 +44,10 @@ export interface CrewLayout {
     readonly top: number;
     readonly tail: { readonly direction: 'down' | 'up'; readonly x: number };
   };
+  /** 紙の流れの順の番号 (1〜6)。吹き出しの左上に出す */
+  readonly step: number;
+  /** 番号の札の、吹き出しの左上からの位置と、1 辺の大きさ */
+  readonly badge: { readonly left: number; readonly top: number; readonly size: number };
   /** 部屋の中の座った姿 (タイピングの 2 コマ) */
   readonly seat: CrewSeat;
   /** カードと確認画面の、正面向きの顔 */
@@ -57,14 +61,15 @@ export const alertSize = 22;
 /** 「!」の弾み (OfficeRoom.css の room-hop の translate の大きさ)。吹き出しに掛からないよう、置き場所の余白に数える */
 export const alertHop = 6;
 
-// 「!」は人の頭のそば。吹き出しのしっぽと顔を隠さない側に置く (人の枠 sprite_visible の横)
+// 「!」は人の頭のそば (人の枠 sprite_visible のすぐ横、頭の高さ)。上の列は人の左、下の列は人の右。
+// 吹き出し (しっぽとバッジを含む)・パソコン・紙の場所・札・机の継ぎ目の矢印に、弾んでも掛からない場所。room-layout.test.ts が確かめる
 const alertSpots: Readonly<Record<CrewId, { left: number; top: number }>> = {
-  intake: { left: 322, top: 190 },
-  extraction: { left: 512, top: 186 },
-  matching: { left: 514, top: 470 },
-  allocation: { left: 234, top: 470 },
-  reply: { left: 108, top: 296 },
-  manager: { left: 416, top: 100 },
+  intake: { left: 134, top: 208 },
+  extraction: { left: 326, top: 208 },
+  matching: { left: 522, top: 212 },
+  allocation: { left: 610, top: 442 },
+  reply: { left: 418, top: 442 },
+  manager: { left: 226, top: 442 },
 };
 
 // 並びは受付係・読取係・照合係・在庫係・回答係・課長 (紙の流れの順)
@@ -72,9 +77,11 @@ export const crewLayout: readonly CrewLayout[] = layout.flow.map((flowId) => {
   const id = flowId as CrewId;
   const person = layout.people[id];
   const [left, top] = person.bubble.box;
-  const { seat } = person;
+  const { badge } = person.bubble;
   return {
     id,
+    step: person.step,
+    badge: { left: badge[0] - left!, top: badge[1] - top!, size: badge[2] },
     bubble: {
       left: left!,
       top: top!,
@@ -84,12 +91,12 @@ export const crewLayout: readonly CrewLayout[] = layout.flow.map((flowId) => {
       },
     },
     seat: {
-      src: artUrl(seat.src),
-      left: seat.left,
-      top: seat.top,
-      width: seat.width,
-      height: seat.height,
-      frames: seat.frames,
+      src: artUrl(person.seat.src),
+      left: person.seat.left,
+      top: person.seat.top,
+      width: person.seat.width,
+      height: person.seat.height,
+      frames: person.seat.frames,
     },
     portrait: crewPortraits[id],
     alert: alertSpots[id],
@@ -114,16 +121,16 @@ const below = paperArt.height + paperTag.gap;
 const above = -(paperTag.gap + paperTag.height);
 
 // 札の置き場 (位置は layout.json の paper_spot が正本。ここは札をどちらへ伸ばすかだけ)。
-// 札は紙の下に置く。照合係だけは、在庫係の札と同じ高さで 372〜432 が重なるので紙の上に置く。
-// 課長は机の奥行きが浅く、札を紙の下の PC の下端より下 (224 より下) に置く。
-// 紙の山 (3 枚) と予算いっぱいの札が人・パソコン・吹き出し・隣の札に掛からないことは room-layout.test.ts が確かめる
+// 上の列 (受付・読取・照合) は、紙の下だと机の継ぎ目の矢印に掛かるので、紙の上 (机の奥の縁) に置く。
+// 下の列 (在庫・回答・課長) は紙の下で、パソコンのある右ではなく左へ伸ばす (紙の右端にそろえる)。
+// 紙の山 (3 枚) と予算いっぱいの札が人・パソコン・吹き出し・矢印・隣の札に掛からないことは room-layout.test.ts が確かめる
 const tagPlacement: Readonly<Record<CrewId, PaperDesk['tag']>> = {
-  intake: { align: 'start', top: below },
-  extraction: { align: 'start', top: below },
-  matching: { align: 'end', top: above },
-  allocation: { align: 'start', top: below },
-  reply: { align: 'start', top: below },
-  manager: { align: 'end', top: 42 },
+  intake: { align: 'start', top: above },
+  extraction: { align: 'start', top: above },
+  matching: { align: 'start', top: above },
+  allocation: { align: 'end', top: below },
+  reply: { align: 'end', top: below },
+  manager: { align: 'end', top: below },
 };
 
 /** 紙 (注文書) を机の上に置く基準の位置。layout.json の paper_spot (パソコンの横) のとおり */

@@ -201,11 +201,21 @@ describe('OfficeRoom', () => {
     ).toBeTruthy();
   });
 
-  it('bubbles below the crew point up: 照合係・在庫係は人の下で、しっぽが上を向く。ほかは下向き', () => {
+  it('bubbles below the crew point up: 在庫係・回答係・課長は人の下で、しっぽが上を向く。ほかは下向き', () => {
     renderRoom();
     const items = screen.getAllByRole('listitem');
     const tails = items.map((item) => item.getAttribute('data-tail'));
-    expect(tails).toEqual(['down', 'down', 'up', 'up', 'down', 'down']);
+    expect(tails).toEqual(['down', 'down', 'down', 'up', 'up', 'up']);
+  });
+
+  it('steps: 吹き出しごとに 1〜6 の番号があり、リストの順と合う。番号は飾りで、読み上げは係名だけ', () => {
+    renderRoom();
+    const items = screen.getAllByRole('listitem');
+    const numbers = items.map((item) => item.querySelector('.crew-step'));
+    expect(numbers.map((n) => n?.textContent)).toEqual(['1', '2', '3', '4', '5', '6']);
+    for (const n of numbers) expect(n).toHaveAttribute('aria-hidden', 'true');
+    // 番号は係名のボタンの名前に入らない (二重に読まれない)
+    expect(screen.getByRole('button', { name: /^受付係$/ })).toBeInTheDocument();
   });
 
   it('portraits face the viewer: カードの顔は正面向きの絵 (6 人とも)', () => {

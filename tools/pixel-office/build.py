@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SOURCES = os.path.join(HERE, 'sources')
 OUT_APP = os.path.join(REPO, 'apps', 'web', 'src', 'assets', 'office')
-PREVIEW = os.path.join(REPO, 'docs', 'superpowers', 'plans', 'pixel-office-v2-preview')
+PREVIEW = os.path.join(REPO, 'docs', 'superpowers', 'plans', 'pixel-office-v3-preview')   # the approved look
 
 PAL_HEX = ['1a1c2c', '5d275d', 'b13e53', 'ef7d57', 'ffcd75', 'a7f070', '38b764', '257179',
            '29366f', '3b5dc9', '41a6f6', '73eff7', 'f4f4f4', '94b0c2', '566c86', '333c57']
@@ -31,7 +31,7 @@ ART = os.path.join(SOURCES, 'webview-ui', 'src', 'characters', 'art')
 ASSETS = os.path.join(SOURCES, 'webview-ui', 'public', 'assets')
 FUR = os.path.join(ASSETS, 'furniture')
 
-W, H, S = 192, 156, 4
+W, H, S = 192, 160, 4
 
 # ---------------------------------------------------------------- palette
 C = {h: p for h, p in zip(PAL_HEX, PAL)}
@@ -364,15 +364,19 @@ THEMES = {
         desk_leg=INK, glass=[INK, NAVY], blind=[DGRAY, DGRAY], frame=DGRAY, night=True),
 }
 
+# ---- room geometry (source px; output = 4x). One island of 3 x 2 desks; the paper loops clockwise:
+#
+#     (1) intake      (2) extraction   (3) matching        top row, facing down
+#     (6) manager     (5) reply        (4) allocation      bottom row, facing up
 WALL_H = 32
-ISLAND_X, DESK_W = 48, 48
-DESK_D = 20                     # depth of one desk top
-I_TOP = 66                      # island top y
-ISLAND_BOTTOM = I_TOP + 2 * DESK_D
-SEAT_X = {'intake': 72, 'extraction': 120, 'allocation': 72, 'matching': 120}
-MGR_X = 96
-MGR_DESK_Y = 42
-MGR_DESK_W, MGR_DESK_D = 32, 14
+DESK_W, DESK_D = 48, 20
+ISLAND_X = (W - 3 * DESK_W) // 2          # 24
+I_TOP = 70                                # island top y
+ISLAND_BOTTOM = I_TOP + 2 * DESK_D        # 110
+COL_X = [ISLAND_X + DESK_W * i + DESK_W // 2 for i in range(3)]   # desk centres 48, 96, 144
+TOP = ['intake', 'extraction', 'matching']             # left -> right
+BOTTOM = ['manager', 'reply', 'allocation']           # left -> right
+SEAT_X = {c: COL_X[i] for i, c in enumerate(TOP)} | {c: COL_X[i] for i, c in enumerate(BOTTOM)}
 
 
 def window_sprite(t, w=30, h=20):
@@ -475,16 +479,17 @@ def paper_sprite():
         'kkkkkk'], {'k': DGRAY, 'w': WHITE, 'g': LGRAY})
 
 
-FACING = {'manager': 'down', 'intake': 'down', 'extraction': 'down',
-          'allocation': 'up', 'matching': 'up', 'reply': 'right'}
+FACING = {c: 'down' for c in TOP} | {c: 'up' for c in BOTTOM}
 TYPE_FRAMES = (3, 4)            # sheet columns type1, type2 (seated frame 0 of the room = type1)
 PORTRAIT_COL = 1                # walk2: standing, facing the viewer
 PORTRAIT_SCALE = 3
 LABELS = {'intake': '受付係', 'extraction': '読取係', 'matching': '照合係',
           'allocation': '在庫係', 'reply': '回答係', 'manager': '課長'}
-PLACES = {'intake': 'island top-left', 'extraction': 'island top-right',
-          'matching': 'island bottom-right', 'allocation': 'island bottom-left',
-          'reply': 'island left end (お誕生日席)', 'manager': '課長席 (back wall, facing the island)'}
+PLACES = {'intake': 'island top-left (1)', 'extraction': 'island top-middle (2)',
+          'matching': 'island top-right (3)', 'allocation': 'island bottom-right (4)',
+          'reply': 'island bottom-middle (5)', 'manager': 'island bottom-left (6)'}
+FLOW = ['intake', 'extraction', 'matching', 'allocation', 'reply', 'manager']
+STEP = {cid: i + 1 for i, cid in enumerate(FLOW)}
 
 
 def crew_frames(cid):
@@ -499,13 +504,23 @@ def crew_frames(cid):
 
 def person_position(cid):
     """Top-left of the 16x32 frame in room source px."""
-    if cid == 'manager':
-        return MGR_X - 8, MGR_DESK_Y - 26
-    if cid in ('intake', 'extraction'):
+    if cid in TOP:
         return SEAT_X[cid] - 8, I_TOP - 26
-    if cid in ('allocation', 'matching'):
-        return SEAT_X[cid] - 8, ISLAND_BOTTOM - 5
-    return ISLAND_X - 15, I_TOP              # reply
+    return SEAT_X[cid] - 8, ISLAND_BOTTOM - 5
+
+
+def arrow_sprite(direction, c):
+    right = ['...k..',
+             '....k.',
+             'kkkkkk',
+             '....k.',
+             '...k..']
+    rows = right
+    if direction == 'left':
+        rows = [r[::-1] for r in right]
+    elif direction == 'down':
+        rows = [''.join(right[x][y] for x in range(5)) for y in range(6)]
+    return text_sprite(rows, c)
 
 
 def build_scene(theme_name, draw_people=True):
@@ -552,20 +567,15 @@ def build_scene(theme_name, draw_people=True):
     if night:
         wb = wb.recolor({WHITE: LGRAY, LGRAY: GRAY})
     cv.blit(wb, 1, -5)
-    for wx in (34, MGR_X - 15):            # windows (hand-drawn); the 2nd is behind 課長
+    for wx in (36, 104):                   # windows (hand-drawn)
         cv.blit(window_sprite(t), wx, 3)
-    cv.blit(N(fur('CLOCK')), 150, 5)
-    cv.blit(N(calendar_sprite()), 171, 16)
-    cv.blit(N(fur('PLANT_2')), 66, 6)
-
-    steel = {ORANGE: LGRAY, RED: GRAY, PLUM: DGRAY, YELLOW: WHITE}
-    if night:
-        steel = {ORANGE: GRAY, RED: DGRAY, PLUM: INK, YELLOW: LGRAY}
+    cv.blit(N(fur('PLANT_2')), 68, 6)
+    cv.blit(N(fur('CLOCK')), 146, 5)
+    cv.blit(N(calendar_sprite()), 164, 16)
 
     chair_map = {GREEN: NAVY, TEAL: INK, LIME: BLUE, INK: INK}
     chair_f = fur('CUSHIONED_CHAIR', 'CUSHIONED_CHAIR_FRONT', chair_map)
     chair_b = fur('CUSHIONED_CHAIR', 'CUSHIONED_CHAIR_BACK', chair_map)
-    chair_s = fur('CUSHIONED_CHAIR', 'CUSHIONED_CHAIR_SIDE', chair_map)
     desk_src = fur('DESK', 'DESK_FRONT', t['desk'])
 
     def desk(x, y, w, d, legs):
@@ -581,10 +591,8 @@ def build_scene(theme_name, draw_people=True):
 
     pc_back = fur('PC', 'PC_BACK')
     pc_front = fur('PC', 'PC_FRONT_ON_1')
-    pc_side = fur('PC', 'PC_SIDE')
     if night:
         pc_back = pc_back.recolor({WHITE: GRAY, LGRAY: DGRAY, GRAY: DGRAY})
-        pc_side = pc_side.recolor({WHITE: GRAY, LGRAY: DGRAY})
         pc_front = pc_front.recolor({WHITE: LGRAY, LGRAY: GRAY, GREEN: CYAN, LIME: CYAN, TEAL: SKY})
     else:
         pc_front = pc_front.recolor({GREEN: SKY, LIME: CYAN, TEAL: BLUE})
@@ -601,7 +609,7 @@ def build_scene(theme_name, draw_people=True):
                     if c in up and ((xx + yy) % 2 == 0 or abs(xx - cx) < rx * 0.6):
                         cv.lift(xx, yy, up[c])
 
-    papers, pcs, lp = {}, {}, {}
+    pcs, lp, papers, arrows = {}, {}, {}, []
 
     def place_pc(cid, sp, x, y, view):
         x0, y0, x1, y1 = sp.bbox()
@@ -614,89 +622,76 @@ def build_scene(theme_name, draw_people=True):
             y1 = min(y1, clip_y - y)
         return [x + x0, y + y0, x1 - x0, y1 - y0]
 
-    # ---- 課長席: chair, 課長 facing down, desk, PC centred in front of him
-    mdx = MGR_X - MGR_DESK_W // 2
-    mx, my = person_position('manager')
-    cv.blit(chair_f, mx, my + 4)
-    msp, _, _ = person('manager')
-    lp['manager'] = {'visible': visible(msp, mx, my, MGR_DESK_Y)}
-    desk(mdx, MGR_DESK_Y, MGR_DESK_W, MGR_DESK_D, True)
-    glow(MGR_X, MGR_DESK_Y + 1, 8, 3)
-    glow(mdx + 4, MGR_DESK_Y + 4, 5, 3)
-    place_pc('manager', pc_back, MGR_X - 8, MGR_DESK_Y + MGR_DESK_D - 23, 'back (screen faces 課長)')
-    cv.blit(lamp_sprite(night), mdx + 1, MGR_DESK_Y - 1)
-    papers['manager'] = (MGR_X + 8, MGR_DESK_Y + 4)
-
-    # ---- top row (facing down): chair, person; the desk covers the lap
-    for cid in ('intake', 'extraction'):
+    # ---- top row: chairs and people facing down (the desks cover their laps)
+    for cid in TOP:
         x, y = person_position(cid)
         cv.blit(chair_f, x, y + 4)
         sp, _, _ = person(cid)
         lp[cid] = {'visible': visible(sp, x, y, I_TOP)}
 
-    # ---- 回答係 (お誕生日席) chair at the left end
-    rx, ry = person_position('reply')
-    cv.blit(chair_s, rx - 2, ry + 15)
+    # ---- the island: 3 x 2 steel desks pushed together
+    for i in range(3):
+        desk(ISLAND_X + i * DESK_W, I_TOP, DESK_W, DESK_D, False)
+    for i in range(3):
+        desk(ISLAND_X + i * DESK_W, I_TOP + DESK_D, DESK_W, DESK_D, True)
 
-    # ---- island: 4 steel desks pushed together (2x2)
-    for col in range(2):
-        desk(ISLAND_X + col * DESK_W, I_TOP, DESK_W, DESK_D, False)
-    for col in range(2):
-        desk(ISLAND_X + col * DESK_W, I_TOP + DESK_D, DESK_W, DESK_D, True)
+    # flow arrows on the desk seams: 1 -> 2 -> 3 (right), 3 -> 4 (down), 4 -> 5 -> 6 (left)
+    ac = INK if night else DGRAY
+    for i in (1, 2):
+        seam = ISLAND_X + i * DESK_W
+        arrows.append(('right', seam - 2, I_TOP + 8))
+        arrows.append(('left', seam - 3, I_TOP + DESK_D + 8))
+    arrows.append(('down', COL_X[2] + 17, I_TOP + DESK_D - 3))
+    for d, x, y in arrows:
+        cv.blit(arrow_sprite(d, ac), x, y)
 
-    # PCs centred on each person's column: top row backs (screens face them), bottom row fronts
-    for cid in ('intake', 'extraction'):
+    # PCs centred on each person; top row backs, bottom row fronts (back to back across the island)
+    for cid in TOP:
         glow(SEAT_X[cid], I_TOP + 1, 8, 3)
         place_pc(cid, pc_back, SEAT_X[cid] - 8, I_TOP + DESK_D - 26, 'back (screen faces the person)')
-    for cid in ('allocation', 'matching'):
+    for cid in BOTTOM:
         glow(SEAT_X[cid], ISLAND_BOTTOM + 2, 9, 4)
         place_pc(cid, pc_front, SEAT_X[cid] - 8, ISLAND_BOTTOM - 24, 'front (screen faces the person)')
-    # 回答's PC on the island end, in 回答's row, screen facing left (toward 回答)
-    glow(ISLAND_X - 1, ry + 9, 5, 6)
-    place_pc('reply', pc_side, ISLAND_X - 1, ry - 1, 'side (screen faces 回答, to the left)')
 
-    papers['intake'] = (SEAT_X['intake'] + 12, I_TOP + 4)
-    papers['extraction'] = (SEAT_X['extraction'] + 12, I_TOP + 4)
-    papers['allocation'] = (SEAT_X['allocation'] + 12, I_TOP + DESK_D + 6)
-    papers['matching'] = (SEAT_X['matching'] - 18, I_TOP + DESK_D + 6)
-    papers['reply'] = (ISLAND_X + 1, I_TOP + DESK_D + 6)
+    # paper spots beside the PC, on the side the paper moves on to
+    for cid in TOP:
+        papers[cid] = (SEAT_X[cid] + 11, I_TOP + 3)
+    for cid in BOTTOM:
+        papers[cid] = (SEAT_X[cid] - 17, I_TOP + DESK_D + 6)
 
-    rsp, _, _ = person('reply')
-    lp['reply'] = {'visible': visible(rsp, rx, ry)}
-
+    # touches on the desks: 課長's lamp, mugs
+    cv.blit(lamp_sprite(night), SEAT_X['manager'] + 12, I_TOP + DESK_D + 2)
+    glow(SEAT_X['manager'] + 15, I_TOP + DESK_D + 6, 5, 3)
     mug = N(mug_sprite())
-    cv.blit(mug, SEAT_X['extraction'] - 18, I_TOP + 6)
-    cv.blit(mug, SEAT_X['matching'] + 12, I_TOP + DESK_D + 9)
+    cv.blit(mug, SEAT_X['intake'] - 20, I_TOP + 4)
+    cv.blit(mug, SEAT_X['reply'] + 13, I_TOP + DESK_D + 10)
 
-    # ---- bottom row (facing up): person, chair back over the hips
-    for cid in ('allocation', 'matching'):
+    # ---- bottom row: people facing up, chair backs over their hips
+    for cid in BOTTOM:
         x, y = person_position(cid)
         sp, _, _ = person(cid)
         cv.blit(chair_b, x, y + 15)
         lp[cid] = {'visible': visible(sp, x, y), 'chair_bottom': y + 15 + 16}
 
-    # ---- office touches
-    cv.blit(N(copier_sprite()), 2, 98)
-    cv.blit(N(fur('BIN')), 18, 116)
-    cv.blit(fur('SMALL_TABLE', 'SMALL_TABLE_FRONT', steel), 156, 52)
-    cv.blit(N(fur('COFFEE')), 154, 60)
-    cv.blit(N(fur('COFFEE')), 164, 62)
-    cv.blit(N(fur('PLANT')), 175, 112)
+    # ---- office touches in the side aisles
+    cv.blit(N(copier_sprite()), 2, 78)
+    cv.blit(N(fur('BIN')), 4, 104)
+    cv.blit(N(fur('PLANT')), 174, 60)
+    cv.blit(N(fur('PLANT_2')), 175, 96)
 
-    desks = {
-        'manager': [mdx, MGR_DESK_Y, MGR_DESK_W, MGR_DESK_D + 6],
-        'intake': [ISLAND_X, I_TOP, DESK_W, DESK_D],
-        'extraction': [ISLAND_X + DESK_W, I_TOP, DESK_W, DESK_D],
-        'allocation': [ISLAND_X, I_TOP + DESK_D, DESK_W, DESK_D + 6],
-        'matching': [ISLAND_X + DESK_W, I_TOP + DESK_D, DESK_W, DESK_D + 6],
-        'reply': None,
-    }
-    return dict(cv=cv, lp=lp, papers=papers, desks=desks, pcs=pcs, person_z=person_z)
+    desks = {}
+    for i, cid in enumerate(TOP):
+        desks[cid] = [ISLAND_X + i * DESK_W, I_TOP, DESK_W, DESK_D]
+    for i, cid in enumerate(BOTTOM):
+        desks[cid] = [ISLAND_X + i * DESK_W, I_TOP + DESK_D, DESK_W, DESK_D + 6]
+    return dict(cv=cv, lp=lp, papers=papers, desks=desks, pcs=pcs, person_z=person_z, arrows=arrows)
 
 
 # ================================================================ layers and export
-BW, BH, GAP, TAIL = 231, 80, 10, 24
-PAUSE = [596, 12, 160, 44]
+BW, BH, GAP = 231, 80, 10
+BUBBLE_X = [18, 268, 518]                 # three bubbles per row (left, middle, right column), 19px apart
+BADGE = 24                                # step badge (drawn by HTML) inside the bubble's top-left corner
+PAUSE = [712, 12, 44, 44]                 # the II icon button: right:12px top:12px, 44x44
 
 
 def to_image(rows, scale=S):
@@ -743,24 +738,6 @@ def split_layers(theme):
     return full, back, front
 
 
-def bubbles_for(lp):
-    out = {}
-    for cid, p in lp.items():
-        vx, vy, vw, vh = p['sprite_visible']
-        cx = vx + vw // 2
-        if cid in ('allocation', 'matching'):          # backs to us: bubble below, tail up
-            top = p['chair_bottom'] + GAP
-            edge, direction, anchor = 'top', 'up', [cx, p['chair_bottom']]
-        else:
-            top = vy - GAP - BH
-            edge, direction, anchor = 'bottom', 'down', [cx, vy]
-        x = cx + TAIL - BW if cid in ('intake', 'allocation', 'reply') else cx - TAIL
-        x = max(4, min(W * S - 4 - BW, x))
-        out[cid] = {'box': [x, top, BW, BH], 'tail': {'edge': edge, 'direction': direction, 'x': cx - x},
-                    'anchor': anchor}
-    return out
-
-
 def portrait(cid):
     layers = {}
     sp, _ = compose_character(CAST[cid], 'down', PORTRAIT_COL, layers)
@@ -780,35 +757,42 @@ def scaled_box(b):
     return [v * S for v in b]
 
 
-def build_layout():
-    scene = build_scene('day', True)
+def build_layout(scene=None):
+    """layout.json: every coordinate in CSS px of the 768x640 room."""
+    scene = scene or build_scene('day', True)
     lp, pcs, papers, desks = scene['lp'], scene['pcs'], scene['papers'], scene['desks']
+    vis = {cid: scaled_box(lp[cid]['visible']) for cid in FLOW}
+    top_y = min(vis[c][1] for c in TOP) - GAP - BH
+    bottom_y = max(lp[c]['chair_bottom'] for c in BOTTOM) * S + GAP
     people = {}
-    for cid in CREW_IDS:
+    for cid in FLOW:
         fx, fy = person_position(cid)
-        p = {'sprite_visible': scaled_box(lp[cid]['visible']),
-             'sprite_frame': [fx * S, fy * S, FRAME_W * S, FRAME_H * S]}
-        if 'chair_bottom' in lp[cid]:
-            p['chair_bottom'] = lp[cid]['chair_bottom'] * S
-        people[cid] = p
-    bub = bubbles_for(people)
-    out_people = {}
-    for cid in CREW_IDS:
-        p = people[cid]
+        vx, vy, vw, vh = vis[cid]
+        cx = vx + vw // 2
+        col = (TOP if cid in TOP else BOTTOM).index(cid)
+        bx = BUBBLE_X[col]
+        if cid in TOP:      # above the person, tail down
+            bubble = {'box': [bx, top_y, BW, BH], 'tail': {'edge': 'bottom', 'direction': 'down', 'x': cx - bx},
+                      'anchor': [cx, vy]}
+        else:               # backs to us: below the person, tail up
+            cb = lp[cid]['chair_bottom'] * S
+            bubble = {'box': [bx, bottom_y, BW, BH], 'tail': {'edge': 'top', 'direction': 'up', 'x': cx - bx},
+                      'anchor': [cx, cb]}
+        bubble['badge'] = [bx + 8, bubble['box'][1] + 8, BADGE, BADGE]
         _, pmeta = portrait(cid)
-        pc = pcs[cid]
-        out_people[cid] = {
+        people[cid] = {
+            'step': STEP[cid],
             'label': LABELS[cid],
             'place': PLACES[cid],
             'facing': FACING[cid],
-            'sprite_visible': p['sprite_visible'],
-            'sprite_frame': p['sprite_frame'],
-            'seat': {'src': f'crew-{cid}-seat.png', 'left': p['sprite_frame'][0], 'top': p['sprite_frame'][1],
-                     'width': FRAME_W * S, 'height': FRAME_H * S, 'frames': len(TYPE_FRAMES)},
+            'sprite_visible': vis[cid],
+            'sprite_frame': [fx * S, fy * S, FRAME_W * S, FRAME_H * S],
+            'seat': {'src': f'crew-{cid}-seat.png', 'left': fx * S, 'top': fy * S, 'width': FRAME_W * S,
+                     'height': FRAME_H * S, 'frames': len(TYPE_FRAMES)},
             'portrait': {'src': f'crew-{cid}-portrait.png', **pmeta},
-            'bubble': bub[cid],
-            'desk': scaled_box(desks[cid]) if desks[cid] else None,
-            'pc': {'box': scaled_box(pc['box']), 'center_x': pc['center_x'] * S, 'view': pc['view']},
+            'bubble': bubble,
+            'desk': scaled_box(desks[cid]),
+            'pc': {'box': scaled_box(pcs[cid]['box']), 'center_x': pcs[cid]['center_x'] * S, 'view': pcs[cid]['view']},
             'paper_spot': [papers[cid][0] * S, papers[cid][1] * S, 6 * S, 8 * S],
         }
     return {
@@ -819,10 +803,52 @@ def build_layout():
                    'front': {'day': 'room-front-day.png', 'night': 'room-front-night.png'}},
         'paper': {'src': 'paper.png', 'width': 6 * S, 'height': 8 * S},
         'bubble_size': [BW, BH],
-        'pause_button': {'box': PAUSE, 'css': 'right:12px; top:12px; min-height:44px (width is approximate)'},
-        'flow': ['intake', 'extraction', 'matching', 'allocation', 'reply', 'manager'],
-        'people': out_people,
+        'badge_note': 'bubble.badge: a 24x24 area inside the bubble top-left for the step number (drawn by HTML)',
+        'pause_button': {'box': PAUSE, 'css': 'right:12px; top:12px; 44x44 icon button'},
+        'flow': FLOW,
+        'flow_arrows': [{'direction': d, 'box': [x * S, y * S, (6 if d != 'down' else 5) * S,
+                                                 (5 if d != 'down' else 6) * S]} for d, x, y in scene['arrows']],
+        'people': people,
     }
+
+
+def overlaps(a, c):
+    return a[0] < c[0] + c[2] and c[0] < a[0] + a[2] and a[1] < c[1] + c[3] and c[1] < a[1] + a[3]
+
+
+def geometry_problems(lay):
+    """Bubbles, badges, arrows and paper spots stay clear of what they must not cover."""
+    problems = []
+    ppl = lay['people']
+    cw, ch = lay['canvas']['width'], lay['canvas']['height']
+    pause = lay['pause_button']['box']
+    for cid, p in ppl.items():
+        bb = p['bubble']['box']
+        if not (bb[0] >= 0 and bb[1] >= 0 and bb[0] + bb[2] <= cw and bb[1] + bb[3] <= ch):
+            problems.append(f'{cid}: bubble outside the room {bb}')
+        if overlaps(bb, pause):
+            problems.append(f'{cid}: bubble covers the pause button')
+        if not 16 <= p['bubble']['tail']['x'] <= bb[2] - 16:
+            problems.append(f'{cid}: tail x {p["bubble"]["tail"]["x"]} too close to a corner')
+        bx, by, bw, bh = p['bubble']['badge']
+        if not (bx >= bb[0] and by >= bb[1] and bx + bw <= bb[0] + bb[2] and by + bh <= bb[1] + bb[3]):
+            problems.append(f'{cid}: badge outside its bubble')
+        if p['pc']['center_x'] != p['sprite_frame'][0] + p['sprite_frame'][2] / 2:
+            problems.append(f'{cid}: PC not centred on the person')
+        for q, o in ppl.items():
+            if q != cid and overlaps(bb, o['bubble']['box']):
+                problems.append(f'{cid}: bubble overlaps the {q} bubble')
+            for k in ('sprite_visible', 'paper_spot'):
+                if overlaps(bb, o[k]):
+                    problems.append(f'{cid}: bubble covers {q}.{k}')
+            if overlaps(bb, o['pc']['box']):
+                problems.append(f'{cid}: bubble covers the {q} PC')
+            if overlaps(p['paper_spot'], o['sprite_visible']) or overlaps(p['paper_spot'], o['pc']['box']):
+                problems.append(f'{cid}: paper spot under {q}')
+        for a in lay['flow_arrows']:
+            if overlaps(a['box'], p['paper_spot']) or overlaps(a['box'], p['pc']['box']):
+                problems.append(f'arrow {a["box"]} touches the {cid} paper spot or PC')
+    return problems
 
 
 def dump_json(obj, indent=0, lead=0):
@@ -871,14 +897,13 @@ def build_app(out=OUT_APP):
 
 
 def build_preview():
-    """Rewrite the approved preview (whole room with the people, annotated copy, layout.json)."""
+    """Rewrite the approved preview: the whole room with the people, an annotated copy, layout.json."""
     from PIL import ImageFont
     os.makedirs(PREVIEW, exist_ok=True)
     rooms = {}
     for th in ('day', 'night'):
         full = build_scene(th, True)['cv']
-        rows = [[c for c in row] for row in full.px]
-        rooms[th] = to_image(rows).convert('RGB')
+        rooms[th] = to_image([list(row) for row in full.px]).convert('RGB')
         rooms[th].save(os.path.join(PREVIEW, f'room-{th}.png'), optimize=True)
     lay = build_layout()
     write_json(os.path.join(PREVIEW, 'layout.json'), lay)
@@ -904,30 +929,28 @@ def build_preview():
             d.polygon([(tx - 8, y + h - 1), (tx + 8, y + h - 1), (tx, y + h + 10)], fill=(177, 62, 83, 255))
         else:
             d.polygon([(tx - 8, y), (tx + 8, y), (tx, y - 10)], fill=(177, 62, 83, 255))
-        label((x + 8, y + 8), f'bubble: {cid}')
-        label((x + 8, y + 30), f'{x},{y} {w}x{h}', bg=(244, 244, 244, 180))
+        bx, by, bw, bh = p['bubble']['badge']
+        d.rectangle([bx, by, bx + bw - 1, by + bh - 1], fill=(59, 93, 201, 255))
+        d.text((bx + 8, by + 4), str(p['step']), font=font, fill=(244, 244, 244, 255))
+        label((x + 40, y + 10), f'bubble: {cid}')
+        label((x + 40, y + 32), f'{x},{y} {w}x{h}', bg=(244, 244, 244, 180))
         vx, vy, vw, vh = p['sprite_visible']
         d.rectangle([vx, vy, vx + vw - 1, vy + vh - 1], outline=(56, 183, 100, 255), width=2)
-        bx, by, bw, bh = p['pc']['box']
-        d.rectangle([bx, by, bx + bw - 1, by + bh - 1], outline=(65, 166, 246, 255), width=2)
-        cx = p['pc']['center_x']
-        d.line([(cx, by - 4), (cx, by + bh + 4)], fill=(65, 166, 246, 255), width=1)
+        pbx, pby, pbw, pbh = p['pc']['box']
+        d.rectangle([pbx, pby, pbx + pbw - 1, pby + pbh - 1], outline=(65, 166, 246, 255), width=2)
         px, py, pw, ph = p['paper_spot']
         d.rectangle([px, py, px + pw - 1, py + ph - 1], fill=(255, 205, 117, 200), outline=(26, 28, 44, 255), width=2)
-        label((px - 6, py + ph + 2), 'paper', bg=(255, 205, 117, 230))
-        name = {'reply': 'reply (end seat)', 'manager': 'manager (kacho)'}.get(cid, cid)
-        if cid in ('allocation', 'matching'):
-            label((vx - 20, vy + vh - 40), name, bg=(167, 240, 112, 235))
-        elif cid == 'reply':
-            label((vx - 60, vy + vh + 4), name, bg=(167, 240, 112, 235))
+        name = f"{p['step']} {cid}"
+        if p['facing'] == 'down':
+            label((vx - 4, vy - 2), name, bg=(167, 240, 112, 235))
         else:
-            label((vx - 6, vy + vh - 18), name, bg=(167, 240, 112, 235))
-    dx, dy, dw, dh = lay['people']['manager']['desk']
-    d.rectangle([dx, dy, dx + dw - 1, dy + dh - 1], outline=(59, 93, 201, 255), width=3)
-    label((dx + dw + 6, dy + 20), 'manager desk (kacho-seki)', bg=(167, 240, 112, 235))
-    x, y, w, h = PAUSE
+            label((vx - 4, vy + vh - 22), name, bg=(167, 240, 112, 235))
+    for a in lay['flow_arrows']:
+        x, y, w, h = a['box']
+        d.rectangle([x - 2, y - 2, x + w + 1, y + h + 1], outline=(177, 62, 83, 255), width=2)
+    x, y, w, h = lay['pause_button']['box']
     d.rectangle([x, y, x + w - 1, y + h - 1], fill=(26, 28, 44, 170), outline=(244, 244, 244, 255), width=2)
-    label((x + 10, y + 14), 'pause button', fill=(244, 244, 244, 255), bg=(26, 28, 44, 0))
+    label((x - 50, y + h + 4), 'pause 44x44', fill=(244, 244, 244, 255), bg=(26, 28, 44, 220))
     ann.alpha_composite(ov)
     ann.convert('RGB').save(os.path.join(PREVIEW, 'room-day-annotated.png'))
 
@@ -966,19 +989,20 @@ def check():
         lay = json.load(f)
 
     # required keys
-    for k in ('canvas', 'layers', 'paper', 'pause_button', 'bubble_size', 'flow', 'people'):
+    for k in ('canvas', 'layers', 'paper', 'pause_button', 'bubble_size', 'flow', 'flow_arrows', 'people'):
         need(k in lay, f'layout.json: missing "{k}"')
     if problems:
         return problems
     cw, ch = lay['canvas']['width'], lay['canvas']['height']
-    need((cw, ch) == (768, 624), f'canvas is {cw}x{ch}, expected 768x624')
+    need((cw, ch) == (768, 640), f'canvas is {cw}x{ch}, expected 768x640')
     need(lay['bubble_size'] == [231, 80], f"bubble_size {lay['bubble_size']}")
     need(lay['flow'] == ['intake', 'extraction', 'matching', 'allocation', 'reply', 'manager'], 'flow order')
     need(sorted(lay['people']) == sorted(CREW_IDS), f"people {sorted(lay['people'])}")
     for cid, p in lay['people'].items():
-        for k in ('label', 'facing', 'seat', 'portrait', 'sprite_visible', 'sprite_frame', 'bubble', 'pc',
+        for k in ('step', 'label', 'facing', 'seat', 'portrait', 'sprite_visible', 'sprite_frame', 'bubble', 'pc',
                   'paper_spot', 'desk'):
             need(k in p, f'{cid}: missing "{k}"')
+        need(p.get('step') == lay['flow'].index(cid) + 1, f'{cid}: step should be its place in the flow')
         if 'seat' in p:
             for k in ('src', 'left', 'top', 'width', 'height', 'frames'):
                 need(k in p['seat'], f'{cid}.seat: missing "{k}"')
@@ -987,8 +1011,9 @@ def check():
                 need(k in p['portrait'], f'{cid}.portrait: missing "{k}"')
         if 'bubble' in p:
             t = p['bubble'].get('tail', {})
-            want = 'up' if cid in ('matching', 'allocation') else 'down'
+            want = 'up' if cid in ('allocation', 'reply', 'manager') else 'down'
             need(t.get('direction') == want, f'{cid}.bubble.tail.direction should be {want}')
+            need('badge' in p['bubble'], f'{cid}.bubble: missing "badge"')
     if problems:
         return problems
 
@@ -1024,6 +1049,9 @@ def check():
         need(0 <= pt['faceLeft'] <= pt['width'] - 42 and 0 <= pt['faceTop'] <= pt['height'] - 36,
              f'{cid} face window outside the portrait')
 
+    for msg in geometry_problems(lay):
+        need(False, msg)
+
     # back + people (frame 0) + front == preview, pixel for pixel
     for th in ('day', 'night'):
         comp = images[lay['layers']['back'][th]].copy()
@@ -1048,11 +1076,12 @@ def check():
         with open(prev_lay_path, encoding='utf-8') as f:
             prev_lay = json.load(f)
         for cid, pp in prev_lay['people'].items():
-            for k in ('sprite_visible', 'sprite_frame', 'desk', 'paper_spot', 'pc'):
+            for k in ('step', 'facing', 'sprite_visible', 'sprite_frame', 'desk', 'paper_spot', 'pc', 'seat', 'portrait'):
                 need(lay['people'][cid].get(k) == pp.get(k), f'{cid}.{k} differs from the preview')
-            for k in ('box', 'anchor'):
+            for k in ('box', 'tail', 'anchor', 'badge'):
                 need(lay['people'][cid]['bubble'].get(k) == pp['bubble'].get(k), f'{cid}.bubble.{k} differs from the preview')
-        need(lay['pause_button'] == prev_lay.get('pause_button'), 'pause_button differs from the preview')
+        for k in ('canvas', 'pause_button', 'bubble_size', 'flow', 'flow_arrows', 'paper'):
+            need(lay.get(k) == prev_lay.get(k), f'{k} differs from the preview')
     return problems
 
 

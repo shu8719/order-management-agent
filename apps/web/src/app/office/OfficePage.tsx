@@ -21,8 +21,8 @@ import { TodayStats } from './TodayStats';
 import { useEffectiveDark } from './use-effective-dark';
 import { useReviewAnnouncement } from './use-review-announcement';
 
-const reviewPanelLimit = 5;
-const activityLimit = 8;
+const reviewPanelLimit = 50;
+const activityLimit = 30;
 
 /** AIオフィス (ホーム)。4 つの数字、ドット絵の部屋、確認待ちのパネル、活動ログ。 */
 export function OfficePage() {
@@ -77,14 +77,9 @@ export function OfficePage() {
             count={queue.count}
             hidden={Math.max(queue.count - reviewPanelLimit, 0)}
           />
-          <ActivityLog entries={activityEntries(activity.slice(0, activityLimit))} />
         </div>
       </div>
-      <p className="office-page-credit">
-        ドット絵素材:{' '}
-        <a href="/licenses/pixel-agents.txt">Pixel Agents（© 2026 Pablo De Lucca、MIT）</a>
-        ・Metro City by JIK-A-4（CC0）
-      </p>
+      <ActivityLog entries={activityEntries(activity.slice(0, activityLimit))} />
       <AgentOrdersDialog
         ref={dialogRef}
         agentName={agentLabels[dialogAgent].name}

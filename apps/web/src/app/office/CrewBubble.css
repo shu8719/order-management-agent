@@ -1,6 +1,6 @@
 @layer components {
   /* 部屋の中の吹き出し (231×80)。座標は --bubble-x / --bubble-y (部屋の左上から)。
-     しっぽの先の位置は --tail-x (吹き出しの左端から)。照合係・在庫係は人の下に置き、しっぽを上辺に出す (data-tail="up") */
+     しっぽの先の位置は --tail-x (吹き出しの左端から)。在庫係・回答係・課長は人の下に置き、しっぽを上辺に出す (data-tail="up") */
   .crew-bubble {
     position: absolute;
     inset-block-start: var(--bubble-y);
@@ -13,12 +13,28 @@
     box-sizing: border-box;
     inline-size: var(--bubble-width);
     padding-block: var(--s-border-width-thin);
-    padding-inline: var(--s-space-layout-xs);
+    padding-inline: var(--bubble-pad) var(--s-space-scene-bubble-end);
     border: var(--s-border-width-thick) solid var(--s-color-border-default);
     border-radius: var(--s-radius-sm);
     background-color: var(--s-color-surface-raised);
     box-shadow: var(--s-shadow-hard-sm);
     color: var(--s-color-text-primary);
+
+    /* 部屋では、番号の札のぶん、係名の行を右へずらす (ひとことは番号の札の下から始まる)。
+       札の右端 (badge-x + size) から、本文の左端 (外枠 + 余白) を引いた分 (係名の字の左の余白が間になる)。カードでは 0 */
+    --step-indent: calc(
+      var(--badge-x) + var(--badge-size) + var(--s-space-scene-tag) - var(--s-border-width-thick) -
+        var(--bubble-pad)
+    );
+
+    /* 部屋の中は、字・行の高さ・余白を画面の幅に関わらず固定する (カードでは下の @container で流動の token に戻す) */
+    --head-min: calc(
+      var(--badge-y) + var(--badge-size) - var(--s-border-width-thick) - var(--s-border-width-thin)
+    );
+    --bubble-pad: var(--s-space-scene-bubble);
+    --bubble-fs: var(--s-font-size-scene-bubble);
+    --bubble-lh: var(--s-line-height-scene-bubble);
+    --bubble-gap: var(--s-space-scene-bubble-gap);
 
     &:hover {
       background-color: var(--s-color-primary-soft);
@@ -41,6 +57,44 @@
     }
   }
 
+  /* 番号 (1〜6)。部屋では吹き出しの左上の layout.json の badge の位置 (--badge-x/y、吹き出しの外枠から)。
+     色だけに頼らず数字で示す。濃紺の面に白抜き (どの吹き出しの色の上でも、昼夜とも読める) */
+  .crew-step {
+    position: absolute;
+    inset-block-start: calc(var(--badge-y) - var(--s-border-width-thick));
+    inset-inline-start: calc(var(--badge-x) - var(--s-border-width-thick));
+    z-index: 1;
+    display: grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: var(--badge-size);
+    block-size: var(--badge-size);
+    border-radius: var(--s-radius-xs);
+    background-color: var(--s-color-outline);
+    color: var(--s-color-text-inverse);
+    font-family: var(--s-font-family-display);
+
+    /* 部屋では固定の字 (枠が固定の 24px)。カードの @container で流動の token に戻る */
+    font-size: var(--bubble-fs);
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--s-font-weight-extrabold);
+    line-height: var(--s-line-height-none);
+    pointer-events: none;
+  }
+
+  /* 部屋の中の状態のチップは、番号の札のぶん狭くなった係名の行に「課長（あなた）」と並べて入れるため、
+     アイコンと文字の間・左右の余白を詰める (アイコンも文字も出す)。折り返しは安全弁として残す */
+  @container room (width >= 768px) {
+    .crew-bubble .state-chip {
+      flex: none;
+      font-size: var(--s-font-size-scene-bubble-chip);
+      line-height: var(--bubble-lh);
+      gap: var(--s-space-scene-tag-compact);
+      padding-inline: var(--s-space-scene-tag-compact);
+    }
+  }
+
   .crew-avatar {
     display: none;
     flex: none;
@@ -55,10 +109,14 @@
 
   .crew-head {
     display: flex;
-    column-gap: var(--s-space-layout-3xs);
+    column-gap: 0;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    padding-inline-start: var(--step-indent);
+
+    /* 行の高さが低くても、ひとことは番号の札の下から始める */
+    min-block-size: var(--head-min);
   }
 
   /* 係名のボタン。当たりを吹き出し全体へ広げる */
@@ -69,8 +127,9 @@
     color: inherit;
     font: inherit;
     font-family: var(--s-font-family-display);
-    font-size: var(--s-font-size-sm);
+    font-size: var(--bubble-fs);
     font-weight: var(--s-font-weight-bold);
+    line-height: var(--bubble-lh);
     text-align: start;
     white-space: nowrap;
     cursor: pointer;
@@ -101,9 +160,9 @@
 
   .crew-text,
   .crew-others {
-    margin-block: var(--s-space-layout-3xs) 0;
-    font-size: var(--s-font-size-sm);
-    line-height: var(--s-line-height-snug);
+    margin-block: var(--bubble-gap) 0;
+    font-size: var(--bubble-fs);
+    line-height: var(--bubble-lh);
 
     @supports (word-break: auto-phrase) {
       word-break: auto-phrase;
@@ -167,6 +226,13 @@
       inset: auto;
       inline-size: auto;
       block-size: auto;
+      padding-inline: var(--s-space-layout-xs);
+      --step-indent: 0px;
+      --head-min: 0px;
+      --bubble-pad: var(--s-space-layout-xs);
+      --bubble-fs: var(--s-font-size-sm);
+      --bubble-lh: var(--s-line-height-snug);
+      --bubble-gap: var(--s-space-layout-3xs);
     }
 
     .crew-body {
@@ -175,6 +241,12 @@
 
     .crew-avatar {
       display: block;
+    }
+
+    /* カードでは番号を顔の左に並べる (位置指定しない)。ずらしも要らない */
+    .crew-step {
+      position: static;
+      align-self: flex-start;
     }
 
     .crew-text,
