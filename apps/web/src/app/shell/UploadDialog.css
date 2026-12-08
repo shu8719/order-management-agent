@@ -4,14 +4,29 @@
     font-size: var(--s-font-size-sm);
   }
 
-  .upload-dialog-field {
+  /* ファイル選択の欄。ドロップも受ける */
+  .upload-drop-zone {
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-3xs);
+    padding: var(--s-space-layout-sm);
+    border: var(--s-border-width-thick) dashed var(--s-color-border-default);
+    border-radius: var(--s-radius-lg);
 
     & label {
       font-weight: var(--s-font-weight-bold);
     }
+
+    /* ドラッグ中は枠を実線・主色にする (背景は変えず、中の文字のコントラストを保つ) */
+    &[data-dragging] {
+      border-style: solid;
+      border-color: var(--s-color-primary);
+    }
+  }
+
+  .upload-drop-zone-hint {
+    color: var(--s-color-text-secondary);
+    font-size: var(--s-font-size-sm);
   }
 
   .upload-dialog-error {
@@ -26,12 +41,19 @@
     font-weight: var(--s-font-weight-bold);
   }
 
+  /* 行が増えたら一覧の中でスクロールし、ダイアログが縦に伸びすぎないようにする */
   .upload-batch-list {
     display: flex;
     flex-direction: column;
     gap: var(--s-space-layout-3xs);
+    max-block-size: min(16rem, 40svb);
     margin: 0;
     padding: 0;
+
+    /* 論理プロパティ (overflow-block) が使えない古いブラウザ向け。縦書きにはしないので overflow-y で同じ */
+    /* stylelint-disable-next-line logical-css/require-logical-properties -- overflow-block の代わり (フォールバック) */
+    overflow-y: auto;
+    overflow-block: auto;
     list-style: none;
   }
 

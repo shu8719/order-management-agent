@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderApp } from '../../test/render-app';
 import { ForbiddenError, type DocumentUploadResponse } from '../shared/data/data-source';
@@ -246,6 +246,15 @@ describe('注文書のアップロード', () => {
     expect(summary.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
     expect(dialog.getByRole('list').closest('[aria-live]')).toBeNull();
   });
+
+  it('スクロールする一覧は名前を持ち、キーボードで届く', async () => {
+    const { user, dialog } = await openUpload();
+    await user.upload(dialog.getByLabelText('注文書のファイル'), [pdf('a.pdf', 1)]);
+    expect(dialog.getByRole('list', { name: '送るファイルの一覧' })).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
+  });
   describe('送信中', () => {
     async function startHeld(count = 3) {
       const opened = await openUpload();
@@ -294,9 +303,11 @@ describe('注文書のアップロード', () => {
       const cancel = new Event('cancel', { cancelable: true });
       element.dispatchEvent(cancel);
       expect(cancel.defaultPrevented).toBe(true);
+      expect(element).toHaveAttribute('closedby', 'none');
       await finishFirst();
       expect(await dialog.findByText(/^2件中 2件受付/)).toBeInTheDocument();
       expect(dialog.getByRole('button', { name: '閉じる' })).toBeEnabled();
+      expect(element).toHaveAttribute('closedby', 'closerequest');
     });
 
     it('閉じられてから届いた結果は、次に開いたダイアログに出ず、残りも送らない', async () => {
@@ -312,6 +323,39 @@ describe('注文書のアップロード', () => {
       expect(reopened.queryByRole('list')).not.toBeInTheDocument();
       expect(reopened.queryByText(/件受付/)).not.toBeInTheDocument();
       expect(upload).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe('ドロップ', () => {
+    const zoneName = '注文書のファイル（ドロップでも追加できます）';
+
+    it('ファイル選択の欄にファイルをドロップすると、選んだときと同じく一覧に入る', async () => {
+      const { dialog } = await openUpload();
+      fireEvent.drop(dialog.getByRole('group', { name: zoneName }), {
+        dataTransfer: { files: [pdf('a.pdf', 1), pdf('b.pdf', 2)] },
+      });
+      const items = rows(dialog);
+      expect(items).toHaveLength(2);
+      expect(items[0]).toHaveTextContent('a.pdf');
+      expect(items[1]).toHaveTextContent('待機中');
+    });
+
+    it('送信中のドロップは無視する', async () => {
+      const { user, dialog, dataSource } = await openUpload();
+      const first = deferred<DocumentUploadResponse>();
+      const real = dataSource.uploadDocument;
+      vi.spyOn(dataSource, 'uploadDocument')
+        .mockImplementationOnce(() => first.promise)
+        .mockImplementation(real);
+      await user.upload(dialog.getByLabelText('注文書のファイル'), pdf('a.pdf', 1));
+      await user.click(dialog.getByRole('button', { name: '送信' }));
+      await dialog.findByText('送信中…');
+      fireEvent.drop(dialog.getByRole('group', { name: zoneName }), {
+        dataTransfer: { files: [pdf('x.pdf', 9)] },
+      });
+      expect(rows(dialog)).toHaveLength(1);
+      expect(rows(dialog)[0]).toHaveTextContent('a.pdf');
+      first.resolve(await real(pdf('a.pdf', 1)));
+      expect(await dialog.findByText(/^1件中 1件受付/)).toBeInTheDocument();
     });
   });
 });

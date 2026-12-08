@@ -3,6 +3,7 @@ import { useDataSource } from '../shared/data/data-source-context';
 import { uploadAccept } from '../shared/domain/upload';
 import { maxBatchFiles } from '../shared/domain/upload-batch';
 import { UploadBatchList } from './UploadBatchList';
+import { UploadDropZone } from './UploadDropZone';
 import { useUploadBatch, type SelectionError } from './useUploadBatch';
 import './UploadDialog.css';
 
@@ -16,6 +17,11 @@ function selectionErrorMessage(error: SelectionError): string {
   return error.kind === 'missing'
     ? 'ファイルを選んでください'
     : `一度に送れるのは ${maxBatchFiles} 件までです（${error.count} 件選ばれています）`;
+}
+
+/** 送信中は開発側だけが閉じられる (Esc・戻るで閉じない)。closedby 未対応のブラウザは onCancel で止める */
+function closedByWhile(sending: boolean) {
+  return sending ? 'none' : 'closerequest';
 }
 
 /**
@@ -41,6 +47,7 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
       ref={ref}
       className="modal-dialog"
       aria-labelledby={titleId}
+      closedby={closedByWhile(batch.sending)}
       onCancel={(event) => {
         // 送信中は Esc で閉じさせない (止めるときは「中止」)
         if (batch.sending) event.preventDefault();
@@ -54,7 +61,7 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
         <p className="upload-dialog-note">
           PDF・PNG・JPEG・TIFF、1 ファイル 20MB・30 ページまで、一度に {maxBatchFiles} 件まで
         </p>
-        <div className="upload-dialog-field">
+        <UploadDropZone disabled={batch.sending} onFiles={batch.select}>
           <label htmlFor={inputId}>注文書のファイル</label>
           <input
             id={inputId}
@@ -66,7 +73,7 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
             aria-describedby={selectionError ? errorId : undefined}
             onChange={(event) => batch.select(event.currentTarget.files)}
           />
-        </div>
+        </UploadDropZone>
         <UploadBatchList items={batch.items} onNavigate={onClose} />
         <div aria-live="polite">
           {selectionError && (

@@ -36,7 +36,8 @@ function isProblem(status: BatchItemStatus): boolean {
 export function UploadBatchList({ items, onNavigate }: UploadBatchListProps) {
   if (items.length === 0) return null;
   return (
-    <ol className="upload-batch-list">
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- スクロールする一覧は、キーボードで届くよう tabindex=0 が要る (axe: scrollable-region-focusable)
+    <ol className="upload-batch-list" aria-label="送るファイルの一覧" tabIndex={0}>
       {items.map(({ id, file, status }) => (
         <li key={id} className="upload-batch-item">
           <span className="upload-batch-name">{file.name}</span>
