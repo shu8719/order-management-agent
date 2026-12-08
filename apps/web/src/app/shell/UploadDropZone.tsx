@@ -15,9 +15,12 @@ export function UploadDropZone({ disabled, onFiles, children }: UploadDropZonePr
   const [dragging, setDragging] = useState(false);
 
   function handleDragOver(event: DragEvent<HTMLDivElement>) {
-    if (disabled) return;
-    // 既定の動き (ファイルをページとして開く) を止めて、ドロップを受ける
+    // 既定の動き (ファイルをページとして開き、アプリを離れる) は送信中も止める
     event.preventDefault();
+    if (disabled) {
+      event.dataTransfer.dropEffect = 'none';
+      return;
+    }
     setDragging(true);
   }
 

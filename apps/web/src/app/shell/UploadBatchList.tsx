@@ -5,6 +5,8 @@ import { uploadRejectMessages } from '../shared/ui/order-labels';
 
 interface UploadBatchListProps {
   items: readonly BatchItem[];
+  /** 重複の行を確認画面へのリンクにするか。送信中はリンクにしない (閉じると残りが送られなくなる) */
+  linksEnabled: boolean;
   /** 重複の行のリンクを押したとき (ダイアログを閉じる) */
   onNavigate: () => void;
 }
@@ -32,8 +34,24 @@ function isProblem(status: BatchItemStatus): boolean {
   return status.kind === 'rejected' || status.kind === 'forbidden' || status.kind === 'failed';
 }
 
+interface DuplicateTargetProps {
+  status: StatusOf<'duplicate'>;
+  linkEnabled: boolean;
+  onNavigate: () => void;
+}
+
+/** 重複の行の、すでに受信した注文。送信中は番号だけを出す */
+function DuplicateTarget({ status, linkEnabled, onNavigate }: DuplicateTargetProps) {
+  if (!linkEnabled) return <span>#{status.receiptNo}</span>;
+  return (
+    <Link to={`/orders/${status.orderId}/review`} onClick={onNavigate}>
+      #{status.receiptNo} の確認画面へ
+    </Link>
+  );
+}
+
 /** まとめて送るファイルの一覧。1 行 = ファイル名と、その状態の文。空なら出さない */
-export function UploadBatchList({ items, onNavigate }: UploadBatchListProps) {
+export function UploadBatchList({ items, linksEnabled, onNavigate }: UploadBatchListProps) {
   if (items.length === 0) return null;
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- スクロールする一覧は、キーボードで届くよう tabindex=0 が要る (axe: scrollable-region-focusable)
@@ -44,9 +62,7 @@ export function UploadBatchList({ items, onNavigate }: UploadBatchListProps) {
           <span className="upload-batch-status" data-problem={isProblem(status) || undefined}>
             <span>{messageOf(status)}</span>
             {status.kind === 'duplicate' && (
-              <Link to={`/orders/${status.orderId}/review`} onClick={onNavigate}>
-                #{status.receiptNo} の確認画面へ
-              </Link>
+              <DuplicateTarget status={status} linkEnabled={linksEnabled} onNavigate={onNavigate} />
             )}
           </span>
         </li>

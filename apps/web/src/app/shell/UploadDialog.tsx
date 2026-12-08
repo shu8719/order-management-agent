@@ -1,4 +1,4 @@
-import { useId, type Ref, type SubmitEvent } from 'react';
+import { useId, useRef, type Ref, type SubmitEvent } from 'react';
 import { useDataSource } from '../shared/data/data-source-context';
 import { uploadAccept } from '../shared/domain/upload';
 import { maxBatchFiles } from '../shared/domain/upload-batch';
@@ -36,10 +36,26 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
   const errorId = useId();
   const batch = useUploadBatch((file) => dataSource.uploadDocument(file));
   const { selectionError } = batch;
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // 入力欄を空にする。同じファイルを選び直したときにも change が起き、送り直せるように
+  function clearInput() {
+    if (inputRef.current) inputRef.current.value = '';
+  }
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    void batch.submit();
+    void batch.submit().then(clearInput);
+  }
+
+  function handleClose() {
+    batch.reset();
+    clearInput();
+  }
+
+  function handleDroppedFiles(files: FileList) {
+    batch.select(files);
+    clearInput();
   }
 
   return (
@@ -52,7 +68,7 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
         // 送信中は Esc で閉じさせない (止めるときは「中止」)
         if (batch.sending) event.preventDefault();
       }}
-      onClose={batch.reset}
+      onClose={handleClose}
     >
       <form className="modal-dialog-body" onSubmit={handleSubmit}>
         <h2 id={titleId} className="modal-dialog-title">
@@ -61,9 +77,10 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
         <p className="upload-dialog-note">
           PDF・PNG・JPEG・TIFF、1 ファイル 20MB・30 ページまで、一度に {maxBatchFiles} 件まで
         </p>
-        <UploadDropZone disabled={batch.sending} onFiles={batch.select}>
+        <UploadDropZone disabled={batch.sending} onFiles={handleDroppedFiles}>
           <label htmlFor={inputId}>注文書のファイル</label>
           <input
+            ref={inputRef}
             id={inputId}
             type="file"
             multiple
@@ -74,7 +91,7 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
             onChange={(event) => batch.select(event.currentTarget.files)}
           />
         </UploadDropZone>
-        <UploadBatchList items={batch.items} onNavigate={onClose} />
+        <UploadBatchList items={batch.items} linksEnabled={!batch.sending} onNavigate={onClose} />
         <div aria-live="polite">
           {selectionError && (
             <p id={errorId} className="upload-dialog-error">

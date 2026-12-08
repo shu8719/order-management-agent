@@ -358,4 +358,71 @@ describe('注文書のアップロード', () => {
       expect(await dialog.findByText(/^1件中 1件受付/)).toBeInTheDocument();
     });
   });
+  describe('レビューの指摘', () => {
+    it('送信中は重複の行をリンクにせず (閉じて残りが送られなくなるため)、送り終えたらリンクにする', async () => {
+      const { user, dialog, dataSource } = await openUpload();
+      const third = deferred<DocumentUploadResponse>();
+      const real = dataSource.uploadDocument;
+      vi.spyOn(dataSource, 'uploadDocument')
+        .mockImplementationOnce(real)
+        .mockImplementationOnce(real)
+        .mockImplementationOnce(() => third.promise)
+        .mockImplementation(real);
+      await user.upload(dialog.getByLabelText('注文書のファイル'), [pdf(), pdf(), pdf('c.pdf', 3)]);
+      await user.click(dialog.getByRole('button', { name: '送信' }));
+      await dialog.findByText('送信中…');
+      const second = rows(dialog)[1];
+      expect(second).toHaveTextContent('この注文書はすでに受信しています');
+      expect(within(second).queryByRole('link')).not.toBeInTheDocument();
+      third.resolve(await real(pdf('c.pdf', 3)));
+      await dialog.findByText(/^3件中 2件受付、1件重複/);
+      expect(
+        within(rows(dialog)[1]).getByRole('link', { name: /の確認画面へ$/ }),
+      ).toBeInTheDocument();
+    });
+
+    it('送信中もドロップ領域の dragover は既定の動き (ファイルを開く) を止める', async () => {
+      const { user, dialog, dataSource } = await openUpload();
+      const first = deferred<DocumentUploadResponse>();
+      vi.spyOn(dataSource, 'uploadDocument').mockImplementationOnce(() => first.promise);
+      await user.upload(dialog.getByLabelText('注文書のファイル'), pdf('a.pdf', 1));
+      await user.click(dialog.getByRole('button', { name: '送信' }));
+      await dialog.findByText('送信中…');
+      const zone = dialog.getByRole('group', {
+        name: '注文書のファイル（ドロップでも追加できます）',
+      });
+      // fireEvent は preventDefault されたら false を返す
+      expect(fireEvent.dragOver(zone, { dataTransfer: { files: [], dropEffect: 'copy' } })).toBe(
+        false,
+      );
+      expect(fireEvent.drop(zone, { dataTransfer: { files: [pdf('x.pdf', 9)] } })).toBe(false);
+    });
+
+    it('送り終えたら入力欄を空にし、同じファイルを選び直して送り直せる', async () => {
+      const { user, dialog, dataSource } = await openUpload();
+      const real = dataSource.uploadDocument;
+      vi.spyOn(dataSource, 'uploadDocument')
+        .mockRejectedValueOnce(new Error('network'))
+        .mockImplementation(real);
+      const input = dialog.getByLabelText<HTMLInputElement>('注文書のファイル');
+      const file = pdf('a.pdf', 1);
+      await user.upload(input, file);
+      await user.click(dialog.getByRole('button', { name: '送信' }));
+      await dialog.findByText('1件中 0件受付、0件重複、1件送れず');
+      expect(input.files).toHaveLength(0);
+      await user.upload(input, file);
+      await user.click(dialog.getByRole('button', { name: '送信' }));
+      expect(await dialog.findByText('1件中 1件受付、0件重複、0件送れず')).toBeInTheDocument();
+    });
+
+    it('閉じて開き直すと入力欄も空', async () => {
+      const { user, dialog } = await openUpload();
+      const input = dialog.getByLabelText<HTMLInputElement>('注文書のファイル');
+      await user.upload(input, pdf('a.pdf', 1));
+      await user.click(dialog.getByRole('button', { name: '閉じる' }));
+      const banner = screen.getByRole('banner');
+      await user.click(within(banner).getByRole('button', { name: '注文書をアップロード' }));
+      expect(input.files).toHaveLength(0);
+    });
+  });
 });
