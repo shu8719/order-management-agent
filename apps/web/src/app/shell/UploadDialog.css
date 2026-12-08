@@ -25,4 +25,36 @@
     gap: var(--s-space-layout-2xs);
     font-weight: var(--s-font-weight-bold);
   }
+
+  .upload-batch-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-space-layout-3xs);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .upload-batch-item {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-space-layout-3xs) var(--s-space-layout-2xs);
+    justify-content: space-between;
+  }
+
+  .upload-batch-name {
+    overflow-wrap: anywhere;
+  }
+
+  .upload-batch-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-space-layout-2xs);
+    color: var(--s-color-text-secondary);
+
+    &[data-problem] {
+      color: var(--s-color-danger-text);
+      font-weight: var(--s-font-weight-bold);
+    }
+  }
 }

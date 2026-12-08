@@ -1,12 +1,21 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderApp } from '../../test/render-app';
-import { ForbiddenError } from '../shared/data/data-source';
+import { ForbiddenError, type DocumentUploadResponse } from '../shared/data/data-source';
 import { createFixtureDataSource } from '../shared/data/fixture-data-source';
 import { maxUploadBytes } from '../shared/domain/upload';
 
 function pdf(name = 'order.pdf', size = 100) {
   return new File([new Uint8Array(size)], name, { type: 'application/pdf' });
+}
+
+/** 外から解決できる Promise (送信中の状態を作るため) */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
 }
 
 async function openUpload(role: 'approver' | 'admin' = 'approver') {
@@ -17,6 +26,10 @@ async function openUpload(role: 'approver' | 'admin' = 'approver') {
   await user.click(within(banner).getByRole('button', { name: '注文書をアップロード' }));
   const dialog = within(await screen.findByRole('dialog', { name: '注文書をアップロード' }));
   return { user, dialog, dataSource, ...result };
+}
+
+function rows(dialog: ReturnType<typeof within>) {
+  return within(dialog.getByRole('list')).getAllByRole('listitem');
 }
 
 describe('注文書のアップロード', () => {
@@ -36,23 +49,142 @@ describe('注文書のアップロード', () => {
       await user.upload(dialog.getByLabelText('注文書のファイル'), pdf());
       await user.click(dialog.getByRole('button', { name: '送信' }));
       expect(upload).toHaveBeenCalledOnce();
-      expect(await dialog.findByText(/^注文書を受け付けました（#\d+）$/)).toBeInTheDocument();
+      expect(await dialog.findByText(/^受け付けました（#\d+）$/)).toBeInTheDocument();
     },
   );
 
-  it('役割が足りず断られたら (403)、「この操作の権限がありません」と出す', async () => {
+  it('複数のファイルを選んで送ると、選んだ順に 1 枚ずつ送り、行ごとに結果とまとめを出す', async () => {
     const { user, dialog, dataSource } = await openUpload();
-    vi.spyOn(dataSource, 'uploadDocument').mockRejectedValue(new ForbiddenError());
-    await user.upload(dialog.getByLabelText('注文書のファイル'), pdf());
+    const upload = vi.spyOn(dataSource, 'uploadDocument');
+    await user.upload(dialog.getByLabelText('注文書のファイル'), [
+      pdf('a.pdf', 1),
+      pdf('b.pdf', 2),
+      pdf('c.pdf', 3),
+    ]);
     await user.click(dialog.getByRole('button', { name: '送信' }));
-    expect(await dialog.findByText('この操作の権限がありません')).toBeInTheDocument();
+    expect(await dialog.findByText('3件中 3件受付、0件重複、0件送れず')).toBeInTheDocument();
+    expect(upload.mock.calls.map(([file]) => file.name)).toEqual(['a.pdf', 'b.pdf', 'c.pdf']);
+    const items = rows(dialog);
+    expect(items).toHaveLength(3);
+    items.forEach((row, index) => {
+      expect(row).toHaveTextContent(['a.pdf', 'b.pdf', 'c.pdf'][index]);
+      expect(row).toHaveTextContent(/受け付けました（#\d+）/);
+    });
+  });
+
+  it('1 枚目を送り終えるまで 2 枚目を送らない', async () => {
+    const { user, dialog, dataSource } = await openUpload();
+    const first = deferred<DocumentUploadResponse>();
+    const real = dataSource.uploadDocument;
+    const upload = vi
+      .spyOn(dataSource, 'uploadDocument')
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementation(real);
+    await user.upload(dialog.getByLabelText('注文書のファイル'), [
+      pdf('a.pdf', 1),
+      pdf('b.pdf', 2),
+    ]);
+    await user.click(dialog.getByRole('button', { name: '送信' }));
+    expect(await dialog.findByText('送信中…')).toBeInTheDocument();
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(rows(dialog)[1]).toHaveTextContent('待機中');
+    first.resolve(await real(pdf('a.pdf', 1)));
+    expect(await dialog.findByText(/^2件中 2件受付/)).toBeInTheDocument();
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  it('選んだ直後は各行が「待機中」、だめなファイルはその場で理由を出し、送らない', async () => {
+    const { user, dialog, dataSource } = await openUpload();
+    const upload = vi.spyOn(dataSource, 'uploadDocument');
+    await user.upload(dialog.getByLabelText('注文書のファイル'), [
+      pdf('a.pdf'),
+      new File(['x'], 'b.docx', { type: 'application/msword' }),
+    ]);
+    const [a, b] = rows(dialog);
+    expect(a).toHaveTextContent('待機中');
+    expect(b).toHaveTextContent(
+      'この形式のファイルは受け付けられません。PDF・PNG・JPEG・TIFF を選んでください',
+    );
+    await user.click(dialog.getByRole('button', { name: '送信' }));
+    expect(await dialog.findByText('2件中 1件受付、0件重複、1件送れず')).toBeInTheDocument();
+    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it('51 件選ぶと 1 枚も送らず、上限の文を出す', async () => {
+    const { user, dialog, dataSource } = await openUpload();
+    const upload = vi.spyOn(dataSource, 'uploadDocument');
+    const input = dialog.getByLabelText('注文書のファイル');
+    await user.upload(
+      input,
+      Array.from({ length: 51 }, (_, i) => pdf(`o${i}.pdf`, i + 1)),
+    );
+    expect(
+      dialog.getByText('一度に送れるのは 50 件までです（51 件選ばれています）'),
+    ).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    await user.click(dialog.getByRole('button', { name: '送信' }));
+    expect(upload).not.toHaveBeenCalled();
+    expect(dialog.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('何も選ばずに送信すると「ファイルを選んでください」', async () => {
+    const { user, dialog, dataSource } = await openUpload();
+    const upload = vi.spyOn(dataSource, 'uploadDocument');
+    await user.click(dialog.getByRole('button', { name: '送信' }));
+    expect(dialog.getByText('ファイルを選んでください')).toBeInTheDocument();
+    expect(dialog.getByLabelText('注文書のファイル')).toHaveAttribute('aria-invalid', 'true');
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('役割が足りず断られたら (403)、その行に「この操作の権限がありません」、残りは送らず「送っていません」', async () => {
+    const { user, dialog, dataSource } = await openUpload();
+    const real = dataSource.uploadDocument;
+    const upload = vi
+      .spyOn(dataSource, 'uploadDocument')
+      .mockImplementationOnce(real)
+      .mockRejectedValueOnce(new ForbiddenError())
+      .mockImplementation(real);
+    await user.upload(dialog.getByLabelText('注文書のファイル'), [
+      pdf('a.pdf', 1),
+      pdf('b.pdf', 2),
+      pdf('c.pdf', 3),
+    ]);
+    await user.click(dialog.getByRole('button', { name: '送信' }));
+    expect(
+      await dialog.findByText('3件中 1件受付、0件重複、1件送れず、1件未送信'),
+    ).toBeInTheDocument();
+    expect(upload).toHaveBeenCalledTimes(2);
+    const [, b, c] = rows(dialog);
+    expect(b).toHaveTextContent('この操作の権限がありません');
+    expect(c).toHaveTextContent('送っていません');
+  });
+
+  it('途中の 1 枚が理由不明のエラーでも、その行だけ「送れませんでした」にして残りを送る', async () => {
+    const { user, dialog, dataSource } = await openUpload();
+    const real = dataSource.uploadDocument;
+    const upload = vi
+      .spyOn(dataSource, 'uploadDocument')
+      .mockRejectedValueOnce(new Error('network'))
+      .mockImplementation(real);
+    await user.upload(dialog.getByLabelText('注文書のファイル'), [
+      pdf('a.pdf', 1),
+      pdf('b.pdf', 2),
+    ]);
+    await user.click(dialog.getByRole('button', { name: '送信' }));
+    expect(await dialog.findByText('2件中 1件受付、0件重複、1件送れず')).toBeInTheDocument();
+    expect(upload).toHaveBeenCalledTimes(2);
+    const [a, b] = rows(dialog);
+    expect(a).toHaveTextContent('送れませんでした。通信を確かめてください');
+    expect(b).toHaveTextContent(/受け付けました（#\d+）/);
   });
 
   it('種類違いは送らずに知らせる', async () => {
     const { user, dialog, dataSource } = await openUpload();
     const upload = vi.spyOn(dataSource, 'uploadDocument');
-    const input = dialog.getByLabelText('注文書のファイル');
-    await user.upload(input, new File(['x'], 'order.docx', { type: 'application/msword' }));
+    await user.upload(
+      dialog.getByLabelText('注文書のファイル'),
+      new File(['x'], 'order.docx', { type: 'application/msword' }),
+    );
     await user.click(dialog.getByRole('button', { name: '送信' }));
     expect(upload).not.toHaveBeenCalled();
     expect(
@@ -60,7 +192,6 @@ describe('注文書のアップロード', () => {
         'この形式のファイルは受け付けられません。PDF・PNG・JPEG・TIFF を選んでください',
       ),
     ).toBeInTheDocument();
-    expect(input).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('20MB を超えるファイルは送らずに知らせる', async () => {
@@ -81,17 +212,38 @@ describe('注文書のアップロード', () => {
     expect(await dialog.findByText('ページ数が 30 ページを超えています')).toBeInTheDocument();
   });
 
-  it('同じ注文書は「この注文書はすでに受信しています」と既存の注文の確認画面へのリンクを出す', async () => {
+  it('同じファイルを 2 つ入れると、2 つ目は「この注文書はすでに受信しています」と確認画面へのリンクを出す', async () => {
     const { user, dialog, router } = await openUpload();
-    const input = dialog.getByLabelText('注文書のファイル');
-    await user.upload(input, pdf());
+    await user.upload(dialog.getByLabelText('注文書のファイル'), [pdf(), pdf()]);
     await user.click(dialog.getByRole('button', { name: '送信' }));
-    const accepted = await dialog.findByText(/^注文書を受け付けました/);
-    const receiptNo = /#(\d+)/.exec(accepted.textContent ?? '')?.[1];
-    await user.upload(input, pdf());
-    await user.click(dialog.getByRole('button', { name: '送信' }));
-    expect(await dialog.findByText('この注文書はすでに受信しています')).toBeInTheDocument();
-    await user.click(dialog.getByRole('link', { name: new RegExp(`#${receiptNo}`) }));
+    expect(await dialog.findByText('2件中 1件受付、1件重複、0件送れず')).toBeInTheDocument();
+    const [first, second] = rows(dialog);
+    const receiptNo = /#(\d+)/.exec(first.textContent ?? '')?.[1];
+    expect(second).toHaveTextContent('この注文書はすでに受信しています');
+    await user.click(within(second).getByRole('link', { name: `#${receiptNo} の確認画面へ` }));
     expect(router.state.location.pathname).toBe(`/orders/upload-${receiptNo}/review`);
+  });
+
+  it('送り終わってから選び直すと、前の一覧とまとめが消える', async () => {
+    const { user, dialog } = await openUpload();
+    const input = dialog.getByLabelText('注文書のファイル');
+    await user.upload(input, [pdf('a.pdf', 1), pdf('b.pdf', 2)]);
+    await user.click(dialog.getByRole('button', { name: '送信' }));
+    expect(await dialog.findByText(/^2件中 2件受付/)).toBeInTheDocument();
+    await user.upload(input, pdf('c.pdf', 3));
+    expect(dialog.queryByText(/^2件中/)).not.toBeInTheDocument();
+    const items = rows(dialog);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent('c.pdf');
+    expect(items[0]).toHaveTextContent('待機中');
+  });
+
+  it('まとめだけが aria-live の中にあり、一覧は live でない', async () => {
+    const { user, dialog } = await openUpload();
+    await user.upload(dialog.getByLabelText('注文書のファイル'), [pdf('a.pdf', 1)]);
+    await user.click(dialog.getByRole('button', { name: '送信' }));
+    const summary = await dialog.findByText('1件中 1件受付、0件重複、0件送れず');
+    expect(summary.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
+    expect(dialog.getByRole('list').closest('[aria-live]')).toBeNull();
   });
 });
