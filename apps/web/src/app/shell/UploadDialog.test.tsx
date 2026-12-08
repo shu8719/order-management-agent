@@ -246,4 +246,72 @@ describe('注文書のアップロード', () => {
     expect(summary.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
     expect(dialog.getByRole('list').closest('[aria-live]')).toBeNull();
   });
+  describe('送信中', () => {
+    async function startHeld(count = 3) {
+      const opened = await openUpload();
+      const { user, dialog, dataSource } = opened;
+      const first = deferred<DocumentUploadResponse>();
+      const real = dataSource.uploadDocument;
+      const upload = vi
+        .spyOn(dataSource, 'uploadDocument')
+        .mockImplementationOnce(() => first.promise)
+        .mockImplementation(real);
+      const files = Array.from({ length: count }, (_, i) => pdf(`f${i}.pdf`, i + 1));
+      await user.upload(dialog.getByLabelText('注文書のファイル'), files);
+      await user.click(dialog.getByRole('button', { name: '送信' }));
+      await dialog.findByText('送信中…');
+      const finishFirst = async () => first.resolve(await real(files[0]));
+      return { ...opened, upload, finishFirst };
+    }
+
+    it('送信中でないときは「中止」を出さない', async () => {
+      const { user, dialog } = await openUpload();
+      expect(dialog.queryByRole('button', { name: '中止' })).not.toBeInTheDocument();
+      await user.upload(dialog.getByLabelText('注文書のファイル'), pdf());
+      await user.click(dialog.getByRole('button', { name: '送信' }));
+      await dialog.findByText(/^1件中 1件受付/);
+      expect(dialog.queryByRole('button', { name: '中止' })).not.toBeInTheDocument();
+    });
+
+    it('「中止」を押すと、今の 1 枚は終わるまで待ち、残りは「送っていません」になる', async () => {
+      const { user, dialog, upload, finishFirst } = await startHeld();
+      await user.click(dialog.getByRole('button', { name: '中止' }));
+      await finishFirst();
+      expect(
+        await dialog.findByText('3件中 1件受付、0件重複、0件送れず、2件未送信'),
+      ).toBeInTheDocument();
+      expect(upload).toHaveBeenCalledTimes(1);
+      const [a, b, c] = rows(dialog);
+      expect(a).toHaveTextContent(/受け付けました（#\d+）/);
+      expect(b).toHaveTextContent('送っていません');
+      expect(c).toHaveTextContent('送っていません');
+    });
+
+    it('「閉じる」は押せず、Esc (cancel) でも閉じない', async () => {
+      const { dialog, finishFirst } = await startHeld(2);
+      expect(dialog.getByRole('button', { name: '閉じる' })).toBeDisabled();
+      const element = screen.getByRole('dialog', { name: '注文書をアップロード' });
+      const cancel = new Event('cancel', { cancelable: true });
+      element.dispatchEvent(cancel);
+      expect(cancel.defaultPrevented).toBe(true);
+      await finishFirst();
+      expect(await dialog.findByText(/^2件中 2件受付/)).toBeInTheDocument();
+      expect(dialog.getByRole('button', { name: '閉じる' })).toBeEnabled();
+    });
+
+    it('閉じられてから届いた結果は、次に開いたダイアログに出ず、残りも送らない', async () => {
+      const { user, upload, finishFirst } = await startHeld(2);
+      const element = screen.getByRole('dialog', {
+        name: '注文書をアップロード',
+      }) as HTMLDialogElement;
+      element.close();
+      await finishFirst();
+      const banner = screen.getByRole('banner');
+      await user.click(within(banner).getByRole('button', { name: '注文書をアップロード' }));
+      const reopened = within(await screen.findByRole('dialog', { name: '注文書をアップロード' }));
+      expect(reopened.queryByRole('list')).not.toBeInTheDocument();
+      expect(reopened.queryByText(/件受付/)).not.toBeInTheDocument();
+      expect(upload).toHaveBeenCalledTimes(1);
+    });
+  });
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ForbiddenError,
   UploadRejectedError,
@@ -31,13 +31,17 @@ function statusOfResponse(response: DocumentUploadResponse): BatchItemStatus {
 }
 
 /**
- * まとめて送る注文書の一覧と、選んだ順に 1 枚ずつ送る処理。403 が返ったら残りは送らない。
+ * まとめて送る注文書の一覧と、選んだ順に 1 枚ずつ送る処理。403 が返ったとき・中止したときは
+ * 残りを送らない (今送っている 1 枚は終わるまで待つ)。閉じた (reset) 後に届いた結果は捨てる。
  */
 export function useUploadBatch(upload: (file: File) => Promise<DocumentUploadResponse>) {
   const [items, setItems] = useState<readonly BatchItem[]>([]);
   const [selectionError, setSelectionError] = useState<SelectionError | null>(null);
   const [sending, setSending] = useState(false);
   const [finished, setFinished] = useState(false);
+  /** 送る処理の番号。reset で進め、古い処理の結果を画面に反映させない */
+  const runRef = useRef(0);
+  const stopRef = useRef(false);
 
   function select(fileList: FileList | null) {
     const files = Array.from(fileList ?? []);
@@ -71,17 +75,17 @@ export function useUploadBatch(upload: (file: File) => Promise<DocumentUploadRes
     }
   }
 
-  async function sendWaiting() {
-    for (const item of items) {
-      if (item.status.kind !== 'waiting') continue;
+  async function sendWaiting(run: number) {
+    const waiting = items.filter((item) => item.status.kind === 'waiting');
+    for (const item of waiting) {
+      if (stopRef.current) break;
       setStatus(item.id, { kind: 'sending' });
       const status = await sendOne(item.file);
+      if (runRef.current !== run) return;
       setStatus(item.id, status);
-      if (status.kind === 'forbidden') {
-        markRestNotSent();
-        return;
-      }
+      if (status.kind === 'forbidden') break;
     }
+    markRestNotSent();
   }
 
   async function submit() {
@@ -89,23 +93,35 @@ export function useUploadBatch(upload: (file: File) => Promise<DocumentUploadRes
       if (selectionError === null) setSelectionError({ kind: 'missing' });
       return;
     }
+    const run = ++runRef.current;
+    stopRef.current = false;
     setSending(true);
     setFinished(false);
     try {
-      await sendWaiting();
+      await sendWaiting(run);
     } finally {
-      setSending(false);
-      setFinished(true);
+      if (runRef.current === run) {
+        setSending(false);
+        setFinished(true);
+      }
     }
   }
 
+  /** 残りを送らない。今送っている 1 枚は終わるまで待つ */
+  function stop() {
+    stopRef.current = true;
+  }
+
   function reset() {
+    runRef.current += 1;
+    stopRef.current = true;
     setItems([]);
     setSelectionError(null);
+    setSending(false);
     setFinished(false);
   }
 
   const summary = finished && items.length > 0 ? batchSummaryText(summarizeBatch(items)) : null;
 
-  return { items, selectionError, sending, summary, select, submit, reset };
+  return { items, selectionError, sending, summary, select, submit, stop, reset };
 }

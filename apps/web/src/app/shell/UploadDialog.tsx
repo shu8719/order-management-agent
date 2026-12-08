@@ -21,7 +21,7 @@ function selectionErrorMessage(error: SelectionError): string {
 /**
  * 注文書のアップロード (モーダルの <dialog>)。複数のファイルを選び、選んだ順に 1 枚ずつ送る。
  * 種類と 20MB は送る前に確かめる (使い勝手のためで、正本はサーバー)。結果は行ごとに出し、
- * 送り終えたらまとめだけを読み上げる。
+ * 送り終えたらまとめだけを読み上げる。送信中は閉じさせず、「中止」で残りを止める。
  */
 export function UploadDialog({ ref, onClose }: UploadDialogProps) {
   const dataSource = useDataSource();
@@ -37,7 +37,16 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
   }
 
   return (
-    <dialog ref={ref} className="modal-dialog" aria-labelledby={titleId} onClose={batch.reset}>
+    <dialog
+      ref={ref}
+      className="modal-dialog"
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        // 送信中は Esc で閉じさせない (止めるときは「中止」)
+        if (batch.sending) event.preventDefault();
+      }}
+      onClose={batch.reset}
+    >
       <form className="modal-dialog-body" onSubmit={handleSubmit}>
         <h2 id={titleId} className="modal-dialog-title">
           注文書をアップロード
@@ -68,7 +77,17 @@ export function UploadDialog({ ref, onClose }: UploadDialogProps) {
           {batch.summary && <p className="upload-dialog-message">{batch.summary}</p>}
         </div>
         <div className="modal-dialog-actions">
-          <button type="button" className="button button-secondary" onClick={onClose}>
+          {batch.sending && (
+            <button type="button" className="button button-secondary" onClick={batch.stop}>
+              中止
+            </button>
+          )}
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={batch.sending}
+            onClick={onClose}
+          >
             閉じる
           </button>
           <button type="submit" className="button button-primary" disabled={batch.sending}>
