@@ -1,14 +1,10 @@
-import { useId, useState, type Ref, type SubmitEvent } from 'react';
-import { Link } from 'react-router';
+import { useId, useRef, type Ref, type SubmitEvent } from 'react';
 import { useDataSource } from '../shared/data/data-source-context';
-import {
-  ForbiddenError,
-  UploadRejectedError,
-  type DocumentUploadResponse,
-} from '../shared/data/data-source';
-import { checkUploadFile, uploadAccept, type UploadRejectCode } from '../shared/domain/upload';
-import { forbiddenMessage } from '../shared/ui/forbidden-message';
-import { uploadRejectMessages } from '../shared/ui/order-labels';
+import { uploadAccept } from '../shared/domain/upload';
+import { maxBatchFiles } from '../shared/domain/upload-batch';
+import { UploadBatchList } from './UploadBatchList';
+import { UploadDropZone } from './UploadDropZone';
+import { useUploadBatch, type SelectionError } from './useUploadBatch';
 import './UploadDialog.css';
 
 interface UploadDialogProps {
@@ -17,119 +13,108 @@ interface UploadDialogProps {
   onClose: () => void;
 }
 
-type Outcome =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'missing' }
-  | { readonly kind: 'forbidden' }
-  | { readonly kind: 'rejected'; readonly code: UploadRejectCode }
-  | { readonly kind: 'received'; readonly response: DocumentUploadResponse };
-
-const idle: Outcome = { kind: 'idle' };
-
-// 送って断られたときの結果。理由の分からない失敗は投げ直す
-function outcomeOfError(error: unknown): Outcome {
-  if (error instanceof ForbiddenError) return { kind: 'forbidden' };
-  if (error instanceof UploadRejectedError) return { kind: 'rejected', code: error.code };
-  throw error;
+function selectionErrorMessage(error: SelectionError): string {
+  return error.kind === 'missing'
+    ? 'ファイルを選んでください'
+    : `一度に送れるのは ${maxBatchFiles} 件までです（${error.count} 件選ばれています）`;
 }
 
-function errorMessage(outcome: Outcome): string | null {
-  if (outcome.kind === 'missing') return 'ファイルを選んでください';
-  if (outcome.kind === 'forbidden') return forbiddenMessage;
-  return outcome.kind === 'rejected' ? uploadRejectMessages[outcome.code] : null;
-}
-
-function UploadResult({ outcome, onClose }: { outcome: Outcome; onClose: () => void }) {
-  if (outcome.kind !== 'received') return null;
-  const { duplicate, receipt_no: receiptNo, order_id: orderId } = outcome.response;
-  if (!duplicate) {
-    return <p className="upload-dialog-message">注文書を受け付けました（#{receiptNo}）</p>;
-  }
-  return (
-    <p className="upload-dialog-message">
-      この注文書はすでに受信しています
-      <Link to={`/orders/${orderId}/review`} onClick={onClose}>
-        #{receiptNo} の確認画面へ
-      </Link>
-    </p>
-  );
+/** 送信中は開発側だけが閉じられる (Esc・戻るで閉じない)。closedby 未対応のブラウザは onCancel で止める */
+function closedByWhile(sending: boolean) {
+  return sending ? 'none' : 'closerequest';
 }
 
 /**
- * 注文書のアップロード (モーダルの <dialog>)。種類と 20MB は送る前に確かめる (使い勝手のためで、
- * 正本はサーバー)。30 ページの上限などサーバーのエラーは、理由の文にして出す。
+ * 注文書のアップロード (モーダルの <dialog>)。複数のファイルを選び、選んだ順に 1 枚ずつ送る。
+ * 種類と 20MB は送る前に確かめる (使い勝手のためで、正本はサーバー)。結果は行ごとに出し、
+ * 送り終えたらまとめだけを読み上げる。送信中は閉じさせず、「中止」で残りを止める。
  */
 export function UploadDialog({ ref, onClose }: UploadDialogProps) {
   const dataSource = useDataSource();
   const titleId = useId();
   const inputId = useId();
   const errorId = useId();
-  const [file, setFile] = useState<File | null>(null);
-  const [sending, setSending] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome>(idle);
+  const batch = useUploadBatch((file) => dataSource.uploadDocument(file));
+  const { selectionError } = batch;
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!file) {
-      setOutcome({ kind: 'missing' });
-      return;
-    }
-    const code = checkUploadFile(file);
-    if (code !== null) {
-      setOutcome({ kind: 'rejected', code });
-      return;
-    }
-    setSending(true);
-    try {
-      setOutcome({ kind: 'received', response: await dataSource.uploadDocument(file) });
-    } catch (error) {
-      setOutcome(outcomeOfError(error));
-    } finally {
-      setSending(false);
-    }
+  // 入力欄を空にする。同じファイルを選び直したときにも change が起き、送り直せるように
+  function clearInput() {
+    if (inputRef.current) inputRef.current.value = '';
   }
 
-  const rejected = errorMessage(outcome);
+  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void batch.submit().then(clearInput);
+  }
+
+  function handleClose() {
+    batch.reset();
+    clearInput();
+  }
+
+  function handleDroppedFiles(files: FileList) {
+    batch.select(files);
+    clearInput();
+  }
 
   return (
     <dialog
       ref={ref}
       className="modal-dialog"
       aria-labelledby={titleId}
-      onClose={() => setOutcome(idle)}
+      closedby={closedByWhile(batch.sending)}
+      onCancel={(event) => {
+        // 送信中は Esc で閉じさせない (止めるときは「中止」)
+        if (batch.sending) event.preventDefault();
+      }}
+      onClose={handleClose}
     >
-      <form className="modal-dialog-body" onSubmit={(event) => void handleSubmit(event)}>
+      <form className="modal-dialog-body" onSubmit={handleSubmit}>
         <h2 id={titleId} className="modal-dialog-title">
           注文書をアップロード
         </h2>
-        <p className="upload-dialog-note">PDF・PNG・JPEG・TIFF、1 ファイル 20MB・30 ページまで</p>
-        <div className="upload-dialog-field">
+        <p className="upload-dialog-note">
+          PDF・PNG・JPEG・TIFF、1 ファイル 20MB・30 ページまで、一度に {maxBatchFiles} 件まで
+        </p>
+        <UploadDropZone disabled={batch.sending} onFiles={handleDroppedFiles}>
           <label htmlFor={inputId}>注文書のファイル</label>
           <input
+            ref={inputRef}
             id={inputId}
             type="file"
+            multiple
             accept={uploadAccept}
-            aria-invalid={rejected !== null}
-            aria-describedby={rejected ? errorId : undefined}
-            onChange={(event) => {
-              setFile(event.currentTarget.files?.[0] ?? null);
-              setOutcome(idle);
-            }}
+            disabled={batch.sending}
+            aria-invalid={selectionError !== null}
+            aria-describedby={selectionError ? errorId : undefined}
+            onChange={(event) => batch.select(event.currentTarget.files)}
           />
-        </div>
+        </UploadDropZone>
+        <UploadBatchList items={batch.items} linksEnabled={!batch.sending} onNavigate={onClose} />
         <div aria-live="polite">
-          {rejected && (
+          {selectionError && (
             <p id={errorId} className="upload-dialog-error">
-              {rejected}
+              {selectionErrorMessage(selectionError)}
             </p>
           )}
-          <UploadResult outcome={outcome} onClose={onClose} />
+          {batch.summary && <p className="upload-dialog-message">{batch.summary}</p>}
         </div>
         <div className="modal-dialog-actions">
-          <button type="button" className="button button-secondary" onClick={onClose}>
+          {batch.sending && (
+            <button type="button" className="button button-secondary" onClick={batch.stop}>
+              中止
+            </button>
+          )}
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={batch.sending}
+            onClick={onClose}
+          >
             閉じる
           </button>
-          <button type="submit" className="button button-primary" disabled={sending}>
+          <button type="submit" className="button button-primary" disabled={batch.sending}>
             送信
           </button>
         </div>
